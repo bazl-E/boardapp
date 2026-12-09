@@ -3,8 +3,8 @@ import { buildPath, createApiClient, routes } from '../src/api';
 
 describe('api contract', () => {
 	it('has all 67 routes plus the feature worker additions', () => {
-		// 67 from architecture.md, plus GET items/by-number, GET /push/vapid-key and GET changes (REV-04).
-		expect(Object.keys(routes).length).toBe(70);
+		// 67 from architecture.md, plus GET items/by-number, GET /push/vapid-key, GET changes (REV-04) and the 4 attachment routes.
+		expect(Object.keys(routes).length).toBe(74);
 		expect(routes).toHaveProperty(['GET /push/vapid-key']);
 		expect(routes).toHaveProperty(['GET /spaces/:sid/changes']);
 		expect(routes['GET /spaces/:sid/changes'].query.safeParse({ since: 'yesterday' }).success).toBe(false);

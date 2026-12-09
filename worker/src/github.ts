@@ -94,6 +94,11 @@ export function errorFromGraphQL(errors: GraphQLErrorItem[]): GitHubError {
 	}
 }
 
+/** A JSON body that is already serialised (large uploads: skips JSON.stringify over megabytes of base64). */
+export class RawJson {
+	constructor(public readonly text: string) {}
+}
+
 export interface GitHubOptions {
 	fetch?: typeof fetch;
 	baseUrl?: string;
@@ -124,7 +129,8 @@ export class GitHub {
 		const url = path.startsWith('http') ? path : this.base + path;
 		const headers = this.headers(init.headers);
 		if (body !== undefined) headers.set('content-type', 'application/json');
-		return this.f(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: init.signal });
+		const payload = body === undefined ? undefined : body instanceof RawJson ? body.text : JSON.stringify(body);
+		return this.f(url, { method, headers, body: payload, signal: init.signal });
 	}
 
 	/** REST call. Returns parsed JSON (null for 204). Throws GitHubError. */

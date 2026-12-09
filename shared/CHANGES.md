@@ -1,5 +1,25 @@
 # shared/ changes (for the app worker)
 
+## 2026-12-09, attachments worker: attachments (additive)
+
+- New `shared/src/attachments.ts` (also exported from the index): `Attachment` schema, limits (`MAX_FILE_BYTES`
+  10 MB for images and other files, `MAX_VIDEO_BYTES` 25 MB for video), `safeFileName`, `blockedReason`,
+  `sniffBlocked`, `typeForName`, `kindForType`, `toAttachment`, `proxyUrl`, `githubUrl` and
+  `rewriteAttachmentUrls` (GitHub attachment URLs in Markdown or rendered HTML to the Worker proxy).
+- Files are stored in the item's repo on the orphan branch `boardapp-attachments` (created on the first upload
+  with blob, tree, commit and ref; the default branch is never touched), at `items/<issue-number>/<uuid>-<name>`.
+- New routes, all backward compatible:
+  - `POST /items/:iid/attachments?name=` raw body (Content-Type is the claimed type) or multipart/form-data with
+    a `file` field. Writers only (403 otherwise). 413 `too_large`, 415 `unsupported_type` (HTML, SVG, XML,
+    scripts, executables by extension, claimed type and content sniffing). Returns `Attachment`
+    `{ id, name, size, type, kind, url, githubUrl, markdown }`. `markdown` uses `githubUrl`, so the link also
+    works on GitHub for people with repo access; render it in the app through `rewriteAttachmentUrls`.
+  - `GET /items/:iid/attachments` returns `{ attachments }` (empty when the branch or folder is missing).
+  - `DELETE /items/:iid/attachments/:id` (`id` = stored file name) removes the file in a commit on the branch.
+  - `GET /attachments/:owner/:repo/:n/:file` streams the file with the viewer's own token (private repos work):
+    Content-Type from the extension, `inline` for images and video, `attachment` otherwise, `nosniff`,
+    `private, max-age=300`, Range passed through (206 when GitHub honours it).
+
 ## 2026-12-09, work-types worker: hybrid work types
 
 - `GET /spaces/:sid/work-types` `mode` may now be `'hybrid'` (besides `'native'` and `'label'`). Each of the five

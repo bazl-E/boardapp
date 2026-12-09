@@ -44,7 +44,7 @@ export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /aut
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */
 export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github']);
 /** Routes whose body is read raw by the handler (signature checks). */
-const RAW_BODY_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github']);
+const RAW_BODY_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /items/:iid/attachments']);
 
 function zodDetails(e: z.ZodError) {
 	return e.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));

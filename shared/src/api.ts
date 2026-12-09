@@ -21,6 +21,7 @@ import {
 	Version,
 	WorkType
 } from './domain';
+import { Attachment, ATTACHMENT_FILE_RE } from './attachments';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -243,6 +244,17 @@ export const routes = {
 		params: Cid,
 		body: z.object({ content: z.enum(['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']) }),
 		response: Ok
+	}),
+	/* ---- attachments (4), files on the repo's `boardapp-attachments` branch (shared/src/attachments.ts) ---- */
+	// Raw body (the file bytes) or multipart/form-data with a `file` field; `name` is required for a raw body.
+	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).
+	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: Attachment }),
+	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
+	'DELETE /items/:iid/attachments/:id': r({ params: z.object({ iid: z.string(), id: z.string().regex(ATTACHMENT_FILE_RE) }), response: NoContent }),
+	// Streams the file (not JSON). Content-Type from the extension; inline for images and video, attachment otherwise.
+	'GET /attachments/:owner/:repo/:n/:file': r({
+		params: z.object({ owner: z.string().regex(/^[\w.-]+$/), repo: z.string().regex(/^[\w.-]+$/), n: z.coerce.number().int().positive(), file: z.string().regex(ATTACHMENT_FILE_RE) }),
+		response: z.null()
 	}),
 	'PUT /items/:iid/watch': r({ params: Iid, body: z.object({ sid: z.string() }), response: Ok }),
 	'DELETE /items/:iid/watch': r({ params: Iid, response: Ok }),

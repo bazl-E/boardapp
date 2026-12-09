@@ -168,6 +168,9 @@ ${REF_F}`,
 	/** A watcher's access check, with the watcher's own token (notify.ts). */
 	WatchAccess: `query WatchAccess($id: ID!) { node(id: $id) { ... on Issue { id } } }`,
 
+	/* attachments (handlers/attachments.ts) */
+	AttachmentIssue: `query AttachmentIssue($id: ID!) { node(id: $id) { ... on Issue { number repository { name viewerPermission owner { login } } } } }`,
+
 	/* live and search (handlers/live.ts) */
 	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,
 	Search: `query Search($q: String!, $after: String) {

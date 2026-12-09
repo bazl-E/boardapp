@@ -106,13 +106,27 @@ export async function call(path: string, init: RequestInit & { cookie?: string; 
 	const ctx = createExecutionContext();
 	const res = await app.fetch(new Request('http://localhost' + path, { ...init, headers }), env, ctx);
 	await waitOnExecutionContext(ctx);
+	await assertNoTokenLeak(res, `${init.method ?? 'GET'} ${path}`);
 	return res;
+}
+
+/**
+ * GitHub tokens handed out in tests (signIn, OAuth mocks). Every response `call()` returns is scanned for them
+ * (body and headers), so the whole suite proves no route or error body ever echoes an access or refresh token.
+ */
+export const KNOWN_TOKENS = new Set<string>(['gho_test', 'gho_new', 'gho_fresh', 'gho_gone', 'gho_keep', 'gho_old', 'gho_secret', 'ghr_dead', 'ghr_next', 'ghr_once', 'ghr_refresh']);
+
+export async function assertNoTokenLeak(res: Response, label: string): Promise<void> {
+	if (res.status === 101 || (res as Response & { webSocket?: unknown }).webSocket) return;
+	const text = (await res.clone().text()) + '\n' + [...res.headers].map(([k, v]) => `${k}: ${v}`).join('\n');
+	for (const t of KNOWN_TOKENS) if (text.includes(t)) throw new Error(`token leak: ${label} returned a GitHub token`);
 }
 
 export const json = (b: unknown) => JSON.stringify(b);
 
 /** Create a user and a session row directly; returns the cookie header value. */
 export async function signIn(login = 'alice', token = 'gho_test'): Promise<{ cookie: string; userId: string }> {
+	KNOWN_TOKENS.add(token);
 	const userId = crypto.randomUUID();
 	const githubId = Math.floor(Math.random() * 1e9);
 	await env.DB.prepare('insert into users (id, github_id, login) values (?1, ?2, ?3)').bind(userId, githubId, login).run();
