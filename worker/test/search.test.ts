@@ -109,4 +109,27 @@ describe('search with the query language', () => {
 		expect(q2.match(/repo:/g)).toHaveLength(6);
 		expect(q2).toContain('repo:acme/web');
 	});
+
+	it('REV-04: GET /spaces/:sid/changes returns issue ids updated since a time in one GitHub call', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const gh = mockGitHub().graphql(
+			'Changes',
+			{ project: { id: 'P', updatedAt: '2026-12-09T07:00:00Z' }, search: { issueCount: 1, nodes: [{ __typename: 'Issue', id: 'I_7' }] } },
+			{ project: { id: 'P', updatedAt: '2026-12-09T09:00:00Z' }, search: { issueCount: 0, nodes: [] } },
+			{ project: null, search: null }
+		);
+		const since = '2026-12-09T08:00:00.123Z';
+		const a = (await (await call(`/api/spaces/${sid}/changes?since=${since}`, { cookie })).json()) as { ids: string[]; full: boolean; now: string };
+		expect(a).toMatchObject({ ids: ['I_7'], full: false });
+		expect(Date.parse(a.now)).toBeLessThan(Date.now());
+		const q = gh.gqlCalls('Changes')[0]!.variables.q as string;
+		expect(q).toBe('is:issue updated:>=2026-12-09T08:00:00Z repo:acme/web');
+		// A Project change after `since` (a field edit) asks for a full refetch.
+		const b = (await (await call(`/api/spaces/${sid}/changes?since=${since}`, { cookie })).json()) as { full: boolean };
+		expect(b.full).toBe(true);
+		// Lost access: 404.
+		expect((await call(`/api/spaces/${sid}/changes?since=${since}`, { cookie })).status).toBe(404);
+		expect(gh.gqlCalls('Changes')).toHaveLength(3);
+	});
 });

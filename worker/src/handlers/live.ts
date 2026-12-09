@@ -24,6 +24,29 @@ implement('GET /spaces/:sid/live', async (c, { params, session }) => {
 	return stub.fetch(new Request(`https://room/connect?login=${encodeURIComponent(session.user.login)}`, { headers: c.req.raw.headers }));
 });
 
+/* ---------- changes poll (REV-04) ---------- */
+
+/** GitHub search wants whole seconds. */
+const searchTime = (iso: string) => new Date(iso).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+implement('GET /spaces/:sid/changes', async (c, { params, query, session }) => {
+	const { row, repos } = await getSpaceRow(c, params.sid);
+	// Clock skew and search indexing lag: the next poll starts a little before this one.
+	const now = new Date(Date.now() - 30_000).toISOString();
+	const since = searchTime(query.since);
+	const names = repos.map((r) => r.repo_full_name);
+	const q = `is:issue updated:>=${since} ${names.slice(0, 20).map((n) => `repo:${n}`).join(' ')}`;
+	const d = await gh(session).graphql<{
+		project: { id?: string; updatedAt?: string } | null;
+		search: { issueCount: number; nodes: { __typename: string; id?: string }[] } | null;
+	}>(DOCS.Changes, { pid: row.project_node_id, q }, { allowPartial: true });
+	if (!d.project?.id) throw notFound('You cannot open this space on GitHub, or the Project was deleted');
+	const ids = (d.search?.nodes ?? []).filter((n) => n.__typename === 'Issue' && n.id).map((n) => n.id!);
+	const projectChanged = !!d.project.updatedAt && Date.parse(d.project.updatedAt) >= Date.parse(query.since);
+	const full = projectChanged || !d.search || d.search.issueCount > ids.length || names.length > 20;
+	return { ids, full, now };
+});
+
 /* ---------- webhooks ---------- */
 
 interface WebhookPayload {

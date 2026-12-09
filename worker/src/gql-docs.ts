@@ -153,6 +153,12 @@ ${REF_F}`,
 	/* notifications (notify-hooks.ts): who to tell about an item */
 	NotifyIssue: `query NotifyIssue($id: ID!) { node(id: $id) { ... on Issue { id number title author { login } assignees(first: 20) { nodes { login } } repository { id } } } }`,
 
+	/** Changes poll (handlers/live.ts): the Project's last change and issues updated since a time. */
+	Changes: `query Changes($pid: ID!, $q: String!) {
+  project: node(id: $pid) { ... on ProjectV2 { id updatedAt } }
+  search(query: $q, type: ISSUE, first: 100) { issueCount nodes { __typename ... on Issue { id updatedAt } } }
+}`,
+
 	/** A watcher's access check, with the watcher's own token (notify.ts). */
 	WatchAccess: `query WatchAccess($id: ID!) { node(id: $id) { ... on Issue { id } } }`,
 

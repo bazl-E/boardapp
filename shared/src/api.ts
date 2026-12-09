@@ -162,6 +162,16 @@ export const routes = {
 
 	/* ---- work items (23) ---- */
 	'GET /spaces/:sid/items': r({ params: Sid, query: Cursor, response: Paged(Item) }),
+	/**
+	 * Cheap poll (REV-04): issue ids updated on GitHub since `since` (one GitHub call). `full` means
+	 * something changed that ids cannot describe (a Project field edit, too many changes): refetch the list.
+	 * Pass `now` back as the next `since`.
+	 */
+	'GET /spaces/:sid/changes': r({
+		params: Sid,
+		query: z.object({ since: z.string().datetime({ offset: true }) }),
+		response: z.object({ ids: z.array(z.string()), full: z.boolean(), now: z.string() })
+	}),
 	'POST /spaces/:sid/items': r({
 		params: Sid,
 		body: z.object({
