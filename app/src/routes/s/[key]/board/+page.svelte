@@ -222,7 +222,8 @@
 			<a class="btn btn-primary" href={`/s/${ctx.key}/settings/board`}>Open board settings</a>
 		</div>
 	{:else if laneMode !== 'none'}
-		<div class="min-h-0 flex-1 overflow-auto pb-3">
+		<!-- relative: the sr-only counts (position: absolute) must be clipped by the scroller, not widen the page (BUG-05). -->
+		<div class="relative min-h-0 flex-1 overflow-auto pb-3">
 			<div class="inline-flex min-w-full flex-col gap-1">
 				<div class="z-sticky sticky top-0 flex gap-2 bg-canvas pb-1">
 					{#each columns as col, ci (col.name)}
@@ -277,7 +278,8 @@
 			</div>
 		</div>
 	{:else}
-		<div class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
+		<!-- relative: the sr-only counts (position: absolute) must be clipped by the scroller, not widen the page (BUG-05). -->
+		<div class="relative flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
 			{#each columns as col, ci (col.name)}
 				{@const wip = wipState(counts[ci] ?? 0, col)}
 				<section class="w-column flex min-h-0 flex-col rounded-md bg-sunken" aria-labelledby={`col-${ci}`}>

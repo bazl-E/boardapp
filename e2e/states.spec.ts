@@ -68,7 +68,6 @@ test.describe('states', () => {
 	});
 
 	test('ST-6b phone width: the page itself does not scroll sideways', async ({ page }) => {
-		test.fail(true, 'BUG-05: the sr-only column counts are absolutely positioned outside the board scroller and widen the page');
 		await page.setViewportSize({ width: 375, height: 812 });
 		await page.goto(`/s/${SPACE}/board`);
 		await expect(column(page, 'To Do')).toBeVisible();
