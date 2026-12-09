@@ -5,9 +5,11 @@
 	import { api, ApiRequestError, MOCK, signInUrl } from '$lib/api';
 	import { qk } from '$lib/queries';
 	import { LogIn } from '@lucide/svelte';
+	import { safeNext as toSafeNext, signInError } from '$lib/safeNext';
 
-	const next = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('next') ?? '/spaces') : '/spaces';
-	const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/spaces';
+	const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+	const safeNext = typeof location !== 'undefined' ? toSafeNext(params.get('next'), location.origin) : '/spaces';
+	const error = signInError(params.get('error'));
 	const me = createQuery(() => ({
 		queryKey: qk.me,
 		queryFn: () => api('GET /me'),
@@ -32,6 +34,7 @@
 		</div>
 		<h1 class="mb-2 text-xl">Plan your work on GitHub</h1>
 		<p class="mb-6 text-muted">Boards, backlogs and sprints for the issues you already have. Sign in with your GitHub account to start.</p>
+		{#if error}<p class="mb-4 rounded-sm bg-danger-subtle p-2 text-sm text-danger-text" role="alert">{error}</p>{/if}
 		{#if me.isPending}
 			<div class="skeleton h-10 w-full"></div>
 		{:else}
