@@ -141,6 +141,28 @@ test.describe('SP3 automation', () => {
 	});
 });
 
+test.describe('SP3 import', () => {
+	test('SP3-I1 a CSV export is mapped, previewed and imported with parents first', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/import`);
+		await expect(page.getByRole('heading', { level: 1, name: 'Import from CSV' })).toBeVisible();
+		const csv = ['Summary,Issue key,Issue Type,Status,Assignee,Parent', 'Child import,OLD-2,Task,In Progress,Riya,OLD-1', 'Parent import,OLD-1,Epic,To Do,,'].join('\n');
+		await page.getByLabel('CSV file').setInputFiles({ name: 'export.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+		await expect(page.getByRole('table', { name: 'Import preview' }).getByRole('row')).toHaveCount(3);
+		await page.getByRole('textbox', { name: 'GitHub login for Riya' }).fill('riya-k');
+		await page.getByRole('button', { name: 'Import 2 items' }).click();
+		await expect(page.getByRole('status').filter({ hasText: '2 of 2 imported' })).toBeVisible({ timeout: 10_000 });
+		const created = await page.evaluate((sid) => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { items: { title: string; parentId?: string | null; id: string; assignees: { login: string }[] }[] }> } }).__mock;
+			const items = m.spaces.get(sid)!.items;
+			const parent = items.find((x) => x.title === 'Parent import')!;
+			const child = items.find((x) => x.title === 'Child import')!;
+			return { parentId: parent.id, childParent: child.parentId, childAssignees: child.assignees.map((a) => a.login) };
+		}, SID);
+		expect(created.childParent).toBe(created.parentId);
+		await expect(page.getByRole('button', { name: 'Resume import' })).toBeVisible();
+	});
+});
+
 test.describe('SP3 shell', () => {
 	test('SP3-S1 the command palette jumps to an item key and runs Create', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/board`);

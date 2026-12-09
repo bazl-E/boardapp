@@ -10,7 +10,8 @@
 		{ href: `/s/${spaceKey}/settings/labels`, label: 'Labels' },
 		{ href: `/s/${spaceKey}/settings/workflow`, label: 'Workflow' },
 		{ href: `/s/${spaceKey}/settings/fields`, label: 'Fields' },
-		{ href: `/s/${spaceKey}/settings/automation`, label: 'Automation' }
+		{ href: `/s/${spaceKey}/settings/automation`, label: 'Automation' },
+		{ href: `/s/${spaceKey}/settings/import`, label: 'Import' }
 	]);
 </script>
 
