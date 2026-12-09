@@ -1,0 +1,87 @@
+import { parseKey, routeFromKey, type ApiClient } from '@boardapp/shared';
+
+/**
+ * Share links (Jira style): `<APP_URL>/browse/APP-123` (or `APP-web-123` in multi-repo spaces). The browse route
+ * resolves the key to `/s/APP/item/123` after sign-in.
+ */
+
+/** The app's public origin: the page's own origin (the Worker serves the app and API from one origin). */
+export function appOrigin(loc: { origin: string } | undefined = typeof location !== 'undefined' ? location : undefined): string {
+	return loc?.origin ?? '';
+}
+
+export function browsePath(key: string): string {
+	return `/browse/${encodeURIComponent(key)}`;
+}
+
+export function browseUrl(key: string, origin = appOrigin()): string {
+	return origin.replace(/\/+$/, '') + browsePath(key);
+}
+
+/** `[APP-123: Title](url)`, with Markdown-significant characters in the title escaped. */
+export function markdownLink(key: string, title: string, url: string): string {
+	const t = title.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ').trim();
+	return `[${key}${t ? `: ${t}` : ''}](${url.replace(/\)/g, '%29').replace(/ /g, '%20')})`;
+}
+
+/** github.com issue URL from `owner/name` and the issue number (when the item has no `url`). */
+export function githubIssueUrl(repoName: string, number: number): string {
+	return `https://github.com/${repoName}/issues/${number}`;
+}
+
+/** Copy text with the async clipboard API, falling back to a hidden textarea. Resolves false when both fail. */
+export async function copyText(text: string): Promise<boolean> {
+	try {
+		if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+	} catch {
+		/* permission denied: try the fallback */
+	}
+	if (typeof document === 'undefined') return false;
+	const ta = document.createElement('textarea');
+	ta.value = text;
+	ta.setAttribute('readonly', '');
+	ta.style.position = 'fixed';
+	ta.style.opacity = '0';
+	document.body.appendChild(ta);
+	ta.select();
+	let ok = false;
+	try {
+		ok = document.execCommand('copy');
+	} catch {
+		ok = false;
+	}
+	ta.remove();
+	return ok;
+}
+
+export type BrowseResult =
+	| { kind: 'redirect'; to: string }
+	| { kind: 'signin'; to: string }
+	| { kind: 'notfound'; key: string; reason: 'bad_key' | 'no_space' | 'no_item' };
+
+/**
+ * Resolves `/browse/<key>`: the space by key (GET /spaces), then the item by number (so a dead link shows the
+ * not-found state here instead of an empty item page). Signed out: back to sign-in with `next` kept.
+ */
+export async function resolveBrowse(rawKey: string, api: ApiClient): Promise<BrowseResult> {
+	const key = decodeURIComponent(rawKey).trim();
+	const parsed = parseKey(key);
+	const segment = routeFromKey(key);
+	if (!parsed || !segment) return { kind: 'notfound', key, reason: 'bad_key' };
+	const next = browsePath(`${parsed.spaceKey}-${parsed.repoName ? parsed.repoName + '-' : ''}${parsed.number}`);
+	try {
+		const { spaces } = await api('GET /spaces');
+		const space = spaces.find((s) => s.key.toUpperCase() === parsed.spaceKey);
+		if (!space) return { kind: 'notfound', key, reason: 'no_space' };
+		await api('GET /spaces/:sid/items/by-number/:n', { params: { sid: space.id, n: parsed.number }, query: parsed.repoName ? { repo: parsed.repoName } : {} });
+		return { kind: 'redirect', to: `/s/${encodeURIComponent(space.key)}/item/${encodeURIComponent(segment)}` };
+	} catch (e) {
+		const status = (e as { status?: number }).status;
+		if (status === 401) return { kind: 'signin', to: `/?next=${encodeURIComponent(next)}` };
+		if (status === 404) return { kind: 'notfound', key, reason: 'no_item' };
+		throw e;
+	}
+}
