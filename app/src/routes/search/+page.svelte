@@ -23,6 +23,7 @@
 	import { Download } from '@lucide/svelte';
 	import { ui } from '$lib/ui.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
+	import ArchivedDialog from '$lib/item/ArchivedDialog.svelte';
 
 	// Inventory 77: list view (one row per result) or detail view (results on the left, the picked item open on the right).
 	const view = $derived(page.url.searchParams.get('view') === 'detail' ? 'detail' : 'list');
@@ -116,6 +117,11 @@
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
+	/* archived items (hidden from search results): GET /spaces/:sid/archived through the item view's dialog */
+	let archivedOpen = $state(false);
+	let archivedSid = $state('');
+	const archivedSpace = $derived(loaded.find((d) => d.id === archivedSid) ?? filterSpace ?? loaded[0]);
+
 	/* bulk edit from the results (inventory 30): one space at a time */
 	const selected = new SvelteSet<string>();
 	const selSpaceKey = $derived(results.find((r) => selected.has(r.item.id))?.spaceKey);
@@ -183,6 +189,16 @@
 <main class="mx-auto w-full {view === 'detail' ? 'max-w-6xl' : 'max-w-3xl'} overflow-auto p-6 max-sm:p-4">
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="text-xl">Search</h1>
+		{#if loaded.length}
+			<div class="flex items-center gap-1">
+				{#if loaded.length > 1}
+					<select class="input h-7 w-auto text-sm" aria-label="Space for archived items" value={archivedSpace?.id ?? ''} onchange={(e) => (archivedSid = e.currentTarget.value)}>
+						{#each loaded as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+					</select>
+				{/if}
+				<button class="btn btn-sm {archivedOpen ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={archivedOpen} onclick={() => (archivedOpen = !archivedOpen)}>Show archived</button>
+			</div>
+		{/if}
 		<div class="ml-auto flex rounded-md border border-line p-0.5 text-sm" role="group" aria-label="Search mode">
 			<button class="rounded-sm px-3 py-1 {mode === 'basic' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={mode === 'basic'} onclick={() => switchMode('basic')}>Words</button>
 			<button class="rounded-sm px-3 py-1 {mode === 'query' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={mode === 'query'} onclick={() => switchMode('query')}>Query</button>
@@ -273,6 +289,7 @@
 </main>
 
 <SaveFilterDialog bind:open={saveOpen} query={q} />
+{#if archivedSpace}<ArchivedDialog bind:open={archivedOpen} sid={archivedSpace.id} />{/if}
 
 
 
