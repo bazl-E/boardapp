@@ -79,3 +79,40 @@ test.describe('Parallel sprints (58)', () => {
 		expect((await mockConfig(page)).config.boards[0].parallelSprints).toBe(true);
 	});
 });
+
+test.describe('Sprint order, reopen and delete (56)', () => {
+	test('SO-1 move a future sprint up, then delete a completed sprint', async ({ page }) => {
+		await seedWith(
+			page,
+			`const s = m.spaces.get('sp_app'); s.sprints.push({ id: 'it_3', title: 'APP Sprint 3', startDate: '2026-12-29', duration: 14, state: 'future', goal: null, completedAt: null }); m.syncSprintConfig(s);`
+		);
+		await page.goto(`/s/${SPACE}/backlog`);
+		const titles = () => page.getByRole('heading', { level: 2, name: /^APP Sprint \d$/ }).allTextContents();
+		await expect.poll(titles).toEqual(['APP Sprint 1', 'APP Sprint 2', 'APP Sprint 3']);
+		await page.getByRole('button', { name: 'APP Sprint 3 actions' }).click();
+		await page.getByRole('menuitem', { name: 'Move sprint up' }).click();
+		await expect.poll(titles).toEqual(['APP Sprint 1', 'APP Sprint 3', 'APP Sprint 2']);
+		expect((await mockConfig(page)).config.sprints.it_3.order).toBe(0);
+
+		// Reopening needs the active sprint finished first, so delete instead.
+		await page.getByRole('button', { name: /Completed sprints/ }).click();
+		await page.getByRole('button', { name: 'APP Sprint 0 actions' }).click();
+		await expect(page.getByRole('menuitem', { name: 'Reopen sprint' })).toBeDisabled();
+		page.once('dialog', (d) => d.accept());
+		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await expect(page.getByRole('button', { name: /Completed sprints/ })).toHaveCount(0);
+		expect((await mockConfig(page)).config.sprints.it_0.hidden).toBe(true);
+	});
+
+	test('SO-2 reopen a completed sprint when none is active', async ({ page }) => {
+		await seedWith(page, `const s = m.spaces.get('sp_app'); s.sprints.find((x) => x.id === 'it_1').state = 'future'; m.syncSprintConfig(s);`);
+		await page.goto(`/s/${SPACE}/backlog`);
+		await page.getByRole('button', { name: /Completed sprints/ }).click();
+		await page.getByRole('button', { name: 'APP Sprint 0 actions' }).click();
+		await page.getByRole('menuitem', { name: 'Reopen sprint' }).click();
+		await expect(page.getByText('APP Sprint 0 is active again')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 2, name: 'APP Sprint 0' })).toBeVisible();
+		const st = await mockConfig(page);
+		expect(st.sprints.find((x: { id: string }) => x.id === 'it_0').state).toBe('active');
+	});
+});

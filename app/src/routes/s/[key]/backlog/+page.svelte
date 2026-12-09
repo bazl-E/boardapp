@@ -30,6 +30,7 @@
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import { afterSprintChange } from '$lib/sprint/refresh';
+	import { completedSprints, moveFuture, sortOpenSprints } from '$lib/sprint/order';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { positionBetween } from '$lib/item/actions';
 	import { optimisticItem } from '$lib/optimistic';
@@ -47,11 +48,9 @@
 	const scope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && i.type !== 'Subtask'));
 	const visible = $derived(applyFilter(scope, filter, space, me));
 	const epics = $derived(new Map((ctx.items ?? []).filter((i) => i.type === 'Epic').map((e) => [e.id, e])));
-	const sprints = $derived(
-		space.sprints
-			.filter((s) => s.state !== 'closed')
-			.sort((a, b) => (a.state === 'active' ? -1 : b.state === 'active' ? 1 : a.startDate.localeCompare(b.startDate)))
-	);
+	const sprints = $derived(sortOpenSprints(space.sprints, space.config.sprints));
+	const completed = $derived(completedSprints(space.sprints, space.config.sprints));
+	let showCompleted = $state(false);
 	// With parallel sprints (inventory 58) another sprint can start while one is active.
 	const hasActive = $derived(!space.config.boards[0]?.parallelSprints && sprints.some((s) => s.state === 'active'));
 	const containers = $derived([...sprints.map((s) => ({ id: s.id, sprint: s as Sprint | undefined })), { id: 'backlog', sprint: undefined as Sprint | undefined }]);
@@ -268,6 +267,33 @@
 			toastError(e, 'Could not delete the sprint');
 		}
 	}
+
+	/* inventory 56: reorder future sprints, reopen or delete a completed one (our config only; GitHub iterations stay) */
+	async function sprintMeta(s: Sprint, body: { state?: 'active'; order?: number; hidden?: boolean }, fail: string) {
+		if (!ctx.sid) return false;
+		try {
+			const sprint = await api('PATCH /spaces/:sid/sprints/:spid', { params: { sid: ctx.sid, spid: s.id }, body });
+			await afterSprintChange(qc, ctx.sid, { sprint });
+			return true;
+		} catch (e) {
+			toastError(e, fail);
+			return false;
+		}
+	}
+	async function moveSprint(s: Sprint, dir: -1 | 1) {
+		for (const u of moveFuture(sprints, s.id, dir, space.config.sprints)) {
+			const sp = space.sprints.find((x) => x.id === u.id);
+			if (sp && !(await sprintMeta(sp, { order: u.order }, `Could not move ${s.title}`))) return;
+		}
+	}
+	async function reopenSprint(s: Sprint) {
+		if (await sprintMeta(s, { state: 'active' }, `Could not reopen ${s.title}`)) toast(`${s.title} is active again`, 'success');
+	}
+	async function hideSprint(s: Sprint) {
+		if (!confirm(`Delete ${s.title} from the app? Its work items and the GitHub iteration stay.`)) return;
+		if (await sprintMeta(s, { hidden: true }, `Could not delete ${s.title}`)) toast(`${s.title} deleted`);
+	}
+	const futureIds = $derived(sprints.filter((s) => s.state === 'future').map((s) => s.id));
 
 	/* inline create */
 	let creatingIn = $state<string | null>(null);
@@ -596,6 +622,8 @@
 										{#snippet trigger()}<Ellipsis size={16} />{/snippet}
 										{#snippet children(close)}
 											<button role="menuitem" class="menu-item" onclick={() => { close(); dialog = { mode: 'edit', sprint: c.sprint! }; dialogOpen = true; }}>Edit sprint</button>
+											{#if c.sprint?.state === 'future' && futureIds.indexOf(c.sprint?.id ?? '') > 0}<button role="menuitem" class="menu-item" onclick={() => { close(); moveSprint(c.sprint!, -1); }}>Move sprint up</button>{/if}
+											{#if c.sprint?.state === 'future' && futureIds.indexOf(c.sprint?.id ?? '') < futureIds.length - 1}<button role="menuitem" class="menu-item" onclick={() => { close(); moveSprint(c.sprint!, 1); }}>Move sprint down</button>{/if}
 											<button role="menuitem" class="menu-item text-danger-text" onclick={() => { close(); deleteSprint(c.sprint!); }}>Delete sprint</button>
 										{/snippet}
 									</Menu>
@@ -667,6 +695,34 @@
 					{/if}
 				</section>
 			{/each}
+			{#if completed.length}
+				<section class="rounded-md border border-line p-2" aria-labelledby="h-completed">
+					<h2 id="h-completed" class="px-1">
+						<button class="flex items-center gap-1 font-semibold" aria-expanded={showCompleted} onclick={() => (showCompleted = !showCompleted)}>
+							{#if showCompleted}<ChevronDown size={16} />{:else}<ChevronRight size={16} />{/if}Completed sprints <span class="text-sm font-normal text-muted">({completed.length})</span>
+						</button>
+					</h2>
+					{#if showCompleted}
+						<ul class="mt-2 flex flex-col gap-1">
+							{#each completed as cs (cs.id)}
+								<li class="flex items-center gap-2 rounded-sm bg-surface px-2 py-1 text-sm">
+									<span class="font-semibold">{cs.title}</span>
+									<span class="text-muted">{fmtDate(cs.startDate)} to {fmtDate(sprintEnd(cs))}</span>
+									{#if ctx.canWrite}
+										<span class="ml-auto"><Menu label={`${cs.title} actions`} align="right" triggerClass="icon-btn size-7" width="w-44">
+											{#snippet trigger()}<Ellipsis size={16} />{/snippet}
+											{#snippet children(close)}
+												<button role="menuitem" class="menu-item" disabled={hasActive} title={hasActive ? 'Complete the active sprint first' : undefined} onclick={() => { close(); reopenSprint(cs); }}>Reopen sprint</button>
+												<button role="menuitem" class="menu-item text-danger-text" onclick={() => { close(); hideSprint(cs); }}>Delete sprint</button>
+											{/snippet}
+										</Menu></span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			{/if}
 		</div>
 		</div>
 	{/if}

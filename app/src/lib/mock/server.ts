@@ -4,6 +4,7 @@ import { compileQuery, parseQuery } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
 import { isMoveAllowed } from '@boardapp/shared/workflow';
 import { workflowBlocked } from './workflow';
+import { sprintMetaPatch } from './sprint-meta';
 import { MockNotifications, seedNotifications } from './notifications';
 import { LABELS, ME, PRIORITIES, REPOS, SPACE, SPRINTS, STATUSES, USERS, seedComments, seedConfig, seedItems, type MockItem } from './seed';
 
@@ -266,7 +267,8 @@ export class MockServer {
 		return Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 86400_000) + 1);
 	}
 	syncSprintConfig(s: SpaceState) {
-		s.config.sprints = Object.fromEntries(s.sprints.map((x) => [x.id, { state: x.state, goal: x.goal ?? null, completedAt: x.completedAt ?? null }]));
+		const prev = s.config.sprints;
+		s.config.sprints = Object.fromEntries(s.sprints.map((x) => [x.id, { state: x.state, goal: x.goal ?? null, completedAt: x.completedAt ?? null, ...(prev[x.id]?.order != null ? { order: prev[x.id]!.order } : {}), ...(prev[x.id]?.hidden ? { hidden: true } : {}) }]));
 		s.config.rev++;
 	}
 
@@ -718,6 +720,8 @@ export class MockServer {
 			const s = this.st(params.sid!);
 			const sp = s.sprints.find((x) => x.id === params.spid);
 			if (!sp) throw new MockError(404, 'not_found', 'Sprint not found');
+			const conflictMsg = sprintMetaPatch(s, sp, body);
+			if (conflictMsg) throw new MockError(409, 'conflict', conflictMsg);
 			const end = body.end ?? this.sprintEnd(sp);
 			if (body.name) sp.title = body.name;
 			if (body.start) sp.startDate = body.start;

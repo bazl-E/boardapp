@@ -182,10 +182,22 @@ implement('PATCH /spaces/:sid/sprints/:spid', async (c, { params, body, session 
 	if (duration < 1) throw invalid('The end date must be on or after the start date');
 	if (body.name !== undefined || body.start !== undefined || body.end !== undefined)
 		await writeIterations(s, field, build(() => updateIteration(iterationField(field), params.spid, { title: body.name ?? cur.title, startDate: start, duration })));
-	if (body.goal !== undefined)
+	// Reopen (inventory 56): only a completed sprint, and only while no other sprint is active unless the board runs parallel sprints.
+	if (body.state === 'active') {
+		if (cur.state !== 'closed') throw conflict('Only a completed sprint can be reopened');
+		const other = sprints(s).find((x) => x.state === 'active');
+		if (other && !s.config.boards[0]?.parallelSprints) throw conflict(`Sprint "${other.title}" is active; complete it first`, { activeSprintId: other.id });
+	}
+	if (body.hidden && cur.state !== 'closed') throw conflict('Only a completed sprint can be deleted this way');
+	if (body.goal !== undefined || body.state !== undefined || body.order !== undefined || body.hidden !== undefined)
 		await updateConfig(c, s, (cfg) => {
 			const m = cfg.sprints[params.spid] ?? { state: cur.state, goal: null, completedAt: null };
-			cfg.sprints[params.spid] = { ...m, goal: body.goal ?? null };
+			const next = { ...m };
+			if (body.goal !== undefined) next.goal = body.goal ?? null;
+			if (body.state === 'active') Object.assign(next, { state: 'active', completedAt: null, hidden: undefined });
+			if (body.order !== undefined) next.order = body.order;
+			if (body.hidden !== undefined) next.hidden = body.hidden || undefined;
+			cfg.sprints[params.spid] = next;
 			return cfg;
 		});
 	sprintsHint(c, s, params.spid);
