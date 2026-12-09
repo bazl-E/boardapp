@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApiClient, type Item } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockError, MockServer } from '../src/lib/mock/server';
 
 const server = new MockServer();
 vi.mock('../src/lib/api', () => ({ api: createApiClient(createMockFetch(server, { latency: 0 })) }));
@@ -40,6 +40,47 @@ describe('runBatch', () => {
 		expect(r.failed).toBe(0);
 		expect(waits).toEqual([2000]);
 		expect(server.spaces.get('sp_app')!.items.find((i) => i.id === 'I_9')!.points).toBe(13);
+	});
+
+	it('pauses and resends the chunk when /batch itself answers 429 (REV-14)', async () => {
+		server.reset();
+		server.batchCalls = 0;
+		const orig = server.routes['POST /batch']!;
+		let call = 0;
+		server.routes['POST /batch'] = (input) => {
+			call++;
+			if (call === 2) throw new MockError(429, 'rate_limited', 'GitHub asked us to slow down', 7);
+			return orig(input);
+		};
+		const ids = server.spaces.get('sp_app')!.items.slice(0, 25).map((i) => i.id);
+		const waits: number[] = [];
+		const progress: number[] = [];
+		const r = await runBatch('sp_app', ids.map((id) => ({ op: 'field', itemId: id, write: { field: 'points', value: 5 } })), (p) => p.waiting && progress.push(p.waiting), {
+			sleep: async (ms) => void waits.push(ms)
+		});
+		server.routes['POST /batch'] = orig;
+		expect(r.failed).toBe(0);
+		expect(call).toBe(4); // chunk 2 is sent twice
+		expect(waits).toEqual([7000]);
+		expect(progress).toEqual([7]); // the progress bar shows the pause
+		expect(server.spaces.get('sp_app')!.items.slice(0, 25).every((i) => i.points === 5)).toBe(true);
+	});
+
+	it('gives up after maxRequestTries failed requests in a row, and does not retry other errors', async () => {
+		server.reset();
+		const orig = server.routes['POST /batch']!;
+		server.routes['POST /batch'] = () => {
+			throw new MockError(429, 'rate_limited', 'slow down', 1);
+		};
+		await expect(runBatch('sp_app', [{ op: 'field', itemId: 'I_9', write: { field: 'points', value: 1 } }], () => {}, { sleep: async () => {}, maxRequestTries: 3 })).rejects.toThrow('slow down');
+		let calls = 0;
+		server.routes['POST /batch'] = () => {
+			calls++;
+			throw new MockError(403, 'forbidden', 'no access');
+		};
+		await expect(runBatch('sp_app', [{ op: 'field', itemId: 'I_9', write: { field: 'points', value: 1 } }], () => {}, { sleep: async () => {} })).rejects.toThrow('no access');
+		expect(calls).toBe(1);
+		server.routes['POST /batch'] = orig;
 	});
 
 	it('counts permanent failures', async () => {
