@@ -1222,3 +1222,63 @@ Commits: `f737afe` (lockfile), `866af2a`, `abc8655`, `a11c708`, `a32cddd`, plus 
   `worker/src/mcp/tools.ts`.
 - Root `package.json` pnpm overrides are uncommitted by their owner; my lockfile commit `f737afe` already reflects
   them, so commit that `package.json` change soon or `pnpm install --frozen-lockfile` will complain.
+
+## UI polish worker (2026-12-09, 16:36 to 17:10 IST)
+
+Goal: the app felt tight and cramped (board settings worst: settings links squeezed next to Save, narrow column
+cards, Unmapped statuses cut off, sideways page scroll), and renaming a space was hard to find.
+
+### Method
+- `e2e/visual/shots.spec.ts` (tag `@visual`, skipped in the normal suite): 31 screens at 1440, 1280, 1024 and 375
+  wide, light and dark, into `e2e/artifacts/ui/before/` and `after/` (gitignored). Run with `VISUAL=1 SHOTS=after`
+  or by writing `after` into `e2e/artifacts/ui/RUN`. A `-HSCROLL` suffix marks a page that scrolls sideways.
+- Findings, fixes and what is left: `replica/ui-review.md` (23 rows: 18 fixed, 3 left, 2 not defects).
+
+### Changes (commits `47ee910`, `6bfd205` and the one with this section)
+- Settings layout (`routes/s/[key]/settings/+layout.svelte`): left menu with icons, tab strip on phones, content
+  held to 960px. `SettingsTabs` is an empty placeholder now (pages still import it; drop it when convenient).
+- `.settings-head` title bar on every settings page (h1, description, actions); `.pinned` makes it sticky while a
+  page has unsaved changes.
+- Board settings: 272px column cards, labels above inputs, Unmapped statuses as a strip under the columns.
+- Space title menu: Rename space (Details with `?focus=name`) and Space settings; the tab opens Details.
+- Phones: `.btn`, `.input`, `.icon-btn` are 40px below 640px.
+- `Menu` keeps open dropdowns inside the viewport; board column headers never wrap; item header wraps instead of
+  overlapping; list toolbar wraps; item details inputs share one width.
+
+### Tests
+- Typecheck clean, app unit tests 224 passed. e2e: settings, settings-iv, space-round3, toolbar, list-round3,
+  filters, board and item suites passed after the changes.
+- F03-H1 (`e2e/settings.spec.ts`) now scrolls the target column into view before its drag: the roomier editor put
+  the chip and column above the viewport once the test had scrolled down to the statuses form. Same drag, same
+  checks.
+
+### Left
+- Filters at 375: still a few pixels of sideways page scroll; the table scrolls in its frame, the cause is outside
+  `main` and was not found.
+- Reports chart axis labels about 9px (REPORTS); command palette placeholder cut off at 375 (SHELL).
+- Connected apps and sign in were not shot (the page did not exist yet; the mock is always signed in).
+
+## Confirm dialog fix (2026-12-09, 16:58 to 17:30 IST)
+
+Bug: "Delete sprint" on an empty future sprint did nothing. The app used the browser's native `confirm()`, which
+some embedded browsers block (it returns false at once), so the action cancelled silently.
+
+### Changes
+- `app/src/lib/ui/ConfirmDialog.svelte`: Bits UI AlertDialog (role `alertdialog`, titled by its heading), design
+  tokens, above modals. Focus starts on Cancel, so Enter confirms only when the confirm button has focus; Escape
+  and a backdrop click cancel. Danger tone uses `.btn-danger`. Mounted once in `routes/+layout.svelte`.
+- `app/src/lib/ui/confirm.ts` (state in `confirm.svelte.ts`): `confirmDialog({ title, message, confirmLabel,
+  cancelLabel, tone })` returns `Promise<boolean>`. A second request while one is open cancels the first.
+- Replaced all seven native `confirm()` calls: delete sprint and delete a completed sprint from the app (backlog),
+  delete comment and delete item (ItemView), delete attachment, large zip download, delete label. There were no
+  `alert()` or `prompt()` calls.
+- Guard: `app/test/no-native-dialogs.test.ts` scans `app/src` (comments stripped) and fails on `confirm(`,
+  `alert(` or `prompt(`, bare or through `window`, `globalThis` or `self`.
+- e2e: the shared `test` fixture now fails any test that opens a native dialog (besides `beforeunload`), and
+  `confirmDialog(page, title)` finds the in-app dialog. New SP-2 (create an empty future sprint, then Cancel,
+  Escape and backdrop keep it, Delete sprint removes it). Updated SP-1, LB-1, F06-H9 (comment: Cancel keeps,
+  Delete comment removes), AT-1 attachment delete (same), SO-1 completed sprint delete, IV-7 item delete.
+
+### Tests
+- `pnpm --filter app typecheck`: 0 errors (3 warnings, none in these files). `pnpm --filter app test`: 36 files,
+  226 tests passed.

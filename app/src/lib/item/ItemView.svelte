@@ -705,8 +705,8 @@
 {:else if !it}
 	<div class="flex flex-col gap-3 p-6" aria-busy="true"><div class="skeleton h-5 w-32"></div><div class="skeleton h-8 w-3/4"></div><div class="skeleton h-32"></div></div>
 {:else}
-	<div class="flex items-center gap-2 border-b border-line px-5 py-2">
-		<nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1 text-sm">
+	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-5 py-2">
+		<nav aria-label="Breadcrumb" class="flex min-w-0 max-w-full items-center gap-1 text-sm">
 			<a href={`/s/${ctx.key}/backlog`} class="min-w-8 truncate text-muted hover:underline" title={space.name}>{space.name}</a>
 			<ChevronRight size={14} class="shrink-0 text-muted" />
 			{#if d?.parent}
