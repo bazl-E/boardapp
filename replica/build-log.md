@@ -1180,3 +1180,45 @@ Commits: `f34d7ba`, `46173fb`, `43173d1`, `fee0677`, `1cdf4eb`, `f813e86`, `2a68
 
 ### For other areas
 - The e2e snapshot copies other workers' uncommitted app files; a run during their edits can fail for them.
+
+## MCP worker (2026-12-09, 16:34 to 17:00 IST)
+
+Commits: `f737afe` (lockfile), `866af2a`, `abc8655`, `a11c708`, `a32cddd`, plus this docs commit. Full write-up: [mcp.md](mcp.md).
+
+### Done
+- Remote MCP server at `/mcp` (Streamable HTTP, stateless, `@modelcontextprotocol/sdk` 1.32, protocol up to
+  `2025-11-25`) and an OAuth 2.1 server in the same Worker (`@cloudflare/workers-oauth-provider` 1.4, KV `OAUTH_KV`):
+  RFC 9728 and 8414 metadata, RFC 7591 registration (https or localhost http redirects only), PKCE S256 required for
+  every client, exact redirect matching, tokens bound to the `/mcp` resource, 1 hour access tokens, rotating refresh
+  tokens with reuse detection that revokes the whole grant.
+- Consent screen (server-rendered, our look, light and dark): client name, redirect URI, scopes (read and write
+  ticked, admin never pre-ticked), optional space allow-list, CSRF token, `frame-ancestors 'none'`. Then a separate
+  GitHub authorization (same OAuth app, PKCE, callback `/api/auth/callback/mcp`), which must be the signed-in person's
+  GitHub account; that token is stored AES-256-GCM encrypted in `mcp_grants` (migration `0004_mcp.sql`).
+- 76 tools (read 23, write 38, admin 15; 14 destructive with `confirm: true`), each calling an existing API route
+  in-process, so no business rule is duplicated. Scope, revocation, space allow-list (and for space-limited grants:
+  items, link targets, bulk ops, comments, attachment repos, search and list results), 60 a minute and 1,000 a day per
+  grant, per-IP limits on register, token and authorize, Origin check, 14 MB body cap, `untrusted_text` wrapping,
+  token-shaped text scrubbed from results, audit log (`mcp_audit`, pruned after 90 days by the daily cron).
+- Connected apps page (`/settings/connected-apps`, profile menu): connections, scopes, spaces, last use, audit,
+  Revoke (immediate). Browser API `GET /api/mcp/grants`, `POST /api/mcp/grants/:id/revoke`.
+- Registration edits: `worker/src/index.ts` (fetch routes MCP paths to `mcpFetch`, `registerMcpRoutes(api)`, audit
+  prune in `cleanup`), `wrangler.jsonc` (`OAUTH_KV` with a local id and a production placeholder; MCP and OAuth paths
+  added to `run_worker_first`), `replica/deploy.md` step 2b, one menu link in `TopBar.svelte`.
+
+### Tests
+- `worker/test/mcp/oauth.test.ts` 21 and `tools.test.ts` 24, all passing; full worker suite 313 of 313 at 16:56.
+- e2e `e2e/connected-apps.spec.ts` 3 of 3 (under `.e2e-lock`). svelte-check: 0 errors.
+- Smoke test against a private `wrangler dev` on port 8797 (own state dir, since removed): metadata, 401 challenge
+  with `resource_metadata`, registration, and the SPA still served.
+
+### For other areas
+- SECURITY: the leak sweep found that GitHub's own error text (403, 404, 422) is passed into API error messages
+  (`errorFromResponse` in `github.ts`); if GitHub ever echoed a request header, the app API would return it. MCP
+  scrubs token-shaped text from every tool result; the app API does not.
+- DEPLOY: `scripts/deploy.sh` should also refuse `REPLACE-WITH-PRODUCTION-KV-ID`; apply migration `0004_mcp.sql`.
+- REPORTS: `report_history` wraps `GET /spaces/:sid/reports/history`; `report_summary` is a basic summary over the
+  items list. If the reports worker exposes aggregate routes (velocity, cycle time), add one tool line each in
+  `worker/src/mcp/tools.ts`.
+- Root `package.json` pnpm overrides are uncommitted by their owner; my lockfile commit `f737afe` already reflects
+  them, so commit that `package.json` change soon or `pnpm install --frozen-lockfile` will complain.

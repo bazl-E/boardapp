@@ -99,6 +99,14 @@ It prints a `database_id`. In `wrangler.jsonc`, under `env.production`:
 
 Commit that change. `scripts/deploy.sh` refuses to run while either placeholder is still there.
 
+### 2b. KV namespace for the MCP OAuth server (replica/mcp.md)
+
+```sh
+npx wrangler kv namespace create OAUTH_KV
+```
+
+Replace `REPLACE-WITH-PRODUCTION-KV-ID` under `env.production.kv_namespaces` with the printed id (the top-level `0000...` id is local dev; `wrangler dev` keeps local KV on disk). KV is on the free plan. Nothing else is needed for MCP: it uses the same GitHub OAuth app, because its callback `/api/auth/callback/mcp` is a sub-path of the registered `/api/auth/callback` (GitHub OAuth apps accept sub-paths). `scripts/deploy.sh` does not check this placeholder yet (owned by another area): check it by hand.
+
 ## 3. Create the production GitHub OAuth app
 
 GitHub, **Settings, Developer settings, OAuth Apps, New OAuth App** (keep the development app as it is):

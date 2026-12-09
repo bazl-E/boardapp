@@ -115,7 +115,7 @@
 									<td class="px-3 py-2">{a.clientName}</td>
 									<td class="px-3 py-2 font-mono text-xs">{a.tool}</td>
 									<td class="px-3 py-2 font-mono text-xs break-all text-muted">{a.summary}</td>
-									<td class="px-3 py-2 {a.result === 'ok' ? '' : 'text-danger-text'}">{a.result === 'ok' ? 'Done' : a.result === 'preview' ? 'Asked first (no change)' : a.result}</td>
+									<td class="px-3 py-2 {a.result === 'ok' ? '' : a.result === 'preview' ? 'text-muted' : 'text-danger-text'}">{a.result === 'ok' ? 'Done' : a.result === 'preview' ? 'Asked first (no change)' : a.result}</td>
 								</tr>
 							{/each}
 						</tbody>
