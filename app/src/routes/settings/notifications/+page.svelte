@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { NotificationKind, NotificationPrefs } from '@boardapp/shared';
-	import { api } from '$lib/api';
+	import { api, ApiRequestError } from '$lib/api';
 	import { qk } from '$lib/queries';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { disablePush, enablePush, pushState, type PushState } from '$lib/notifications/push';
@@ -61,7 +61,9 @@
 			if (p.pushEnabled !== (push === 'on')) await save({ ...p, pushEnabled: push === 'on' });
 		} catch (e) {
 			push = before;
-			toastError(e, on ? 'Could not turn on push' : 'Could not turn off push');
+			// REV-22: the server refuses endpoints that are not browser push services (400) or belong to another account (409).
+			if (on && e instanceof ApiRequestError && (e.status === 400 || e.status === 409)) toast('Push could not be turned on for this browser', 'error');
+			else toastError(e, on ? 'Could not turn on push' : 'Could not turn off push');
 		}
 	}
 </script>

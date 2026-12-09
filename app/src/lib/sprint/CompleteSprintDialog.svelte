@@ -21,15 +21,27 @@
 	async function complete() {
 		busy = true;
 		try {
-			const r = await api('POST /spaces/:sid/sprints/:spid/complete', { params: { sid, spid: sprint.id }, body: { destination: dest } });
-			if (r.openItemIds.length) {
-				const res = await runBatch(
-					sid,
-					r.openItemIds.map((id) => ({ op: 'field' as const, itemId: id, write: { field: 'sprint' as const, value: r.target } })),
-					(p) => (progress = p)
-				);
-				if (res.failed) toast(`${res.failed} items could not be moved. Move them from the backlog.`, 'error');
+			// REV-02: while an answer has a cursor the scan is not finished (the sprint stays active): move this
+			// chunk, then ask again with the cursor and the same target (never 'new' again, or a second sprint is made).
+			let r = await api('POST /spaces/:sid/sprints/:spid/complete', { params: { sid, spid: sprint.id }, body: { destination: dest } });
+			let failed = 0;
+			for (let i = 0; i < 200; i++) {
+				if (r.openItemIds.length) {
+					const target = r.target;
+					const res = await runBatch(
+						sid,
+						r.openItemIds.map((id) => ({ op: 'field' as const, itemId: id, write: { field: 'sprint' as const, value: target } })),
+						(p) => (progress = p)
+					);
+					failed += res.failed;
+				}
+				if (!r.cursor) break;
+				r = await api('POST /spaces/:sid/sprints/:spid/complete', {
+					params: { sid, spid: sprint.id },
+					body: { destination: r.target ?? 'backlog', cursor: r.cursor }
+				});
 			}
+			if (failed) toast(`${failed} items could not be moved. Move them from the backlog.`, 'error');
 			await qc.invalidateQueries({ queryKey: qk.space(sid) });
 			await qc.invalidateQueries({ queryKey: qk.items(sid) });
 			toast(`${sprint.title} completed`, 'success');

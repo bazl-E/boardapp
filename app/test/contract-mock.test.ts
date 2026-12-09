@@ -52,4 +52,19 @@ describe('contract requests on the mock', () => {
 		await api('DELETE /comments/:cid', { params: { cid: c.id }, query: { sid, itemId: 'I_12' } });
 		expect(got.filter((h) => h.t === 'comments').map((h) => (h as { itemId: string }).itemId)).toEqual(['I_12', 'I_12', 'I_12']);
 	});
+
+	it('priorities: one left out without deletes is a 409; named in deletes it goes (REV-08)', async () => {
+		const { api, server } = setup();
+		const cur = server.spaces.get(sid)!.priorities;
+		const keep = cur.slice(1).map((p) => ({ id: p.id, name: p.name, color: p.color }));
+		await expect(api('PUT /spaces/:sid/priorities', { params: { sid }, body: { options: keep } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+		const r = await api('PUT /spaces/:sid/priorities', { params: { sid }, body: { options: keep, deletes: [cur[0]!.id] } });
+		expect(r.priorities.length).toBe(cur.length - 1);
+	});
+
+	it('create space: a used key (any case) is a 409 with details.key (REV-23)', async () => {
+		const { api } = setup();
+		const err = await api('POST /spaces', { body: { name: 'Again', key: 'APP', owner: 'alex-dev', repoIds: ['R_web'], template: 'kanban' } }).catch((e) => e);
+		expect(err).toMatchObject({ status: 409, details: { key: 'APP' } });
+	});
 });

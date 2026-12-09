@@ -145,10 +145,13 @@
 	async function putStatuses(options: (Omit<StatusOption, 'id'> & { id?: string })[], moves: Record<string, string> = {}) {
 		if (!ctx.sid) return false;
 		try {
-			// The Worker moves items in batches; while pendingMoves > 0 the same request must be sent again.
-			for (let i = 0; i < 50; i++) {
-				const r = await api('PUT /spaces/:sid/statuses', { params: { sid: ctx.sid }, body: { options, moves } });
+			// The Worker moves items in batches; while pendingMoves > 0 the same request must be sent again,
+			// with the previous answer's cursor so the scan goes on past the items it already read (REV-02).
+			let cursor: string | undefined;
+			for (let i = 0; i < 200; i++) {
+				const r = await api('PUT /spaces/:sid/statuses', { params: { sid: ctx.sid }, body: { options, moves, cursor } });
 				if (!r.pendingMoves) break;
+				cursor = r.cursor ?? undefined;
 				toast(`Moving items: ${r.pendingMoves} left…`);
 			}
 			await qc.invalidateQueries({ queryKey: qk.space(ctx.sid) });

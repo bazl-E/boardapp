@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
-	import { api } from '$lib/api';
+	import { api, ApiRequestError } from '$lib/api';
 	import { qk } from '$lib/queries';
 	import { KEY_RE, suggestKey } from '$lib/board';
 	import { ui } from '$lib/ui.svelte';
@@ -47,7 +47,10 @@
 	const keyValid = $derived(KEY_RE.test(key));
 	const canSubmit = $derived(!!owner && repoIds.length > 0 && name.trim().length > 0 && keyValid);
 
+	/** The Worker refuses more than 10 repos when creating a space (REV-24). */
+	const MAX_REPOS = 10;
 	function toggleRepo(id: string) {
+		if (!repoIds.includes(id) && repoIds.length >= MAX_REPOS) return;
 		repoIds = repoIds.includes(id) ? repoIds.filter((x) => x !== id) : [...repoIds, id];
 	}
 
@@ -75,7 +78,9 @@
 		} catch (err) {
 			clearInterval(timer);
 			phase = 'failed';
-			error = (err as Error).message;
+			// REV-23: a key another space already uses is a 409 with details.key.
+			const keyTaken = err instanceof ApiRequestError && err.status === 409 && !!(err.details as { key?: unknown } | undefined)?.key;
+			error = keyTaken ? 'That key is already used by another space' : (err as Error).message;
 			steps = steps.map((s, i) => (i < tick ? { ...s, status: 'done' } : i === tick ? { ...s, status: 'failed' } : s));
 		}
 	}
@@ -108,7 +113,7 @@
 						{#each shown as r (r.id)}
 							{@const ro = r.viewerPermission === 'READ'}
 							<label class="flex items-center gap-2 border-b border-line px-3 py-2 last:border-0 {ro ? 'text-disabled' : 'hover:bg-hover'}">
-								<input type="checkbox" checked={repoIds.includes(r.id)} disabled={ro} onchange={() => toggleRepo(r.id)} />
+								<input type="checkbox" checked={repoIds.includes(r.id)} disabled={ro || (repoIds.length >= MAX_REPOS && !repoIds.includes(r.id))} onchange={() => toggleRepo(r.id)} />
 								<span class="flex-1 truncate">{r.fullName}</span>
 								{#if r.private}<Lock size={14} aria-label="Private" />{/if}
 								{#if ro}<span class="text-xs">read only</span>{/if}
@@ -118,6 +123,7 @@
 						{/each}
 					{/if}
 				</div>
+				{#if repoIds.length >= MAX_REPOS}<p class="mt-1 text-sm text-muted" role="status">Up to {MAX_REPOS} repositories; add more later in settings.</p>{/if}
 			</section>
 
 			<section>

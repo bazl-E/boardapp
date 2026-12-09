@@ -60,6 +60,12 @@ export class MockServer {
 	failNext: string | null = null;
 	batchCalls = 0;
 	changesCalls = 0;
+	/** Full list reads and `?ids=` reads of GET /spaces/:sid/items (tests check hints use the second). */
+	listCalls = 0;
+	idCalls = 0;
+	/** Sprint complete answers at most this many open items per call, with a cursor (REV-02). */
+	completeChunk: number | null = null;
+	completeCalls: { destination: string; cursor: string | null }[] = [];
 	/** Next `GET /spaces/:sid/changes` answers `full: true` (a Project field edit on github.com). */
 	changesFull = false;
 	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [
@@ -283,7 +289,9 @@ export class MockServer {
 		}),
 		'POST /spaces': ({ body }) => {
 			const key = String(body.key);
-			if ([...this.spaces.values()].some((s) => s.space.key === key)) throw new MockError(409, 'conflict', `The key ${key} is already used by another space`);
+			if (body.repoIds.length > 10) throw new MockError(400, 'invalid', 'At most 10 repositories when creating a space');
+			if ([...this.spaces.values()].some((s) => s.space.key.toUpperCase() === key.toUpperCase()))
+				throw Object.assign(new MockError(409, 'conflict', `The key ${key} is already used by another space`), { details: { key } });
 			const id = body.spaceId ?? nid('sp');
 			const repos = REPOS.filter((r) => body.repoIds.includes(r.id));
 			const space: Space = { ...clone(SPACE), id, projectId: nid('PVT'), ownerLogin: body.owner, key, name: body.name, projectNumber: seq % 100, syncMode: 'poll' };
@@ -353,6 +361,11 @@ export class MockServer {
 		},
 		'PUT /spaces/:sid/priorities': ({ params, body }) => {
 			const s = this.st(params.sid!);
+			// REV-08, like the Worker: an existing priority must be kept or named in `deletes`, else 409.
+			const kept = new Set(body.options.map((o: any) => o.id).filter(Boolean));
+			const deletes = new Set<string>(body.deletes ?? []);
+			if (s.priorities.some((p) => !kept.has(p.id) && !deletes.has(p.id)))
+				throw Object.assign(new MockError(409, 'conflict', 'Priorities changed on GitHub; review and save again'), { details: { priorities: clone(s.priorities) } });
 			s.priorities = body.options.map((o: any) => ({ ...o, id: o.id ?? nid('pr') }));
 			return { priorities: clone(s.priorities) };
 		},
@@ -476,8 +489,15 @@ export class MockServer {
 		}),
 
 		/* items */
-		'GET /spaces/:sid/items': ({ params }) => {
+		'GET /spaces/:sid/items': ({ params, query }) => {
 			const s = this.st(params.sid!);
+			if (query.ids) {
+				// REV-13: only these items (positions -1, ids not in the space left out), like the Worker.
+				const want = new Set(query.ids.split(','));
+				this.idCalls++;
+				return { items: s.items.filter((x) => want.has(x.id)).map((x) => this.toItem(s, x)), cursor: null };
+			}
+			this.listCalls++;
 			return { items: [...s.items].sort((a, b) => a.position - b.position).map((x) => this.toItem(s, x, true)), cursor: null };
 		},
 		'GET /spaces/:sid/changes': ({ params, query }) => {
@@ -741,6 +761,13 @@ export class MockServer {
 				target = next.id;
 			} else if (body.destination !== 'backlog') target = body.destination;
 			const open = s.items.filter((x) => x.sprintId === sp.id && x.state === 'OPEN').map((x) => x.id);
+			// REV-02: with `completeChunk` set, answer like a Worker whose scan is not finished: a chunk of the
+			// open items, a cursor, and the sprint still active, until the last chunk.
+			if (this.completeChunk && open.length > this.completeChunk) {
+				this.completeCalls.push({ destination: body.destination, cursor: body.cursor ?? null });
+				return { openItemIds: open.slice(0, this.completeChunk), target, sprint: clone(sp), cursor: `c${this.completeCalls.length}` };
+			}
+			this.completeCalls.push({ destination: body.destination, cursor: body.cursor ?? null });
 			sp.state = 'closed';
 			sp.completedAt = nowIso();
 			this.syncSprintConfig(s);

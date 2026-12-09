@@ -78,6 +78,19 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await expect(s3).toContainText('(8 items)');
 	});
 
+	test('REV-02 completing into a new sprint follows the cursor and creates only one sprint', async ({ page }) => {
+		await gotoBacklog(page);
+		await page.evaluate(() => ((window as unknown as { __mock: { completeChunk: number } }).__mock.completeChunk = 4));
+		await completeSprint1(page, 'A new sprint');
+		const s3 = region(page, 'APP Sprint 3');
+		await expect(s3).toContainText('(8 items)');
+		await expect(region(page, 'APP Sprint 4')).toHaveCount(0);
+		const calls = await page.evaluate(() => (window as unknown as { __mock: { completeCalls: { destination: string; cursor: string | null }[] } }).__mock.completeCalls);
+		expect(calls.length).toBeGreaterThan(1);
+		expect(calls[0]).toEqual({ destination: 'new', cursor: null });
+		for (const c of calls.slice(1)) expect([c.destination === 'new', c.cursor]).toEqual([false, expect.stringMatching(/^c\d+$/)]);
+	});
+
 	test('F05-H1 start a sprint: dialog fields, then the board shows it', async ({ page }) => {
 		await gotoBacklog(page);
 		await completeSprint1(page, 'Backlog');
