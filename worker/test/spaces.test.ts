@@ -261,6 +261,34 @@ describe('spaces', () => {
 		expect(gh.ops().indexOf('MoveStatus')).toBeLessThan(gh.ops().indexOf('UpdateField'));
 	});
 
+	it('REV-32: moving items off a deleted status into a done status closes them in the same mutation', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('Items', itemsPage([issue(1, { statusId: 'st_prog' }), issue(2, { statusId: 'st_prog', state: 'CLOSED' })]))
+			.graphql('MoveStatus', {})
+			.graphql('UpdateField', (c) => {
+				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
+				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts } } };
+			})
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return {};
+			});
+		const options = [
+			{ id: 'st_todo', name: 'To Do', color: 'GRAY', category: 'todo' },
+			{ id: 'st_done', name: 'Done', color: 'GREEN', category: 'done' }
+		];
+		const res = await call(`/api/spaces/${sid}/statuses`, { method: 'PUT', cookie, body: json({ options, moves: { st_prog: 'st_done' } }) });
+		expect(res.status).toBe(200);
+		const q = gh.gqlCalls('MoveStatus')[0]!.query;
+		expect(q.match(/closeIssue/g)).toHaveLength(1); // only the open one
+		expect(q.indexOf('c0: closeIssue')).toBeLessThan(q.indexOf('m0: updateProjectV2ItemFieldValue'));
+	});
+
 	it('REV-16: item values are read 50 at a time so our fields are not cut off', async () => {
 		const { DOCS } = await import('../src/gql-docs');
 		expect(DOCS.Items).toContain('fieldValues(first: 50)');

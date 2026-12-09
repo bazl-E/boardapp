@@ -8,7 +8,8 @@ import type { AppEnv, Session } from '../env';
 import { conflict, HttpError, invalid, notFound } from '../errors';
 import { GitHubError, type GitHub } from '../github';
 import { gh } from '../ctx';
-import { addFieldWrite, MutationBuilder } from '../gql';
+import { addClose, addFieldWrite, addReopen, MutationBuilder } from '../gql';
+import { stateChangeFor } from './items';
 import { implement } from '../routes';
 import {
 	fieldById,
@@ -400,7 +401,12 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 			const mb = new MutationBuilder();
 			now.slice(i, i + 10).forEach((it, j) => {
 				const from = it.values.fieldValues.nodes.find((v) => v.field?.id === fid)!.optionId!;
-				addFieldWrite(mb, `m${j}`, s.config, s.project.id, it.values.id, { field: 'status', value: body.moves[from]! });
+				const w = { field: 'status' as const, value: body.moves[from]! };
+				// The done rule applies to these moves too (REV-32): close into done, reopen out of it.
+				const change = stateChangeFor(s, it.issue, w);
+				if (change === 'close') addClose(mb, `c${j}`, it.issue.id, 'COMPLETED');
+				else if (change === 'reopen') addReopen(mb, `c${j}`, it.issue.id);
+				addFieldWrite(mb, `m${j}`, s.config, s.project.id, it.values.id, w);
 			});
 			await s.github.graphql(mb.build('MoveStatus'), mb.vars);
 		}
