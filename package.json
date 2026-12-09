@@ -13,6 +13,7 @@
     "db:migrate:local": "wrangler d1 migrations apply boardapp --local"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "concurrently": "^10.1.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",
