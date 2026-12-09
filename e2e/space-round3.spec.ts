@@ -174,6 +174,7 @@ test.describe('SP3 import', () => {
 			return { parentId: parent.id, childParent: child.parentId, childAssignees: child.assignees.map((a) => a.login) };
 		}, SID);
 		expect(created.childParent).toBe(created.parentId);
+		expect(created.childAssignees).toEqual(['riya-k']);
 		await expect(page.getByRole('button', { name: 'Resume import' })).toBeVisible();
 	});
 });
