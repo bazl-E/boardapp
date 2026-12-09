@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Board, StatusCategory, type SpaceConfig, type SpaceDetail, type CustomField } from './domain';
+import { Board, SpaceConfig as SpaceConfigSchema, StatusCategory, TransitionRuleSchema, type SpaceConfig, type SpaceDetail, type CustomField } from './domain';
 
 /**
  * Space templates (PLATFORM round 4). A template is a space's setup without its data: statuses, workflow,
@@ -11,13 +11,24 @@ import { Board, StatusCategory, type SpaceConfig, type SpaceDetail, type CustomF
 const OptionColor = z.enum(['GRAY', 'BLUE', 'GREEN', 'YELLOW', 'ORANGE', 'RED', 'PINK', 'PURPLE']);
 const Name = z.string().trim().min(1).max(100);
 const Transition = z.object({ from: z.string(), to: Name, name: z.string().max(100).optional() }); // from: a status name or '*'
+/** A workflow transition rule with status NAMES in from (or '*') and to, like the transitions. */
+const TemplateRule = TransitionRuleSchema.extend({ to: Name });
+const FieldLayouts = SpaceConfigSchema.shape.fieldLayouts;
 
 export const TemplateBody = z.object({
 	boardType: z.enum(['scrum', 'kanban']),
 	statuses: z.array(z.object({ name: Name, color: OptionColor, category: StatusCategory })).min(1).max(30),
 	priorities: z.array(z.object({ name: Name, color: OptionColor })).min(1).max(20),
 	defaultPriority: z.string().nullable().optional(),
-	workflow: z.object({ mode: z.enum(['free', 'restricted']), transitions: z.array(Transition).max(300), global: z.array(Name).max(30) }),
+	workflow: z.object({
+		mode: z.enum(['free', 'restricted']),
+		transitions: z.array(Transition).max(300),
+		global: z.array(Name).max(30),
+		/** Workflow transition rules (who may move, required fields, assign on move); optional for older templates. */
+		rules: z.array(TemplateRule).max(100).optional()
+	}),
+	/** Item view field layout per work type (order and hidden fields); optional for older templates. */
+	fieldLayouts: FieldLayouts,
 	board: Board.omit({ id: true, columns: true, filter: true }).extend({
 		columns: z.array(z.object({ name: Name, statuses: z.array(Name), min: z.number().int().nullable(), max: z.number().int().nullable() })).max(30)
 	}),
@@ -152,8 +163,16 @@ export function templateFromSpace(s: Pick<SpaceDetail, 'config' | 'statuses' | '
 			transitions: s.config.workflow.transitions
 				.map((t) => ({ from: t.from === '*' ? '*' : (nameOf.get(t.from) ?? ''), to: nameOf.get(t.to) ?? '', ...(t.name ? { name: t.name } : {}) }))
 				.filter((t) => t.from && t.to),
-			global: names(s.config.workflow.global)
+			global: names(s.config.workflow.global),
+			...(s.config.workflow.rules?.length
+				? {
+						rules: s.config.workflow.rules
+							.map((r) => ({ ...r, from: r.from === '*' ? '*' : (nameOf.get(r.from) ?? ''), to: nameOf.get(r.to) ?? '' }))
+							.filter((r) => r.from && r.to)
+					}
+				: {})
 		},
+		...(s.config.fieldLayouts && Object.keys(s.config.fieldLayouts).length ? { fieldLayouts: structuredClone(s.config.fieldLayouts) } : {}),
 		board: { ...rest, name: rest.name, columns: columns.map((c) => ({ name: c.name, statuses: names(c.statuses), min: c.min, max: c.max })) },
 		workTypes: { mode: s.config.workTypes.mode, levels: { ...s.config.workTypes.levels } },
 		...(s.config.features ? { features: { ...s.config.features } } : {}),
@@ -182,8 +201,16 @@ export function applyTemplate(cfg: SpaceConfig, t: TemplateBody, statusIds: Map<
 		transitions: t.workflow.transitions
 			.map((x) => ({ from: x.from === '*' ? '*' : (id(x.from) ?? ''), to: id(x.to) ?? '', ...(x.name ? { name: x.name } : {}) }))
 			.filter((x) => x.from && x.to),
-		global: ids(t.workflow.global)
+		global: ids(t.workflow.global),
+		...(t.workflow.rules?.length
+			? {
+					rules: t.workflow.rules
+						.map((x) => ({ ...x, from: x.from === '*' ? '*' : (id(x.from) ?? ''), to: id(x.to) ?? '' }))
+						.filter((x) => x.from && x.to)
+				}
+			: {})
 	};
+	if (t.fieldLayouts) out.fieldLayouts = structuredClone(t.fieldLayouts);
 	const b0 = out.boards[0]!;
 	out.boards = [{ ...t.board, id: b0.id, name: b0.name, filter: '', columns: t.board.columns.map((c) => ({ ...c, statuses: ids(c.statuses) })) }];
 	out.workTypes = { mode: t.workTypes.mode, levels: { ...t.workTypes.levels } };

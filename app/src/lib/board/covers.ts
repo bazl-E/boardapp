@@ -42,9 +42,20 @@ export function cachedCover(iid: string, now = Date.now()): Entry | undefined {
 	return e && now - e.at < COVER_TTL_MS ? e : undefined;
 }
 
+const listeners = new Set<(iid: string) => void>();
+
+/** Drops an item's cached cover (after an image upload or an attachment delete); mounted cards read it again. */
 export function forgetCover(iid: string): void {
+	restore();
 	memory.delete(iid);
 	save();
+	for (const fn of listeners) fn(iid);
+}
+
+/** Calls `fn` with the item id whenever a cover is forgotten. Returns the unsubscribe function. */
+export function onCoverForgotten(fn: (iid: string) => void): () => void {
+	listeners.add(fn);
+	return () => void listeners.delete(fn);
 }
 
 /* A small queue so a long board never fires dozens of requests at once. */

@@ -1,4 +1,5 @@
 import { blockedReason, limitForName, sniffBlocked, type UploadedAttachment } from '@boardapp/shared/attachments';
+import { forgetCover } from '../board/covers';
 
 /**
  * Attachment upload client. Sends the raw file to `POST /api/items/:iid/attachments?name=` with progress
@@ -120,7 +121,10 @@ export async function uploadAttachment(itemId: string, file: Blob & { name?: str
 	const res = await transport(req, (loaded, total) => opts.onProgress?.(total ? Math.min(1, loaded / total) : 0, loaded, total), opts.signal);
 	if (res.status >= 200 && res.status < 300) {
 		opts.onProgress?.(1, file.size, file.size);
-		return JSON.parse(res.text) as UploadedAttachment;
+		const uploaded = JSON.parse(res.text) as UploadedAttachment;
+		// The card cover is the first image attachment: a new image may become it.
+		if ((file.type || '').startsWith('image/')) forgetCover(itemId);
+		return uploaded;
 	}
 	let message = `Upload failed (${res.status})`;
 	let code: UploadErrorCode = 'http';

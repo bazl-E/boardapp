@@ -71,4 +71,31 @@ describe('space templates', () => {
 		expect(out.smartCommits).toBe(false);
 		expect(out.features).toEqual({ sprints: false });
 	});
+	it('workflow rules and field layouts travel with the template, rules by status name', () => {
+		const c = spaceConfig();
+		c.workflow.rules = [
+			{ id: 'r1', from: 's1', to: 's2', require: ['assignee'], allow: { roles: ['maintain'], users: ['sam'] } },
+			{ id: 'r2', from: '*', to: 's3', require: ['resolution', 'comment'], assign: { kind: 'reporter' } },
+			{ id: 'gone', from: 's9', to: 's3' }
+		];
+		c.fieldLayouts = { Bug: { order: ['priority', 'assignee'], hidden: ['points'] } };
+		const t = templateFromSpace({ config: c, statuses, priorities });
+		expect(TemplateBody.parse(t)).toBeTruthy();
+		expect(t.workflow.rules).toEqual([
+			{ id: 'r1', from: 'Open', to: 'Doing', require: ['assignee'], allow: { roles: ['maintain'], users: ['sam'] } },
+			{ id: 'r2', from: '*', to: 'Shipped', require: ['resolution', 'comment'], assign: { kind: 'reporter' } }
+		]);
+		expect(t.fieldLayouts).toEqual({ Bug: { order: ['priority', 'assignee'], hidden: ['points'] } });
+		const fresh = defaultConfig({ key: 'NEW', name: 'New', defaultRepo: 'R2', type: 'scrum' });
+		const out = applyTemplate(fresh, t, new Map([['open', 'n1'], ['doing', 'n2'], ['shipped', 'n3']]), new Map());
+		expect(out.workflow.rules).toEqual([
+			{ id: 'r1', from: 'n1', to: 'n2', require: ['assignee'], allow: { roles: ['maintain'], users: ['sam'] } },
+			{ id: 'r2', from: '*', to: 'n3', require: ['resolution', 'comment'], assign: { kind: 'reporter' } }
+		]);
+		expect(out.fieldLayouts).toEqual(t.fieldLayouts);
+		// A space without them makes a template without them (older templates still parse).
+		const plain = templateFromSpace({ config: spaceConfig(), statuses, priorities });
+		expect('rules' in plain.workflow).toBe(false);
+		expect('fieldLayouts' in plain).toBe(false);
+	});
 });

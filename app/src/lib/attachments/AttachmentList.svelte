@@ -10,6 +10,7 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { Download, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2 } from '@lucide/svelte';
 	import DownloadAllButton from './zip/DownloadAllButton.svelte';
+	import { forgetCover } from '$lib/board/covers';
 	import { itemKeyFromPath } from './zip/index';
 	import { qk } from '$lib/queries';
 	import { api } from '$lib/api';
@@ -106,6 +107,7 @@
 		try {
 			await api('DELETE /items/:iid/attachments/:id', { params: { iid: itemId, id: a.id } });
 			qc.setQueryData<Attachment[]>(attachmentsKey(itemId), (old) => (old ?? []).filter((x) => x.id !== a.id));
+			if (a.kind === 'image') forgetCover(itemId);
 			if (viewer.open && viewer.list[viewer.index]?.id === a.id) closeMedia();
 			ondeleted?.(a);
 			toast(`${a.name} deleted`, 'success', undefined, 2500);

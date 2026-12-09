@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Item, StatusOption } from '@boardapp/shared';
 import type { ItemHistory } from '@boardapp/shared/reports/history';
 import { batches, cacheFor, daysInColumn, dotsFor, loadDays, needsRead, STALE_MS } from '../src/lib/board/daysInColumn';
-import { coverOf, coverQueue, loadCover, MAX_PARALLEL, resetCovers } from '../src/lib/board/covers';
+import { coverOf, coverQueue, forgetCover, loadCover, MAX_PARALLEL, onCoverForgotten, resetCovers } from '../src/lib/board/covers';
 
 const D = 86_400_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -92,5 +92,18 @@ describe('card covers', () => {
 		expect(read).toHaveBeenCalledTimes(ids.length);
 		await loadCover('a', read);
 		expect(read).toHaveBeenCalledTimes(ids.length);
+	});
+	it('forgetCover drops the cached cover, tells mounted cards, and the next load reads again', async () => {
+		resetCovers();
+		const read = vi.fn(async (iid: string) => [{ kind: 'image' as const, url: `/${iid}.png`, name: `${iid}.png` }]);
+		await loadCover('x', read);
+		const heard: string[] = [];
+		const off = onCoverForgotten((iid) => heard.push(iid));
+		forgetCover('x');
+		await loadCover('x', read);
+		expect(read).toHaveBeenCalledTimes(2);
+		off();
+		forgetCover('x');
+		expect(heard).toEqual(['x']);
 	});
 });

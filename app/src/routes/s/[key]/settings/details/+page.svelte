@@ -13,6 +13,7 @@
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import SaveAsTemplate from '$lib/settings/SaveAsTemplate.svelte';
+	import WorkingDaysSummary from '$lib/settings/WorkingDaysSummary.svelte';
 	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '$lib/settings/tabs';
 	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
 
@@ -182,6 +183,8 @@
 			{/each}
 		</ul>
 	</section>
+
+	<WorkingDaysSummary workingDays={space.config.workingDays} spaceKey={ctx.key} {admin} />
 
 	<section class="mb-8 max-w-xl" aria-labelledby="sd-tabs">
 		<h2 id="sd-tabs" class="mb-2 text-base font-semibold">Tabs</h2>
