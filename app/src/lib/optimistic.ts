@@ -29,3 +29,51 @@ export async function optimistic<T, R>(
 		return undefined;
 	}
 }
+
+type Keyed = { id: string };
+
+/**
+ * Optimistic change to one item of a cached list (REV-15). On failure only the fields this change touched
+ * are put back, and only where the cache still holds the optimistic value: other items, later changes to
+ * the same item and refetches that landed in between are kept.
+ */
+export async function optimisticItem<I extends Keyed, R>(
+	cache: CacheLike,
+	key: readonly unknown[],
+	id: string,
+	update: (item: I) => I,
+	run: () => Promise<R>,
+	opts: { onError?: (e: unknown) => void; onSuccess?: (r: R) => void } = {}
+): Promise<R | undefined> {
+	await cache.cancelQueries?.({ queryKey: key });
+	const list = cache.getQueryData<I[]>(key);
+	const before = list?.find((x) => x.id === id);
+	const changed: Partial<I> = {};
+	const applied: Partial<I> = {};
+	if (list && before) {
+		const after = update(before);
+		for (const k of Object.keys(after) as (keyof I)[]) {
+			if (!Object.is(after[k], before[k])) {
+				changed[k] = before[k];
+				applied[k] = after[k];
+			}
+		}
+		cache.setQueryData<I[]>(key, (old) => old?.map((x) => (x.id === id ? update(x) : x)));
+	}
+	try {
+		const r = await run();
+		opts.onSuccess?.(r);
+		return r;
+	} catch (e) {
+		cache.setQueryData<I[]>(key, (old) =>
+			old?.map((x) => {
+				if (x.id !== id) return x;
+				const back = { ...x };
+				for (const k of Object.keys(changed) as (keyof I)[]) if (Object.is(x[k], applied[k])) back[k] = changed[k] as I[keyof I];
+				return back;
+			})
+		);
+		opts.onError?.(e);
+		return undefined;
+	}
+}

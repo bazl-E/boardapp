@@ -1,7 +1,7 @@
 import type { FieldWrite, Item, ItemDetail, SpaceDetail, User } from '@boardapp/shared';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { api } from '$lib/api';
-import { optimistic } from '$lib/optimistic';
+import { optimisticItem } from '$lib/optimistic';
 import { qk, replaceItem } from '$lib/queries';
 import { toastError } from '$lib/toast.svelte';
 
@@ -29,10 +29,11 @@ export async function moveItem(
 	to: { statusId: string | null; afterItemId: string | null; position: number }
 ) {
 	const statusChanged = to.statusId !== item.statusId;
-	return optimistic<Item[], Item>(
+	return optimisticItem<Item, Item>(
 		qc,
 		qk.items(sid),
-		(list) => list.map((x) => (x.id === item.id ? { ...x, statusId: to.statusId, position: to.position } : x)),
+		item.id,
+		(x) => ({ ...x, statusId: to.statusId, position: to.position }),
 		() =>
 			api('POST /items/:iid/rank', {
 				params: { iid: item.id },
@@ -50,10 +51,11 @@ export async function setField(qc: QueryClient, sid: string, item: Pick<Item, 'i
 	const k = fieldKey[write.field];
 	const prevDetail = qc.getQueryData<ItemDetail>(qk.item(item.id));
 	patchDetail(qc, item.id, { [k]: write.value } as Partial<ItemDetail>);
-	const r = await optimistic<Item[], Item>(
+	const r = await optimisticItem<Item, Item>(
 		qc,
 		qk.items(sid),
-		(list) => list.map((x) => (x.id === item.id ? { ...x, [k]: write.value } : x)),
+		item.id,
+		(x) => ({ ...x, [k]: write.value }),
 		() => api('PATCH /items/:iid/fields', { params: { iid: item.id }, body: { sid, ...write } }),
 		{
 			onSuccess: (r) => afterSuccess(qc, sid, r),
@@ -72,10 +74,11 @@ export type ItemPatch = { title?: string; body?: string; assignees?: string[]; l
 export async function patchItem(qc: QueryClient, sid: string, item: Pick<Item, 'id' | 'key'>, patch: ItemPatch, local: Partial<Item>) {
 	const prevDetail = qc.getQueryData<ItemDetail>(qk.item(item.id));
 	patchDetail(qc, item.id, local as Partial<ItemDetail>);
-	return optimistic<Item[], Item>(
+	return optimisticItem<Item, Item>(
 		qc,
 		qk.items(sid),
-		(list) => list.map((x) => (x.id === item.id ? { ...x, ...local } : x)),
+		item.id,
+		(x) => ({ ...x, ...local }),
 		() => api('PATCH /items/:iid', { params: { iid: item.id }, body: { sid, ...patch } }),
 		{
 			onSuccess: (r) => {

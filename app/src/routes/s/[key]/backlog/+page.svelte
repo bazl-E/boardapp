@@ -19,7 +19,7 @@
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { positionBetween } from '$lib/item/actions';
-	import { optimistic } from '$lib/optimistic';
+	import { optimisticItem } from '$lib/optimistic';
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
@@ -128,10 +128,11 @@
 		if (sprintId === item.sprintId && wasAfter === after) return;
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
 		const sid = ctx.sid;
-		optimistic<Item[], void>(
+		optimisticItem<Item, void>(
 			qc,
 			qk.items(sid),
-			(old) => old.map((x) => (x.id === id ? { ...x, sprintId, position } : x)),
+			id,
+			(x) => ({ ...x, sprintId, position }),
 			async () => {
 				let r: Item | undefined;
 				if (sprintId !== item.sprintId) r = await api('PATCH /items/:iid/fields', { params: { iid: id }, body: { sid, field: 'sprint', value: sprintId } });

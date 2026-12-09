@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Item } from '@boardapp/shared';
 import { afterItemIdFor, compileMiniQuery, groupByColumn, resolveDropStatus, suggestKey, wipState, KEY_RE } from '../src/lib/board';
 import { decodeFilter, encodeFilter, menuFilterCount } from '../src/lib/filterUrl';
-import { optimistic, type CacheLike } from '../src/lib/optimistic';
+import { optimistic, optimisticItem, type CacheLike } from '../src/lib/optimistic';
 import { backoffMs } from '../src/lib/live';
 import { seedItems, STATUSES, PRIORITIES } from '../src/lib/mock/seed';
 
@@ -97,6 +97,36 @@ describe('optimistic updates', () => {
 		expect(get()).toEqual([1, 2]);
 		expect(r).toBeUndefined();
 		expect(onError).toHaveBeenCalledOnce();
+	});
+	it('rolls back only the failed item, keeping other changes made meanwhile (REV-15)', async () => {
+		type It = { id: string; status: string; title: string };
+		const { c, get } = cache([
+			{ id: 'A', status: 'todo', title: 'a' },
+			{ id: 'B', status: 'todo', title: 'b' }
+		] as It[]);
+		let fail!: (e: Error) => void;
+		const pending = optimisticItem<It, void>(c, ['k'], 'A', (x) => ({ ...x, status: 'doing' }), () => new Promise((_, rej) => (fail = rej)));
+		// Meanwhile: card B moves (succeeds), and a refetch changes A's title.
+		await optimisticItem<It, void>(c, ['k'], 'B', (x) => ({ ...x, status: 'done' }), async () => {});
+		c.setQueryData<It[]>(['k'], (o) => o!.map((x) => (x.id === 'A' ? { ...x, title: 'A from GitHub' } : x)));
+		await Promise.resolve();
+		fail(new Error('nope'));
+		await pending;
+		expect(get()).toEqual([
+			{ id: 'A', status: 'todo', title: 'A from GitHub' },
+			{ id: 'B', status: 'done', title: 'b' }
+		]);
+	});
+	it('does not undo a later change to the same field', async () => {
+		type It = { id: string; status: string };
+		const { c, get } = cache([{ id: 'A', status: 'todo' }] as It[]);
+		let fail!: (e: Error) => void;
+		const first = optimisticItem<It, void>(c, ['k'], 'A', (x) => ({ ...x, status: 'doing' }), () => new Promise((_, rej) => (fail = rej)));
+		await optimisticItem<It, void>(c, ['k'], 'A', (x) => ({ ...x, status: 'done' }), async () => {});
+		await Promise.resolve();
+		fail(new Error('nope'));
+		await first;
+		expect(get()).toEqual([{ id: 'A', status: 'done' }]);
 	});
 });
 
