@@ -1135,7 +1135,7 @@
 								{#if branchOpen}
 									<form class="flex flex-col gap-1.5" onsubmit={(e) => (e.preventDefault(), createBranch())}>
 										<label class="field-label" for={`branch-${it.id}`}>Branch name (from the default branch)</label>
-										<input id={`branch-${it.id}`} class="input h-7 font-mono text-xs" bind:value={branchDraft} pattern="[\w./\-]+" maxlength="200" />
+										<input id={`branch-${it.id}`} class="input h-7 font-mono text-xs" bind:value={branchDraft} pattern="[\w.\/\-]+" maxlength="200" />
 										<span class="flex gap-1.5">
 											<button class="btn btn-primary h-7" type="submit" disabled={branchBusy || !branchDraft.trim()}>{branchBusy ? 'Creating…' : 'Create branch'}</button>
 											<button class="btn btn-subtle h-7" type="button" onclick={() => (branchOpen = false)}>Cancel</button>

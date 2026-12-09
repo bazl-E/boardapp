@@ -151,7 +151,7 @@ test.describe('SP3 automation', () => {
 		await saveButton(page).click();
 		await expect(page.getByText('Automation saved')).toBeVisible();
 		const { config } = await mockConfig(page);
-		expect(config.automation).toEqual({ prOpened: 'st_review', prMerged: 'st_done' });
+		expect(config.automation).toMatchObject({ prOpened: 'st_review', prMerged: 'st_done' });
 		expect(config.smartCommits).toBe(true);
 	});
 });

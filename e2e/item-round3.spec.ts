@@ -87,7 +87,7 @@ test.describe('item view round 3', () => {
 		await expect(page.getByText('APP-9', { exact: true }).first()).toBeVisible();
 		await openPage(page, 9);
 		await page.getByRole('button', { name: 'More actions' }).click();
-		await page.getByRole('menuitem', { name: 'Archive' }).click();
+		await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
 		await expect(page.getByText('APP-9 archived')).toBeVisible();
 		await page.goto(`/s/${SPACE}/backlog`);
 		await expect(page.getByRole('heading', { name: /Backlog/ }).first()).toBeVisible();
@@ -127,7 +127,7 @@ test.describe('item view round 3', () => {
 		await expect(vote).toHaveAttribute('aria-pressed', 'false');
 		await vote.click();
 		await expect(page.getByRole('button', { name: 'Vote, 1 vote' })).toHaveAttribute('aria-pressed', 'true');
-		expect((await mockItem(page, 'APP-9')).voters).toEqual(['alex-dev']);
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).voters).toEqual(['alex-dev']);
 		await page.getByRole('button', { name: /^Watchers: \d+/ }).click();
 		const list = page.getByRole('group', { name: 'Watchers' });
 		await list.getByRole('combobox', { name: 'Add a watcher' }).selectOption({ index: 1 });
@@ -246,13 +246,15 @@ test.describe('item view round 3', () => {
 		await expect(list.getByRole('button', { name: 'Open shot.png' })).toBeVisible();
 		await list.getByRole('button', { name: 'List view' }).click();
 		await expect(list.getByRole('table', { name: 'Attachment list' })).toContainText('shot.png');
+		// The view choice is remembered. Mock uploads live in memory only, so upload again after the reload (and before
+		// the description points at the file, whose proxy URL a reloaded mock no longer knows).
+		await page.reload();
+		await page.getByTestId('attach-input').setInputFiles([{ name: 'shot.png', mimeType: 'image/png', buffer: PNG }]);
+		await expect(list.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
 		await list.getByRole('button', { name: 'Insert shot.png into the description' }).click();
 		await expect.poll(async () => (await mockItem(page, 'APP-12')).body).toContain('shot.png');
 		// Download all needs 2 or more files (covered in attachments-zip.spec.ts).
 		await expect(list.getByRole('button', { name: /^Download all/ })).toHaveCount(0);
-		// The view choice is remembered.
-		await page.reload();
-		await expect(page.getByTestId('attachment-list').getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
 	});
 
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {

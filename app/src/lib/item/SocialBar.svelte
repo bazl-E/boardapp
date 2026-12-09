@@ -8,6 +8,7 @@
 	import { toastError } from '$lib/toast.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
+	import { ui } from '$lib/ui.svelte';
 
 	let { sid, iid, canEdit, watching, members }: { sid: string; iid: string; canEdit: boolean; watching: boolean | undefined; members: User[] } = $props();
 	const qc = useQueryClient();
@@ -21,7 +22,8 @@
 		lastWatching = w;
 	});
 	let adding = $state('');
-	const others = $derived(members.filter((m) => !q.data?.watchers.some((w) => w.login === m.login)));
+	// Other people only: the viewer's own watch is the Watch button.
+	const others = $derived(members.filter((m) => m.login !== ui.me?.user.login && !q.data?.watchers.some((w) => w.login === m.login)));
 
 	async function vote() {
 		if (!q.data) return;
@@ -67,7 +69,7 @@
 				{#if canEdit && others.length}
 					<label class="flex flex-col gap-1 text-sm">
 						<span class="field-label">Add a watcher</span>
-						<select class="input h-7 text-sm" bind:value={adding} onchange={() => adding && setWatcher(adding, true)}>
+						<select class="input h-7 text-sm" bind:value={adding} onchange={(e) => e.currentTarget.value && setWatcher(e.currentTarget.value, true)}>
 							<option value="">Pick a person</option>
 							{#each others as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
 						</select>
