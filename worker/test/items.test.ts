@@ -85,7 +85,7 @@ describe('items', () => {
 			body: json({ sid, ops: [{ op: 'field', itemId: 'I_1', write: { field: 'status', value: 'st_done' } }, { op: 'field', itemId: 'I_2', write: { field: 'priority', value: 'pr_high' } }] })
 		});
 		expect(res.status).toBe(200);
-		expect(gh.ops()).toEqual(['Space', 'Batch', 'BatchResetStatus']);
+		expect(gh.ops()).toEqual(['Space', 'Batch', 'BatchResetStatus', 'IssuesByIds']);
 		const again = gh.gqlCalls('BatchResetStatus')[0]!;
 		expect(again.query).toContain('s0: updateProjectV2ItemFieldValue');
 		expect(again.query).not.toContain('s1:');

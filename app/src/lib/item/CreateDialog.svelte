@@ -72,7 +72,7 @@
 
 	async function createLabel(name: string) {
 		try {
-			await api('PUT /spaces/:sid/labels', { params: { sid }, body: { ops: [{ op: 'create', name, color: 'ededed' }] } });
+			await api('PUT /spaces/:sid/labels', { params: { sid }, body: { ops: [{ op: 'create', name }] } });
 			qc.invalidateQueries({ queryKey: qk.labels(sid) });
 		} catch (e) {
 			toastError(e, 'Could not create the label');
@@ -163,7 +163,7 @@
 					<span class="field-label">Assignee</span>
 					<select class="input" bind:value={assignee}>
 						<option value="">Unassigned</option>
-						{#each members.data?.users ?? [] as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
+						{#each (members.data?.users ?? []).filter((u) => u.assignable !== false) as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
 					</select>
 				</label>
 				<label>

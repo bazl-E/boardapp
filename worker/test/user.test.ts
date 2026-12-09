@@ -95,6 +95,22 @@ describe('versions and components', () => {
 		expect(d.versions[0]!.milestones).toHaveLength(2);
 	});
 
+	it('versions merge the same way whichever repo is listed first (ties on created_at)', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		// Same created_at as the seeded repo; acme/api sorts first by name.
+		await env.DB.prepare(
+			"insert into space_repos (space_id, repo_node_id, repo_full_name, created_at) select ?1, 'R_2', 'acme/api', created_at from space_repos where space_id = ?1"
+		)
+			.bind(sid)
+			.run();
+		mockGitHub()
+			.on('GET', '/repos/acme/web/milestones', [{ node_id: 'M1', number: 1, title: 'v1', description: 'Web notes', due_on: '2026-12-20T08:00:00Z', state: 'closed' }])
+			.on('GET', '/repos/acme/api/milestones', [{ node_id: 'M2', number: 4, title: 'v1', description: null, due_on: null, state: 'open' }]);
+		const d = (await (await call(`/api/spaces/${sid}/versions`, { cookie })).json()) as { versions: { title: string; dueOn: string; description: string }[] };
+		expect(d.versions[0]).toMatchObject({ title: 'v1', dueOn: '2026-12-20', description: 'Web notes' });
+	});
+
 	it('component create makes the label in each repo and stores meta in the config', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);

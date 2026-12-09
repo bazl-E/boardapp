@@ -37,6 +37,11 @@ function group(all: { repo: RepoRow; list: RestMilestone[] }[]): Version[] {
 				v = { title: m.title, description: m.description, dueOn: m.due_on ? m.due_on.slice(0, 10) : null, state: m.state, milestones: [] };
 				by.set(m.title, v);
 			}
+			// Order-independent merge (repo order can tie on created_at): the earliest due date and the first
+			// description win, whichever repo lists them.
+			const due = m.due_on ? m.due_on.slice(0, 10) : null;
+			if (due && (!v.dueOn || due < v.dueOn)) v.dueOn = due;
+			if (!v.description && m.description) v.description = m.description;
 			if (m.state === 'open') v.state = 'open'; // released only when closed everywhere
 			v.milestones.push({ repoId: repo.repo_node_id, number: m.number, id: m.node_id });
 		}

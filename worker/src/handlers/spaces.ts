@@ -442,20 +442,39 @@ implement('GET /spaces/:sid/labels', async (c, { params }) => {
 
 const enc = encodeURIComponent;
 
+/** Label colours the server picks from (hex without '#'), readable with dark or light text. */
+export const LABEL_PALETTE = ['0e8a16', '1d76db', 'b60205', 'd93f0b', 'fbca04', '5319e7', '006b75', 'e99695', 'c5def5', 'bfd4f2', 'd4c5f9', 'f9d0c4', 'fef2c0', 'c2e0c6', '0052cc', 'bfdadc'];
+
+/** A palette colour not in `used`, starting from one derived from the name (stable for the same name). */
+export function pickLabelColor(name: string, used: Set<string>): string {
+	let h = 0;
+	for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+	for (let k = 0; k < LABEL_PALETTE.length; k++) {
+		const c = LABEL_PALETTE[(h + k) % LABEL_PALETTE.length]!;
+		if (!used.has(c)) return c;
+	}
+	return LABEL_PALETTE[h % LABEL_PALETTE.length]!;
+}
+
 implement('PUT /spaces/:sid/labels', async (c, { params, body, session }) => {
 	const { repos } = await getSpaceRow(c, params.sid);
 	if (repos.length * body.ops.length > 40) throw invalid('Too many label changes at once; send fewer operations');
 	const github = gh(session);
+	// Labels created without a colour get one the space does not use yet.
+	if (body.ops.some((op) => op.op === 'create' && !op.color)) {
+		const used = new Set((repos.length ? await repoLabels(github, repos[0]!.repo_full_name).catch(() => [] as RestLabel[]) : []).map((l) => l.color.toLowerCase()));
+		for (const op of body.ops) if (op.op === 'create' && !op.color) used.add((op.color = pickLabelColor(op.name, used)));
+	}
 	for (const r of repos) {
 		for (const op of body.ops) {
 			const base = `/repos/${r.repo_full_name}/labels`;
 			try {
 				if (op.op === 'create') {
 					try {
-						await github.rest('POST', base, { name: op.name, color: op.color.replace(/^#/, ''), description: op.description });
+						await github.rest('POST', base, { name: op.name, color: (op.color ?? 'ededed').replace(/^#/, ''), description: op.description });
 					} catch (e) {
 						if (!(e instanceof GitHubError && e.status === 422)) throw e;
-						await github.rest('PATCH', `${base}/${enc(op.name)}`, { color: op.color.replace(/^#/, ''), description: op.description });
+						await github.rest('PATCH', `${base}/${enc(op.name)}`, { color: (op.color ?? 'ededed').replace(/^#/, ''), description: op.description });
 					}
 				} else if (op.op === 'rename') {
 					await github.rest('PATCH', `${base}/${enc(op.name)}`, { new_name: op.newName, ...(op.color ? { color: op.color.replace(/^#/, '') } : {}) });
@@ -536,14 +555,20 @@ implement('GET /spaces/:sid/members', async (c, { params, query, session }) => {
 	const github = gh(session);
 	const lists = await mapLimit(repos.slice(0, 10), 4, async (r) => {
 		const { owner, name } = repoParts(r.repo_full_name);
-		const d = await github.graphql<{ repository: { assignableUsers: { nodes: { id: string; login: string; name: string | null; avatarUrl: string }[] } } | null }>(
+		type U = { id: string; login: string; name: string | null; avatarUrl: string };
+		const d = await github.graphql<{ repository: { assignableUsers: { nodes: U[] }; mentionableUsers?: { nodes: U[] } } | null }>(
 			DOCS.Members,
 			{ owner, name, q: query.q ?? null }
 		);
-		return d.repository?.assignableUsers.nodes ?? [];
+		return {
+			assignable: d.repository?.assignableUsers.nodes ?? [],
+			mentionable: d.repository?.mentionableUsers?.nodes ?? []
+		};
 	});
-	const seen = new Map<string, { nodeId: string; login: string; name: string | null; avatarUrl: string }>();
-	for (const u of lists.flat()) if (!seen.has(u.login)) seen.set(u.login, { nodeId: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl });
+	// Assignable in any linked repo wins; people who can only be @mentioned get `assignable: false`.
+	const seen = new Map<string, { nodeId: string; login: string; name: string | null; avatarUrl: string; assignable: boolean }>();
+	for (const l of lists) for (const u of l.assignable) seen.set(u.login, { nodeId: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl, assignable: true });
+	for (const l of lists) for (const u of l.mentionable) if (!seen.has(u.login)) seen.set(u.login, { nodeId: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl, assignable: false });
 	return { users: [...seen.values()].sort((a, b) => a.login.localeCompare(b.login)) };
 });
 

@@ -131,7 +131,8 @@ export const routes = {
 		body: z.object({
 			ops: z.array(
 				z.discriminatedUnion('op', [
-					z.object({ op: z.literal('create'), name: z.string(), color: z.string(), description: z.string().optional() }),
+					// `color` is optional: the server picks one that differs from the space's existing labels.
+					z.object({ op: z.literal('create'), name: z.string(), color: z.string().optional(), description: z.string().optional() }),
 					z.object({ op: z.literal('rename'), name: z.string(), newName: z.string(), color: z.string().optional() }),
 					z.object({ op: z.literal('delete'), name: z.string() })
 				])
@@ -176,6 +177,12 @@ export const routes = {
 		}),
 		response: Item
 	}),
+	/** One item by repo and issue number (shared links). `repo`: repo node id or name; default: the space's default repo. */
+	'GET /spaces/:sid/items/by-number/:n': r({
+		params: z.object({ sid: z.string(), n: z.coerce.number().int().positive() }),
+		query: z.object({ repo: z.string().optional() }),
+		response: ItemDetail
+	}),
 	'GET /items/:iid': r({ params: Iid, query: z.object({ sid: z.string() }), response: ItemDetail }),
 	'PATCH /items/:iid': r({
 		params: Iid,
@@ -210,8 +217,9 @@ export const routes = {
 	'DELETE /items/:iid': r({ params: Iid, query: z.object({ sid: z.string() }), response: NoContent }),
 	'GET /items/:iid/comments': r({ params: Iid, query: Cursor, response: Paged(Comment) }),
 	'POST /items/:iid/comments': r({ params: Iid, body: z.object({ sid: z.string(), body: z.string().min(1) }), response: Comment }),
-	'PATCH /comments/:cid': r({ params: Cid, body: z.object({ body: z.string().min(1) }), response: Comment }),
-	'DELETE /comments/:cid': r({ params: Cid, response: NoContent }),
+	// `sid` and `itemId` are optional; when sent, the Worker sends a `comments` live hint.
+	'PATCH /comments/:cid': r({ params: Cid, body: z.object({ body: z.string().min(1), sid: z.string().optional(), itemId: z.string().optional() }), response: Comment }),
+	'DELETE /comments/:cid': r({ params: Cid, query: z.object({ sid: z.string().optional(), itemId: z.string().optional() }), response: NoContent }),
 	'POST /comments/:cid/reactions': r({
 		params: Cid,
 		body: z.object({ content: z.enum(['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']) }),

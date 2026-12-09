@@ -98,7 +98,10 @@ ${ISSUE_F}${VALUES_F}`,
 	CreateField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
 	Projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`,
 	IssueTypes: `query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { id name color description } } } }`,
-	Members: `query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } } }`,
+	Members: `query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } mentionableUsers(first: 50, query: $q) { nodes { id login name avatarUrl } } } }`,
+	IssueIdByNumber: `query IssueIdByNumber($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { issue(number: $n) { id } } }`,
+	IssuesByIds: `query IssuesByIds($iids: [ID!]!) { nodes(ids: $iids) { ${ISSUE_WITH_ITEMS} } }
+${ISSUE_F}${VALUES_F}`,
 	ReposById: `query ReposById($ids: [ID!]!) { nodes(ids: $ids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } } }`,
 
 	/* sprints (handlers/sprints.ts) */
@@ -146,6 +149,7 @@ ${REF_F}`,
 	React: `mutation React($id: ID!, $content: ReactionContent!) { addReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`,
 	DeleteIssue: `mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
 	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
+
 
 	/* live and search (handlers/live.ts) */
 	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,

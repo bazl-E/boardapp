@@ -34,6 +34,10 @@ const clone = <T>(v: T): T => structuredClone(v);
 const nowIso = () => new Date().toISOString();
 let seq = 1000;
 const nid = (p: string) => `${p}_${++seq}`;
+/** Same idea as the Worker's label palette (colours picked for labels created without one). */
+const MOCK_LABEL_PALETTE = ['0e8a16', '1d76db', 'b60205', 'd93f0b', 'fbca04', '5319e7', '006b75', 'e99695', 'c5def5', 'bfd4f2'];
+/** Someone who can be @mentioned but not assigned (no repo access). */
+const MENTION_ONLY: User = { nodeId: 'U_jo', login: 'jo-review', name: 'Jo Reviewer', avatarUrl: null, assignable: false };
 
 export type HintListener = (sid: string, hint: LiveHint) => void;
 
@@ -105,7 +109,7 @@ export class MockServer {
 		}
 		throw new MockError(404, 'not_found', 'Work item not found');
 	}
-	/** Like the Worker: only the list knows the global order; single-item responses have position -1. */
+	/** Like the Worker: single-item responses have position -1, except rank and create-with-afterItemId (GitHub reports the new order there). */
 	toItem(s: SpaceState, it: MockItem, inList = false): Item {
 		const kids = s.items.filter((x) => x.parentId === it.id);
 		const {
@@ -322,7 +326,10 @@ export class MockServer {
 			for (const op of body.ops) {
 				if (op.op === 'create') {
 					if (s.labels.some((l) => l.name.toLowerCase() === op.name.toLowerCase())) throw new MockError(409, 'conflict', `Label ${op.name} exists`);
-					s.labels.push({ name: op.name, color: op.color, description: op.description ?? null });
+					// Like the Worker: no colour means a palette colour the space does not use yet.
+					const used = new Set(s.labels.map((l) => l.color.toLowerCase()));
+					const color = op.color ?? MOCK_LABEL_PALETTE.find((c) => !used.has(c)) ?? MOCK_LABEL_PALETTE[0]!;
+					s.labels.push({ name: op.name, color, description: op.description ?? null });
 				} else if (op.op === 'rename') {
 					const l = s.labels.find((x) => x.name === op.name);
 					if (l) {
@@ -354,7 +361,7 @@ export class MockServer {
 			]
 		}),
 		'GET /spaces/:sid/members': ({ query }) => ({
-			users: USERS.filter((u) => !query.q || u.login.includes(query.q.toLowerCase()) || (u.name ?? '').toLowerCase().includes(query.q.toLowerCase())).map(clone)
+			users: [...USERS.map((u) => ({ ...u, assignable: true })), MENTION_ONLY].filter((u) => !query.q || u.login.includes(query.q.toLowerCase()) || (u.name ?? '').toLowerCase().includes(query.q.toLowerCase())).map(clone)
 		}),
 
 		/* items */
@@ -405,7 +412,15 @@ export class MockServer {
 			if (body.labels) this.setLabels(s, it, body.labels);
 			if (body.afterItemId !== undefined) this.rank(s, it, body.afterItemId);
 			this.touch(s, it);
-			return this.toItem(s, it);
+			return body.afterItemId !== undefined ? { ...this.toItem(s, it), position: it.position } : this.toItem(s, it);
+		},
+		'GET /spaces/:sid/items/by-number/:n': ({ params, query }) => {
+			const s = this.st(params.sid!);
+			const want = query.repo?.toLowerCase();
+			const repo = want ? s.repos.find((r) => r.id.toLowerCase() === want || r.fullName.toLowerCase() === want || r.name.toLowerCase() === want) : s.repos[0];
+			const it = repo && s.items.find((x) => x.repo === repo.id && x.number === Number(params.n));
+			if (!it) throw new MockError(404, 'not_found', 'Item not found');
+			return this.detail(s, it);
 		},
 		'GET /items/:iid': ({ params }) => {
 			const { s, it } = this.findItem(params.iid!);
@@ -436,7 +451,7 @@ export class MockServer {
 			if (body.statusOptionId) this.setStatus(s, it, body.statusOptionId);
 			this.rank(s, it, body.afterItemId);
 			this.touch(s, it);
-			return this.toItem(s, it);
+			return { ...this.toItem(s, it), position: it.position };
 		},
 		'POST /items/:iid/children': ({ params, body }) => {
 			const { s, it } = this.findItem(params.iid!);
@@ -497,7 +512,7 @@ export class MockServer {
 			const { s, it } = this.findItem(params.iid!);
 			const c: Comment = { id: nid('C'), author: clone(ME), body: body.body, bodyHTML: '', createdAt: nowIso(), updatedAt: nowIso(), viewerCanUpdate: true, viewerCanDelete: true };
 			(s.comments[it.id] ??= []).push(c);
-			this.touch(s, it);
+			this.emit(s.space.id, { t: 'comments', itemId: it.id, by: ME.login, at: nowIso() });
 			return this.comment(c);
 		},
 		'PATCH /comments/:cid': ({ params, body }) => {
@@ -505,12 +520,15 @@ export class MockServer {
 			if (!c.viewerCanUpdate) throw new MockError(403, 'forbidden', 'You can only edit your own comments');
 			c.body = body.body;
 			c.updatedAt = nowIso();
+			const found = this.findComment(params.cid!);
+			this.emit(found.s.space.id, { t: 'comments', itemId: found.iid, by: ME.login, at: nowIso() });
 			return this.comment(c);
 		},
 		'DELETE /comments/:cid': ({ params }) => {
 			const { s, c, iid } = this.findComment(params.cid!);
 			if (!c.viewerCanDelete) throw new MockError(403, 'forbidden', 'You can only delete your own comments');
 			s.comments[iid] = s.comments[iid]!.filter((x) => x.id !== c.id);
+			this.emit(s.space.id, { t: 'comments', itemId: iid, by: ME.login, at: nowIso() });
 			return null;
 		},
 		'PUT /items/:iid/watch': ({ params }) => {
@@ -536,7 +554,7 @@ export class MockServer {
 					else if (op.op === 'assignees')
 						this.setAssignees(it, [...it.assignees.map((a) => a.login).filter((n) => !(op.remove ?? []).includes(n)), ...(op.add ?? [])]);
 					it.updatedAt = nowIso();
-					return { ok: true };
+					return { ok: true, item: this.toItem(s, it) };
 				} catch (e) {
 					return { ok: false, error: (e as Error).message };
 				}

@@ -4,11 +4,29 @@
 
 - `LiveHint` `sprints` variant: added optional `id` (the sprint that changed). Backward compatible.
 
+## 2026-12-09, feature worker: contract requests
+
+All additive; old clients keep working.
+
+- `LiveHint` gets a `comments` variant `{ t: 'comments', itemId, by, at }`. Sent after `POST /items/:iid/comments`,
+  and after `PATCH /comments/:cid` / `DELETE /comments/:cid` when the request names `sid` and `itemId` (new optional
+  body fields on PATCH, query params on DELETE). Webhook comment events still send `items` hints.
+- New route `GET /spaces/:sid/items/by-number/:n` (`?repo=` repo node id, `owner/name` or bare name; default: the
+  space's first repo) returns `ItemDetail`. 404 when the repo or issue is unknown.
+- `POST /items/:iid/rank` and `POST /spaces/:sid/items` with `afterItemId` now return the item's real `position`
+  when GitHub's reorder payload has it (the first 100 items of the new order); otherwise still `-1`.
+- `POST /batch` results now carry `item` for successful ops (read back in one request, best effort; `position` is
+  `-1`). Missing when the read-back failed or the batch was rate limited.
+- `User.assignable` (optional boolean). `GET /spaces/:sid/members` returns assignable users (`true`) plus people who
+  can only be @mentioned (`false`). Assignee pickers should hide `assignable === false`.
+- `PUT /spaces/:sid/labels` `create` op: `color` is optional; the server picks a palette colour the space does not
+  use yet (stable per name).
+
 ## Behaviour notes on the existing contract (no schema change)
 
-- `Item.position` is the index in the Project's global order only in `GET /spaces/:sid/items`. Single-item
-  responses (create, PATCH, fields, rank, close) return `position: -1`: keep the position you already have
-  (or refetch the list).
+- `Item.position` is the index in the Project's global order in `GET /spaces/:sid/items`. Single-item
+  responses (create, PATCH, fields, close) return `position: -1`: keep the position you already have
+  (or refetch the list). Rank (and create with `afterItemId`) return it when GitHub reports it (see above).
 - `GET /spaces/:sid/items` follows up to 10 pages (1,000 items) per request; if `cursor` is not null, call again
   with it. The cursor is opaque.
 - `POST /items/:iid/rank` and batch `rank` ops: `afterItemId` may be an issue node id (`Item.id`) or a Project
@@ -22,7 +40,7 @@
 - `PUT /spaces/:sid/priorities`: existing options left out are deleted (their items lose the value).
 - `PATCH /items/:iid/fields` with a done-category status closes the issue, leaving done reopens it.
   `POST /items/:iid/close` also moves the item to the first done-category status if it is not in one.
-- `POST /batch` results carry `ok`/`error` only (no `item`): refetch changed items (the hint also tells you).
+- `POST /batch` results carry `ok`/`error`, and `item` for successful ops when the read-back worked (see above).
   On a GitHub rate limit the response has `retryAfter` (seconds); failed ops have `error: 'rate_limited'`.
 - `GET /items/:iid` `timeline[].from/to` are status option ids when the name still exists, else the name GitHub
   recorded.

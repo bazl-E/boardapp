@@ -2,7 +2,7 @@ import { DOCS } from '../gql-docs';
 import type { FieldWrite } from '@boardapp/shared/api';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
-import { gh, itemsHint } from '../ctx';
+import { gh, hint, itemsHint } from '../ctx';
 import type { AppEnv, Session } from '../env';
 import { HttpError, invalid, notFound } from '../errors';
 import { GitHubError } from '../github';
@@ -19,6 +19,7 @@ import {
 	statuses,
 	toItem,
 	toRef,
+	repoParts,
 	type GhIssue,
 	type GhValues,
 	type SpaceCtx
@@ -95,6 +96,12 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	return item;
 });
 
+/** Index of a Project item in the order GitHub returns after a position change, or -1 (not in the first 100). */
+export function positionFrom(payload: unknown, projectItemId: string): number {
+	const nodes = (payload as { items?: { nodes?: { id: string }[] } } | null | undefined)?.items?.nodes;
+	return nodes ? nodes.findIndex((n) => n.id === projectItemId) : -1;
+}
+
 /* ---------- create ---------- */
 
 export const reqMarker = (id: string) => `<!-- boardapp:req:${id} -->`;
@@ -149,10 +156,15 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	if (closes) addClose(mb, 'close', issueId, 'COMPLETED');
 	body.fields.forEach((w, i) => addFieldWrite(mb, `f${i}`, s.config, s.project.id, itemId, w));
 	if (body.parentId) addSubIssue(mb, 'parent', body.parentId, issueId);
-	if (body.afterItemId !== undefined) addPosition(mb, 'pos', s.project.id, itemId, body.afterItemId ?? null);
-	if (mb.size) await s.github.graphql(mb.build('CreateItemFields'), mb.vars);
+	if (body.afterItemId !== undefined) addPosition(mb, 'pos', s.project.id, itemId, body.afterItemId ?? null, true);
+	let position = -1;
+	if (mb.size) {
+		const d = await s.github.graphql<{ pos?: unknown }>(mb.build('CreateItemFields'), mb.vars);
+		position = positionFrom(d?.pos, itemId);
+	}
 
 	const item = closes ? await reassertStatus(s, issueId, status!.value as string) : await fetchItem(s, issueId);
+	item.position = position;
 	itemsHint(c, s.row.id, session, body.parentId ? [issueId, body.parentId] : [issueId]);
 	return item;
 });
@@ -199,8 +211,25 @@ interface Detail {
 	};
 }
 
-implement('GET /items/:iid', async (c, { params, query, session }) => {
-	const s = await loadSpace(c, session, query.sid, [params.iid]);
+implement('GET /items/:iid', (c, { params, query, session }) => itemDetail(c, session, query.sid, params.iid));
+
+implement('GET /spaces/:sid/items/by-number/:n', async (c, { params, query, session }) => {
+	const { repos } = await getSpaceRow(c, params.sid);
+	const want = query.repo?.toLowerCase();
+	const repo = want
+		? repos.find((r) => r.repo_node_id.toLowerCase() === want || r.repo_full_name.toLowerCase() === want || repoParts(r.repo_full_name).name.toLowerCase() === want)
+		: repos[0];
+	if (!repo) throw notFound('No such repository in this space');
+	const { owner, name } = repoParts(repo.repo_full_name);
+	const d = await gh(session).graphql<{ repository: { issue: { id: string } | null } | null }>(DOCS.IssueIdByNumber, { owner, name, n: params.n }, { allowPartial: true });
+	const iid = d?.repository?.issue?.id;
+	if (!iid) throw notFound('Item not found');
+	return itemDetail(c, session, params.sid, iid);
+});
+
+async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid: string) {
+	const params = { iid };
+	const s = await loadSpace(c, session, sid, [params.iid]);
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
 	const [det, watch] = await Promise.all([
@@ -234,7 +263,7 @@ implement('GET /items/:iid', async (c, { params, query, session }) => {
 		viewerCanUpdate: det.viewerCanUpdate,
 		watching: !!watch
 	};
-});
+}
 
 implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, body.sid, [params.iid]);
@@ -242,8 +271,10 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	const path = `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}`;
 	const patch: Record<string, unknown> = {};
 	if (body.title !== undefined) patch.title = body.title;
+	let prevBody: string | null = null;
 	if (body.body !== undefined) {
-		const m = /<!-- boardapp:req:[^>]*-->/.exec((await s.github.rest<{ body: string | null }>('GET', path)).body ?? '');
+		prevBody = (await s.github.rest<{ body: string | null }>('GET', path)).body ?? '';
+		const m = /<!-- boardapp:req:[^>]*-->/.exec(prevBody);
 		patch.body = m ? `${body.body}\n\n${m[0]}` : body.body;
 	}
 	if (body.assignees !== undefined) patch.assignees = body.assignees;
@@ -284,9 +315,10 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 	if (after) afterId = isProjectItemId(after) ? after : requireProjectItem(s, requireIssue(s, after)).id;
 	const change = body.statusOptionId ? await writeField(s, issue, pi, { field: 'status', value: body.statusOptionId }) : null;
 	const mb = new MutationBuilder();
-	addPosition(mb, 'pos', s.project.id, pi.id, afterId);
-	await s.github.graphql(mb.build('Rank'), mb.vars);
+	addPosition(mb, 'pos', s.project.id, pi.id, afterId, true);
+	const d = await s.github.graphql<{ pos?: unknown }>(mb.build('Rank'), mb.vars);
 	const item = change ? await reassertStatus(s, params.iid, body.statusOptionId!) : await fetchItem(s, params.iid);
+	item.position = positionFrom(d?.pos, pi.id);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return item;
 });
@@ -405,20 +437,27 @@ implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
 		DOCS.AddComment,
 		{ id: params.iid, body: body.body }
 	);
-	itemsHint(c, body.sid, session, [params.iid]);
+	commentsHint(c, body.sid, session, params.iid);
 	return toComment(d.addComment.commentEdge.node);
 });
 
-implement('PATCH /comments/:cid', async (_c, { params, body, session }) => {
+/** Comment changes send a `comments` hint (browsers refetch only that item's comments). */
+function commentsHint(c: Context<AppEnv>, sid: string | undefined, session: Session, itemId: string | undefined): void {
+	if (sid && itemId) hint(c, sid, { t: 'comments', itemId, by: session.user.login, at: new Date().toISOString() });
+}
+
+implement('PATCH /comments/:cid', async (c, { params, body, session }) => {
 	const d = await gh(session).graphql<{ updateIssueComment: { issueComment: GhComment } }>(
 		DOCS.EditComment,
 		{ id: params.cid, body: body.body }
 	);
+	commentsHint(c, body.sid, session, body.itemId);
 	return toComment(d.updateIssueComment.issueComment);
 });
 
-implement('DELETE /comments/:cid', async (_c, { params, session }) => {
+implement('DELETE /comments/:cid', async (c, { params, query, session }) => {
 	await gh(session).graphql(DOCS.DeleteComment, { id: params.cid });
+	commentsHint(c, query.sid, session, query.itemId);
 	return null;
 });
 
@@ -513,6 +552,24 @@ implement('POST /batch', async (c, { body, session }) => {
 		}
 	}
 	const changed = body.ops.filter((_, i) => results[i]!.ok).map((op) => op.itemId);
+	// Changed items, read back in one request so the browser can skip a list refetch. Best effort.
+	if (changed.length && retryAfter === undefined) {
+		try {
+			const ids = [...new Set(changed)];
+			const d = await s.github.graphql<{ nodes: (GhIssue | null)[] }>(DOCS.IssuesByIds, { iids: ids }, { allowPartial: true });
+			const byId = new Map<string, Item>();
+			for (const n of d?.nodes ?? []) {
+				const pi = n?.id ? projectItemOf(s, n) : null;
+				if (n && pi) byId.set(n.id, toItem(s.config, s.keyRepos, n, pi));
+			}
+			body.ops.forEach((op, i) => {
+				const it = byId.get(op.itemId);
+				if (results[i]!.ok && it) results[i] = { ok: true, item: it };
+			});
+		} catch {
+			/* items stay out; the hint makes browsers refetch */
+		}
+	}
 	itemsHint(c, s.row.id, session, [...new Set(changed)]);
 	return retryAfter !== undefined ? { results, retryAfter } : { results };
 });

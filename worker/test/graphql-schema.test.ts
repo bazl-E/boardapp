@@ -68,7 +68,7 @@ function dynamicDocs(): Record<string, string> {
 	build('ReopenIssue', (mb) => addReopen(mb, 'reopen', 'I'));
 	build('Rank', (mb) => {
 		addPosition(mb, 'top', 'P', 'I', null);
-		addPosition(mb, 'after', 'P', 'I', 'I2');
+		addPosition(mb, 'after', 'P', 'I', 'I2', true);
 	});
 	build('CreateItemFields', (mb) => {
 		addClose(mb, 'close', 'I');

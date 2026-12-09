@@ -82,7 +82,7 @@
 	}
 	async function createLabel(name: string) {
 		try {
-			await api('PUT /spaces/:sid/labels', { params: { sid }, body: { ops: [{ op: 'create', name, color: 'ededed' }] } });
+			await api('PUT /spaces/:sid/labels', { params: { sid }, body: { ops: [{ op: 'create', name }] } });
 			qc.invalidateQueries({ queryKey: qk.labels(sid) });
 		} catch (e) {
 			toastError(e, 'Could not create the label');
@@ -209,7 +209,7 @@
 	}
 	async function saveComment(c: Comment) {
 		try {
-			const u = await api('PATCH /comments/:cid', { params: { cid: c.id }, body: { body: commentDraft } });
+			const u = await api('PATCH /comments/:cid', { params: { cid: c.id }, body: { body: commentDraft, sid, itemId: iid } });
 			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => old && { ...old, items: old.items.map((x) => (x.id === c.id ? u : x)) });
 			editingComment = null;
 		} catch (e) {
@@ -219,7 +219,7 @@
 	async function deleteComment(c: Comment) {
 		if (!confirm('Delete this comment? This cannot be undone.')) return;
 		try {
-			await api('DELETE /comments/:cid', { params: { cid: c.id } });
+			await api('DELETE /comments/:cid', { params: { cid: c.id }, query: { sid, itemId: iid } });
 			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => old && { ...old, items: old.items.filter((x) => x.id !== c.id) });
 		} catch (e) {
 			toastError(e, 'Could not delete the comment');
@@ -500,7 +500,7 @@
 								}}
 							>
 								<option value="">Add someone…</option>
-								{#each members.filter((m) => !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
+								{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
 							</select>
 							{#if me && !it.assignees.some((a) => a.login === me)}
 								<button class="btn btn-subtle btn-sm shrink-0 text-link" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>

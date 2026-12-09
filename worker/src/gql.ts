@@ -91,9 +91,11 @@ export function addLink(mb: MutationBuilder, alias: string, field: LinkMutation,
 	mb.add(alias, `${field}(input: { ${args} }) { clientMutationId }`);
 }
 
-export function addPosition(mb: MutationBuilder, alias: string, projectId: string, itemId: string, afterId: string | null): void {
+/** With `withOrder`, the payload carries the first 100 items in the new order (`items.nodes[].id`). */
+export function addPosition(mb: MutationBuilder, alias: string, projectId: string, itemId: string, afterId: string | null, withOrder = false): void {
 	const p = mb.v('ID!', projectId);
 	const i = mb.v('ID!', itemId);
 	const a = afterId ? `, afterId: ${mb.v('ID', afterId)}` : '';
-	mb.add(alias, `updateProjectV2ItemPosition(input: { projectId: ${p}, itemId: ${i}${a} }) { clientMutationId }`);
+	const out = withOrder ? 'clientMutationId items(first: 100) { nodes { id } }' : 'clientMutationId';
+	mb.add(alias, `updateProjectV2ItemPosition(input: { projectId: ${p}, itemId: ${i}${a} }) { ${out} }`);
 }

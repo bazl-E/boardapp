@@ -1,18 +1,40 @@
 <!-- S13 as a full page: /s/[key]/item/[n] (n is the number, or repo-number in multi-repo spaces). -->
 <script lang="ts">
 	import { page } from '$app/state';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { api } from '$lib/api';
+	import { qk } from '$lib/queries';
 	import { getSpaceCtx } from '$lib/ui.svelte';
 	import ItemView from '$lib/item/ItemView.svelte';
 
 	const ctx = getSpaceCtx();
+	const qc = useQueryClient();
 	const n = $derived(page.params.n ?? '');
-	const item = $derived(
+	/** `123` or `web-123` (repo names may contain dashes). */
+	const ref = $derived.by(() => {
+		const m = /^(?:(.+)-)?(\d+)$/.exec(n);
+		return m ? { repo: m[1], number: Number(m[2]) } : null;
+	});
+	const cached = $derived(
 		(ctx.items ?? []).find((i) => {
 			if (String(i.number) === n) return true;
 			const repo = i.repoName.split('/')[1];
 			return `${repo}-${i.number}` === n;
 		})
 	);
+	// A shared link opens without waiting for the whole item list: fetch this one item by number.
+	const byNumber = createQuery(() => ({
+		queryKey: ['item-by-number', ctx.sid, n] as const,
+		queryFn: async () => {
+			const d = await api('GET /spaces/:sid/items/by-number/:n', { params: { sid: ctx.sid!, n: ref!.number }, query: ref!.repo ? { repo: ref!.repo } : {} });
+			qc.setQueryData(qk.item(d.id), d);
+			return d;
+		},
+		enabled: !!ctx.sid && !!ref && !cached,
+		retry: false
+	}));
+	const item = $derived(cached ?? byNumber.data);
+	const loading = $derived(!item && (byNumber.isPending && !!ref && !!ctx.sid ? true : false) && !byNumber.isError);
 </script>
 
 <svelte:head><title>{item ? `${item.key} ${item.title}` : 'Work item'} · boardapp</title></svelte:head>
@@ -21,7 +43,7 @@
 	<nav class="px-5 pt-3 text-sm text-muted" aria-label="Breadcrumb">
 		<a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/backlog`} class="hover:underline">{ctx.space?.name}</a>
 	</nav>
-	{#if ctx.itemsLoading}
+	{#if loading || (!ctx.sid && !item)}
 		<div class="flex flex-col gap-3 p-6"><div class="skeleton h-8 w-1/2"></div><div class="skeleton h-40"></div></div>
 	{:else if !item || !ctx.sid}
 		<div class="p-6">

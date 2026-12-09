@@ -10,7 +10,9 @@ export const User = z.object({
 	nodeId: z.string().optional(), // GitHub node id
 	login: z.string(),
 	name: z.string().nullable().optional(),
-	avatarUrl: z.string().nullable().optional()
+	avatarUrl: z.string().nullable().optional(),
+	/** Members list only: false for people who can be @mentioned but not assigned (no repo access). */
+	assignable: z.boolean().optional()
 });
 export type User = z.infer<typeof User>;
 
@@ -311,7 +313,9 @@ export const Notification = z.object({
 	summary: z.string(),
 	burstCount: z.number().int(),
 	readAt: IsoDateTime.nullable(),
-	createdAt: IsoDateTime
+	createdAt: IsoDateTime,
+	spaceKey: z.string().nullable().optional(), // for links: /s/<spaceKey>/item/<number>
+	number: z.number().int().nullable().optional() // issue number; absent for sprint events
 });
 export type Notification = z.infer<typeof Notification>;
 
@@ -336,7 +340,9 @@ export type SavedFilter = z.infer<typeof SavedFilter>;
 export const LiveHint = z.discriminatedUnion('t', [
 	z.object({ t: z.literal('items'), ids: z.array(z.string()), by: z.string(), at: z.string() }),
 	z.object({ t: z.literal('config'), rev: z.number().int(), by: z.string(), at: z.string() }),
-	z.object({ t: z.literal('sprints'), id: z.string().optional(), by: z.string(), at: z.string() })
+	z.object({ t: z.literal('sprints'), id: z.string().optional(), by: z.string(), at: z.string() }),
+	/** A comment on `itemId` was added, edited or deleted: refetch only that item's comments. */
+	z.object({ t: z.literal('comments'), itemId: z.string(), by: z.string(), at: z.string() })
 ]);
 export type LiveHint = z.infer<typeof LiveHint>;
 
