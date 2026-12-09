@@ -83,7 +83,7 @@ export function seedConfig(): SpaceConfig {
 					{ name: 'Ready for Testing', statuses: ['st_test'], min: null, max: 2 },
 					{ name: 'Done', statuses: ['st_done'], min: null, max: null }
 				],
-				swimlanes: { by: 'none' },
+				swimlanes: { by: 'none', queries: [{ name: 'Urgent', query: 'priority in (Highest, High)' }, { name: 'Bugs', query: 'type = Bug' }] },
 				customFilters: [
 					{ id: 'cf1', name: 'Bugs', query: 'type = Bug', description: 'Only bugs' },
 					{ id: 'cf2', name: 'High priority', query: 'priority in (Highest, High)' }

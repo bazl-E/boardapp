@@ -7,7 +7,10 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
-	import { activeSprint, afterItemIdFor, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
+	import { activeSprint, afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
+	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '$lib/board/swimlanes';
+	import Avatar from '$lib/ui/Avatar.svelte';
+	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import { decodeFilter } from '$lib/filterUrl';
 	import { applyFilter } from '$lib/filters/apply';
 	import FilterBar from '$lib/filters/FilterBar.svelte';
@@ -19,7 +22,7 @@
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
-	import { ArrowDownToLine, Clock, Plus, TriangleAlert } from '@lucide/svelte';
+	import { ArrowDownToLine, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -36,12 +39,42 @@
 	const visible = $derived(applyFilter(scope, filter, space, me));
 	const counts = $derived(groupByColumn(scope, columns).map((c) => c.length));
 
+	// Swimlanes: the URL's `lanes=` overrides the board config for this view.
+	const modes = $derived(laneModes(board));
+	const laneMode = $derived(laneModeFor(board, page.url.searchParams.get('lanes')));
+	const laneQueries = $derived(
+		(board.swimlanes.queries ?? []).map((q) => ({ name: q.name, match: compileMiniQuery(q.query, space, me, ctx.items ?? []) }))
+	);
+	const lanes = $derived(groupLanes(visible, laneMode, { allItems: ctx.items ?? [], queries: laneQueries }));
+	const modeLabel: Record<LaneMode, string> = { none: 'Nothing', assignee: 'Assignee', epic: 'Epic', query: 'Saved queries' };
+	function setLaneMode(m: string) {
+		const sp = new URLSearchParams(page.url.search);
+		const cfg = laneModeFor(board, null);
+		if (m === cfg) sp.delete('lanes');
+		else sp.set('lanes', m);
+		const qs = sp.toString();
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true, replaceState: true });
+	}
+	const boardKey = $derived(`${ctx.key}:${board.id}`);
+	let collapsed = $state.raw<Set<string>>(new Set());
+	$effect(() => {
+		collapsed = loadCollapsed(boardKey);
+	});
+	function toggleLane(id: string) {
+		const next = new Set(collapsed);
+		if (next.has(id)) next.delete(id);
+		else next.add(id);
+		collapsed = next;
+		saveCollapsed(boardKey, next);
+	}
+
 	type DItem = Item & { isDndShadowItem?: boolean };
-	let cols = $state.raw<DItem[][]>([]);
+	/** Cards per lane, then per column. Without swimlanes there is one lane. */
+	let cols = $state.raw<DItem[][][]>([]);
 	let dragging = $state(false);
 	let zones = $state.raw<Record<string, DItem[]>>({});
 	$effect(() => {
-		const next = groupByColumn(visible, columns);
+		const next = lanes.map((l) => groupByColumn(l.items, columns));
 		if (!dragging) cols = next;
 	});
 	// svelte-dnd-action wires its listeners on the zone's children when its options change, which runs
@@ -73,13 +106,14 @@
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true });
 	}
 
-	function consider(ci: number, e: CustomEvent<DndEvent<DItem>>) {
+	const setCell = (li: number, ci: number, list: DItem[]) => cols.map((lane, l) => (l === li ? lane.map((c, i) => (i === ci ? list : c)) : lane));
+	function consider(li: number, ci: number, e: CustomEvent<DndEvent<DItem>>) {
 		dragging = true;
-		cols = cols.map((c, i) => (i === ci ? e.detail.items : c));
+		cols = setCell(li, ci, e.detail.items);
 	}
-	function finalize(ci: number, e: CustomEvent<DndEvent<DItem>>) {
+	function finalize(li: number, ci: number, e: CustomEvent<DndEvent<DItem>>) {
 		const list = e.detail.items;
-		cols = cols.map((c, i) => (i === ci ? list : c));
+		cols = setCell(li, ci, list);
 		const id = e.detail.info.id;
 		setTimeout(() => (dragging = false), 0);
 		if (!list.some((x) => x.id === id)) return; // the source column
@@ -89,7 +123,7 @@
 		const after = afterItemIdFor(list, id);
 		const idx = list.findIndex((x) => x.id === id);
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
-		const before = groupByColumn(visible, columns)[ci]!;
+		const before = groupByColumn(lanes[li]?.items ?? [], columns)[ci] ?? [];
 		const wasAfter = before.some((x) => x.id === id) ? afterItemIdFor(before, id) : undefined;
 		if (statusId === item.statusId && wasAfter === after) return;
 		moveItem(qc, ctx.sid, item, { statusId, afterItemId: after, position });
@@ -156,7 +190,15 @@
 		{/if}
 	</div>
 
-	<FilterBar {space} items={scope} shown={visible.length} />
+	<div class="flex flex-wrap items-start gap-2">
+		<div class="min-w-0 flex-1"><FilterBar {space} items={scope} shown={visible.length} /></div>
+		<label class="mt-1 flex shrink-0 items-center gap-2 text-sm text-muted">
+			Lanes
+			<select class="input h-8 w-auto py-0 text-sm" aria-label="Group cards into lanes by" value={laneMode} onchange={(e) => setLaneMode(e.currentTarget.value)}>
+				{#each modes as m (m)}<option value={m}>{modeLabel[m]}</option>{/each}
+			</select>
+		</label>
+	</div>
 
 	{#if ctx.itemsLoading}
 		<div class="flex gap-2" aria-busy="true">
@@ -178,6 +220,61 @@
 			<h2 class="mb-2 text-lg">This board has no columns</h2>
 			<p class="mb-4 text-muted">Add columns and map statuses to them in the board settings.</p>
 			<a class="btn btn-primary" href={`/s/${ctx.key}/settings/board`}>Open board settings</a>
+		</div>
+	{:else if laneMode !== 'none'}
+		<div class="min-h-0 flex-1 overflow-auto pb-3">
+			<div class="inline-flex min-w-full flex-col gap-1">
+				<div class="z-sticky sticky top-0 flex gap-2 bg-canvas pb-1">
+					{#each columns as col, ci (col.name)}
+						{@const wip = wipState(counts[ci] ?? 0, col)}
+						<div class="w-column flex h-9 shrink-0 items-center gap-2 rounded-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'bg-sunken text-muted'}">
+							<h2 class="truncate text-xs font-semibold">{col.name}<span class="sr-only">, {counts[ci]} items</span></h2>
+							<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
+							{#if wip === 'over'}<span class="ml-auto flex items-center gap-1 text-xs"><TriangleAlert size={12} />max {col.max}</span>{/if}
+						</div>
+					{/each}
+				</div>
+				{#each lanes as lane, li (lane.id)}
+					{@const shut = collapsed.has(lane.id)}
+					<section aria-labelledby={`lane-${li}`} class="border-b border-line pb-2">
+						<h3 id={`lane-${li}`} class="sticky left-0 inline-flex max-w-[calc(100vw-48px)]">
+							<button class="flex h-9 items-center gap-2 rounded-sm px-1 text-sm font-semibold hover:bg-hover" aria-expanded={!shut} onclick={() => toggleLane(lane.id)}>
+								{#if shut}<ChevronRight size={16} />{:else}<ChevronDown size={16} />{/if}
+								{#if laneMode === 'assignee'}<Avatar user={lane.user} size={20} />{/if}
+								{#if laneMode === 'epic' && lane.epicKey}<TypeIcon type="Epic" /><span class="font-mono text-xs text-muted">{lane.epicKey}</span>{/if}
+								<span class="truncate">{lane.name}</span>
+								<span class="text-xs font-normal text-muted">{lane.items.length} {lane.items.length === 1 ? 'item' : 'items'}</span>
+							</button>
+						</h3>
+						{#if !shut}
+							<div class="flex gap-2">
+								{#each columns as col, ci (col.name)}
+									<div
+										class="w-column flex min-h-16 shrink-0 flex-col gap-1.5 rounded-md bg-sunken p-2"
+										aria-label={`${lane.name}, ${col.name}`}
+										role="list"
+										use:dndzone={{ items: cols[li]?.[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
+										onconsider={(e) => consider(li, ci, e)}
+										onfinalize={(e) => finalize(li, ci, e)}
+									>
+										{#each cols[li]?.[ci] ?? [] as it (it.id)}
+											<div role="listitem">
+												{#if it.isDndShadowItem}
+													<div class="min-h-16 rounded-sm border border-dashed border-line-strong bg-selected opacity-50"></div>
+												{:else}
+													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} />
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{/each}
+							</div>
+						{/if}
+					</section>
+				{:else}
+					<p class="p-6 text-muted">No cards match the filters.</p>
+				{/each}
+			</div>
 		</div>
 	{:else}
 		<div class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
@@ -217,11 +314,11 @@
 
 					<div
 						class="flex min-h-16 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2"
-						use:dndzone={{ items: cols[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
-						onconsider={(e) => consider(ci, e)}
-						onfinalize={(e) => finalize(ci, e)}
+						use:dndzone={{ items: cols[0]?.[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
+						onconsider={(e) => consider(0, ci, e)}
+						onfinalize={(e) => finalize(0, ci, e)}
 					>
-						{#each cols[ci] ?? [] as it (it.id)}
+						{#each cols[0]?.[ci] ?? [] as it (it.id)}
 							<div>
 								{#if it.isDndShadowItem}
 									<div class="min-h-16 rounded-sm border border-dashed border-line-strong bg-selected opacity-50"></div>
@@ -231,7 +328,7 @@
 							</div>
 						{/each}
 					</div>
-					{#if (cols[ci] ?? []).length === 0 && !dragging}
+					{#if (cols[0]?.[ci] ?? []).length === 0 && !dragging}
 						<p class="-mt-14 mb-2 mx-2 flex h-12 items-center justify-center rounded-sm border border-dashed border-line text-sm text-muted pointer-events-none">Drop work here</p>
 					{/if}
 

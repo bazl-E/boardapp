@@ -2,16 +2,19 @@
 <script lang="ts">
 	import type { Board, StatusCategory, StatusOption } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import QueryInput from '$lib/query/QueryInput.svelte';
+	import { completionContext, queryProblem } from '$lib/query/context';
 	import { tick, untrack } from 'svelte';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { api, ApiRequestError } from '$lib/api';
 	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
+	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 	import { GripVertical, Lock, Plus, Trash2 } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
+	const qctx = $derived(completionContext(ctx.space ? [ctx.space] : [], ctx.items ?? []));
 	const qc = useQueryClient();
 	const space = $derived(ctx.space!);
 	const admin = $derived(ctx.isAdmin);
@@ -21,6 +24,8 @@
 	let cols = $state.raw<Col[]>([]);
 	let unmapped = $state.raw<Chip[]>([]);
 	let filters = $state<Board['customFilters']>([]);
+	let laneBy = $state<Board['swimlanes']['by']>('none');
+	let laneQueries = $state<{ id: string; name: string; query: string }[]>([]);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedRev = -1;
@@ -32,6 +37,8 @@
 		const mapped = new Set(b.columns.flatMap((c) => c.statuses));
 		unmapped = space.statuses.filter((s) => !mapped.has(s.id)).map((s) => ({ id: s.id }));
 		filters = b.customFilters.map((f) => ({ ...f }));
+		laneBy = b.swimlanes.by;
+		laneQueries = (b.swimlanes.queries ?? []).map((q) => ({ id: `lq${++n}`, name: q.name, query: q.query }));
 		dirty = false;
 		loadedRev = space.config.rev;
 	}
@@ -97,6 +104,10 @@
 		}
 		if (new Set(cols.map((c) => c.name.trim().toLowerCase())).size !== cols.length) out.push('Column names must be different.');
 		for (const f of filters) if (!f.name.trim() || !f.query.trim()) out.push('Every quick filter needs a name and a query.');
+		for (const f of filters) if (f.query.trim() && ctx.space && queryProblem(f.query, ctx.space)) out.push(`Quick filter "${f.name || 'untitled'}" has a query error.`);
+		if (laneBy === 'query' && !laneQueries.length) out.push('Add at least one lane query, or group lanes another way.');
+		for (const q of laneQueries) if (!q.name.trim() || !q.query.trim()) out.push('Every lane needs a name and a query.');
+		for (const q of laneQueries) if (q.query.trim() && ctx.space && queryProblem(q.query, ctx.space)) out.push(`Lane "${q.name || 'untitled'}" has a query error.`);
 		return [...new Set(out)];
 	});
 
@@ -107,7 +118,8 @@
 		const next: Board = {
 			...board,
 			columns: cols.map((c) => ({ name: c.name.trim(), statuses: c.chips.map((x) => x.id), min: c.min, max: c.max })),
-			customFilters: filters.map((f) => ({ ...f, name: f.name.trim(), query: f.query.trim() }))
+			customFilters: filters.map((f) => ({ ...f, name: f.name.trim(), query: f.query.trim() })),
+			swimlanes: { by: laneBy, queries: laneQueries.map((q) => ({ name: q.name.trim(), query: q.query.trim() })) }
 		};
 		try {
 			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)] } } });
@@ -323,7 +335,7 @@
 			{#each filters as f, i (f.id)}
 				<li class="grid grid-cols-[1fr_2fr_auto] gap-2 rounded-md border border-line p-2 max-sm:grid-cols-1">
 					<input class="input" aria-label="Filter name" placeholder="Name" bind:value={f.name} disabled={!admin} oninput={changed} />
-					<input class="input font-mono text-sm" aria-label="Filter query" placeholder="assignee = currentUser()" bind:value={f.query} disabled={!admin} oninput={changed} />
+					<QueryInput bind:value={f.query} ctx={qctx} problem={ctx.space ? queryProblem(f.query, ctx.space, ui.me?.user.login) : null} label="Filter query" placeholder="assignee = currentUser()" disabled={!admin} oninput={changed} />
 					{#if admin}<button class="icon-btn" aria-label={`Delete quick filter ${f.name}`} onclick={() => { filters.splice(i, 1); changed(); }}><Trash2 size={16} /></button>{/if}
 					<input class="input col-span-full text-sm" aria-label="Filter description" placeholder="Description (optional)" bind:value={f.description} disabled={!admin} oninput={changed} />
 				</li>
@@ -331,6 +343,32 @@
 				<li class="text-sm text-muted">No quick filters yet.</li>
 			{/each}
 		</ul>
+	</section>
+
+	<section class="mt-8" aria-labelledby="lanes-h">
+		<div class="mb-2 flex items-center gap-2">
+			<h2 id="lanes-h" class="text-md">Swimlanes</h2>
+		</div>
+		<p class="mb-3 text-sm text-muted">Split the board into horizontal lanes. People can still pick another grouping from the board for their own view.</p>
+		<fieldset class="mb-3 flex flex-wrap gap-4 text-sm" disabled={!admin}>
+			<legend class="sr-only">Group lanes by</legend>
+			{#each [['none', 'No lanes'], ['assignee', 'Assignee'], ['epic', 'Epic'], ['query', 'Queries']] as [v, l] (v)}
+				<label class="flex items-center gap-1.5"><input type="radio" name="laneBy" value={v} checked={laneBy === v} onchange={() => { laneBy = v as Board['swimlanes']['by']; changed(); }} />{l}</label>
+			{/each}
+		</fieldset>
+		{#if laneBy === 'query' || laneQueries.length}
+			<p class="mb-2 text-sm text-muted">Each card goes into the first lane whose query matches it. Cards that match none go into an "Everything else" lane at the bottom.</p>
+			<ul class="flex flex-col gap-2">
+				{#each laneQueries as q, i (q.id)}
+					<li class="grid grid-cols-[1fr_2fr_auto] gap-2 rounded-md border border-line p-2 max-sm:grid-cols-1">
+						<input class="input" aria-label="Lane name" placeholder="Lane name" bind:value={q.name} disabled={!admin} oninput={changed} />
+						<QueryInput bind:value={q.query} ctx={qctx} problem={ctx.space ? queryProblem(q.query, ctx.space, ui.me?.user.login) : null} label="Lane query" placeholder="priority in (Highest, High)" disabled={!admin} oninput={changed} />
+						{#if admin}<button class="icon-btn" aria-label={`Delete lane ${q.name}`} onclick={() => { laneQueries.splice(i, 1); changed(); }}><Trash2 size={16} /></button>{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if admin}<button class="btn btn-secondary btn-sm mt-2" onclick={() => { laneQueries.push({ id: `lq${++n}`, name: '', query: '' }); changed(); }}><Plus size={14} /> Add lane</button>{/if}
+		{/if}
 	</section>
 </div>
 
