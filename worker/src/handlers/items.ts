@@ -16,6 +16,7 @@ import {
 	projectItemOf,
 	requireIssue,
 	requireProjectItem,
+	priorities,
 	statuses,
 	toItem,
 	toRef,
@@ -247,6 +248,9 @@ const ADD_TO_PROJECT = DOCS.AddToProject;
 
 implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
+	// "Set default" on the Priorities screen: items created without a priority get the space's default.
+	const def = s.config.defaultPriority;
+	if (def && !body.fields.some((f) => f.field === 'priority') && priorities(s).some((p) => p.id === def)) body.fields = [...body.fields, { field: 'priority', value: def }];
 	const repo = s.repos.find((r) => r.repo_node_id === body.repo);
 	if (!repo) throw invalid('That repository is not linked to the space');
 	const marker = reqMarker(body.clientRequestId);
@@ -574,12 +578,13 @@ interface GhComment {
 	viewerCanUpdate: boolean;
 	viewerCanDelete: boolean;
 	author: { login: string; avatarUrl: string | null } | null;
-	reactionGroups: { content: string; reactors: { totalCount: number } }[] | null;
+	reactionGroups: { content: string; viewerHasReacted?: boolean; reactors: { totalCount: number } }[] | null;
 }
 
 function toComment(g: GhComment): Comment {
 	const reactions: Record<string, number> = {};
 	for (const r of g.reactionGroups ?? []) if (r.reactors.totalCount) reactions[r.content] = r.reactors.totalCount;
+	const myReactions = (g.reactionGroups ?? []).filter((r) => r.viewerHasReacted).map((r) => r.content);
 	return {
 		id: g.id,
 		author: g.author ? { login: g.author.login, avatarUrl: g.author.avatarUrl } : null,
@@ -589,7 +594,8 @@ function toComment(g: GhComment): Comment {
 		updatedAt: g.updatedAt,
 		viewerCanUpdate: g.viewerCanUpdate,
 		viewerCanDelete: g.viewerCanDelete,
-		reactions
+		reactions,
+		myReactions
 	};
 }
 

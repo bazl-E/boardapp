@@ -14,15 +14,33 @@ function setup() {
 const sid = 'sp_app';
 
 describe('item view mock routes', () => {
-	it('reactions add up on the comment', async () => {
+	it('a reaction counts once per user, and the user can remove it', async () => {
 		const { api } = setup();
 		const items = (await api('GET /spaces/:sid/items', { params: { sid }, query: {} })).items;
 		const iid = items[0]!.id;
 		const c = await api('POST /items/:iid/comments', { params: { iid }, body: { sid, body: 'hello' } });
 		await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content: 'ROCKET' } });
 		await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content: 'ROCKET' } });
-		const list = await api('GET /items/:iid/comments', { params: { iid }, query: {} });
-		expect(list.items.find((x) => x.id === c.id)!.reactions).toEqual({ ROCKET: 2 });
+		await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content: 'HEART' } });
+		const get = async () => (await api('GET /items/:iid/comments', { params: { iid }, query: {} })).items.find((x) => x.id === c.id)!;
+		expect((await get()).reactions).toEqual({ ROCKET: 1, HEART: 1 });
+		expect((await get()).myReactions).toEqual(['ROCKET', 'HEART']);
+		await api('DELETE /comments/:cid/reactions', { params: { cid: c.id }, query: { content: 'ROCKET' } });
+		expect((await get()).reactions).toEqual({ HEART: 1 });
+		expect((await get()).myReactions).toEqual(['HEART']);
+	});
+
+	it('items created without a priority get the space default', async () => {
+		const { api } = setup();
+		const sp = await api('GET /spaces/:sid', { params: { sid } });
+		const def = sp.priorities[1]!.id;
+		await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: sp.config.rev, patch: { defaultPriority: def } } });
+		const base = { repo: sp.repos[0]!.id, title: 'x', body: '', fields: [] };
+		const a = await api('POST /spaces/:sid/items', { params: { sid }, body: { ...base, clientRequestId: crypto.randomUUID() } });
+		expect(a.priorityId).toBe(def);
+		const other = sp.priorities[0]!.id;
+		const b = await api('POST /spaces/:sid/items', { params: { sid }, body: { ...base, fields: [{ field: 'priority', value: other }], clientRequestId: crypto.randomUUID() } });
+		expect(b.priorityId).toBe(other);
 	});
 
 	it('relates to shows on both items', async () => {

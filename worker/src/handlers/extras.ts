@@ -200,6 +200,11 @@ implement('POST /comments/:cid/reactions', async (_c, { params, body, session })
 	return { ok: true as const };
 });
 
+implement('DELETE /comments/:cid/reactions', async (_c, { params, query, session }) => {
+	await gh(session).graphql(DOCS.Unreact, { id: params.cid, content: query.content });
+	return { ok: true as const };
+});
+
 implement('DELETE /items/:iid', async (c, { params, query, session }) => {
 	// The issue must be an item of this space (REV-19): the hint then goes to the right room only.
 	const s = await loadSpace(c, session, query.sid, [params.iid]);

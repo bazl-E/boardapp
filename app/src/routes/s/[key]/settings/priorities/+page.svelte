@@ -49,6 +49,22 @@
 		touch();
 	}
 	const items = $derived(ctx.items ?? []);
+
+	/* "Set default": new items without a priority get this one (config.defaultPriority, saved at once). */
+	const defaultId = $derived(space.config.defaultPriority ?? null);
+	let settingDefault = $state(false);
+	async function setDefault(id: string | null) {
+		settingDefault = true;
+		try {
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { defaultPriority: id } } });
+			await qc.invalidateQueries({ queryKey: qk.space(sid) });
+			toast(id ? `${rows.find((r) => r.id === id)?.name ?? 'Priority'} is the default` : 'No default priority', 'success');
+		} catch (e) {
+			toastError(e, 'Could not set the default priority');
+		} finally {
+			settingDefault = false;
+		}
+	}
 	const usedBy = (id: string) => items.filter((x) => x.priorityId === id).length;
 
 	/* delete with a move-to choice */
@@ -128,7 +144,7 @@
 	{#if !admin}
 		<p class="mb-4 flex items-center gap-2 rounded-sm bg-info-subtle px-3 py-2 text-sm text-info-text" role="status"><Lock size={14} /> Only space admins can change the priority list.</p>
 	{/if}
-	<p class="mb-3 max-w-2xl text-sm text-muted">The list is the Priority field of the space's GitHub Project, highest first. New work items start with no priority.</p>
+	<p class="mb-3 max-w-2xl text-sm text-muted">The list is the Priority field of the space's GitHub Project, highest first. New work items without a priority get the default one, if you set it.</p>
 	{#if problems.length && dirty}
 		<ul class="mb-4 rounded-sm bg-danger-subtle px-3 py-2 text-sm text-danger-text" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
 	{/if}
@@ -142,6 +158,12 @@
 					{#each COLORS as c (c)}<option value={c}>{c.charAt(0) + c.slice(1).toLowerCase()}</option>{/each}
 				</select>
 				{#if r.id}<span class="w-20 text-right text-xs text-muted">{usedBy(r.id)} item{usedBy(r.id) === 1 ? '' : 's'}</span>{:else}<span class="w-20 text-right text-xs text-muted">new</span>{/if}
+				{#if r.id && r.id === defaultId}
+					<span class="rounded-xs bg-accent-subtle px-1.5 py-0.5 text-xs font-semibold text-link" data-testid="default-priority">Default</span>
+					{#if admin}<button class="btn btn-subtle btn-sm" disabled={settingDefault} onclick={() => setDefault(null)} aria-label={`Clear ${r.name} as default`}>Clear default</button>{/if}
+				{:else if admin && r.id}
+					<button class="btn btn-subtle btn-sm" disabled={settingDefault} onclick={() => setDefault(r.id!)} aria-label={`Set ${r.name} as default`}>Set default</button>
+				{/if}
 				{#if admin}
 					<button class="icon-btn size-8" aria-label={`Move ${r.name} up`} disabled={i === 0} onclick={() => move(i, -1)}><ArrowUp size={14} /></button>
 					<button class="icon-btn size-8" aria-label={`Move ${r.name} down`} disabled={i === rows.length - 1} onclick={() => move(i, 1)}><ArrowDown size={14} /></button>

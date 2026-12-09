@@ -11,7 +11,21 @@ export function installItemMock(server: MockServer): void {
 
 	r['POST /comments/:cid/reactions'] = ({ params, body }) => {
 		const { c } = server.findComment(params.cid!) as { c: Comment };
+		if (c.myReactions?.includes(body.content)) return { ok: true }; // GitHub: one reaction of a kind per user
 		c.reactions = { ...(c.reactions ?? {}), [body.content]: (c.reactions?.[body.content] ?? 0) + 1 };
+		c.myReactions = [...(c.myReactions ?? []), body.content];
+		return { ok: true };
+	};
+	r['DELETE /comments/:cid/reactions'] = ({ params, query }) => {
+		const { c } = server.findComment(params.cid!) as { c: Comment };
+		const k = query.content!;
+		if (!c.myReactions?.includes(k)) return { ok: true };
+		const n = Math.max(0, (c.reactions?.[k] ?? 0) - 1);
+		const next = { ...(c.reactions ?? {}) };
+		if (n) next[k] = n;
+		else delete next[k];
+		c.reactions = next;
+		c.myReactions = c.myReactions.filter((x) => x !== k);
 		return { ok: true };
 	};
 

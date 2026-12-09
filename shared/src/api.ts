@@ -261,6 +261,12 @@ export const routes = {
 		body: z.object({ content: z.enum(['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']) }),
 		response: Ok
 	}),
+	/** Removes the signed-in user's reaction. */
+	'DELETE /comments/:cid/reactions': r({
+		params: Cid,
+		query: z.object({ content: z.enum(['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']) }),
+		response: Ok
+	}),
 	/* ---- attachments (4), files on the repo's `boardapp-attachments` branch (shared/src/attachments.ts) ---- */
 	// Raw body (the file bytes) or multipart/form-data with a `file` field; `name` is required for a raw body.
 	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).

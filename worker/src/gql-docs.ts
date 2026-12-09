@@ -61,7 +61,7 @@ export const REF_F = `fragment RefF on Issue { id number title state repository 
 export const COMMENT_F = `fragment CommentF on IssueComment {
   id body bodyHTML createdAt updatedAt viewerCanUpdate viewerCanDelete
   author { login avatarUrl }
-  reactionGroups { content reactors { totalCount } }
+  reactionGroups { content viewerHasReacted reactors { totalCount } }
 }`;
 
 export const SEARCH_VALUES_F = `fragment SearchValuesF on ProjectV2Item {
@@ -154,6 +154,7 @@ ${REF_F}`,
 	EditComment: `mutation EditComment($id: ID!, $body: String!) { updateIssueComment(input: { id: $id, body: $body }) { issueComment { ...CommentF } } }\n${COMMENT_F}`,
 	DeleteComment: `mutation DeleteComment($id: ID!) { deleteIssueComment(input: { id: $id }) { clientMutationId } }`,
 	React: `mutation React($id: ID!, $content: ReactionContent!) { addReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`,
+	Unreact: `mutation Unreact($id: ID!, $content: ReactionContent!) { removeReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`,
 	DeleteIssue: `mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
 	/** Development panel: closing PRs, PRs connected or cross-referenced in the timeline, linked branches. */
 	Development: `query Development($id: ID!) { node(id: $id) { ... on Issue {

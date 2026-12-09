@@ -539,6 +539,9 @@ export class MockServer {
 			};
 			s.items.push(it);
 			for (const w of body.fields ?? []) this.applyField(s, it, w);
+			// Like the Worker: no priority in the request means the space's default priority, when set.
+			const defPrio = s.config.defaultPriority;
+			if (defPrio && !(body.fields ?? []).some((w: any) => w.field === 'priority') && s.priorities.some((p) => p.id === defPrio)) it.priorityId = defPrio;
 			if (body.assignees) this.setAssignees(it, body.assignees);
 			if (body.labels) this.setLabels(s, it, body.labels);
 			if (body.afterItemId !== undefined) this.rank(s, it, body.afterItemId);

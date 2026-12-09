@@ -176,7 +176,9 @@ export const SpaceConfig = z.object({
 		z.object({ lead: z.string().nullable().optional(), defaultAssignee: z.string().nullable().optional(), description: z.string().nullable().optional() })
 	),
 	sharedFilters: z.array(z.object({ id: z.string(), name: z.string(), query: z.string(), owner: z.string().optional() })),
-	automation: z.object({ prOpened: z.string().nullable(), prMerged: z.string().nullable() })
+	automation: z.object({ prOpened: z.string().nullable(), prMerged: z.string().nullable() }),
+	/** Priority option id that new items without a priority get (Priorities screen, "Set default"). Optional: older configs have none. */
+	defaultPriority: z.string().nullable().optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 
@@ -291,7 +293,9 @@ export const Comment = z.object({
 	updatedAt: IsoDateTime,
 	viewerCanUpdate: z.boolean(),
 	viewerCanDelete: z.boolean(),
-	reactions: z.record(z.string(), z.number().int()).optional()
+	reactions: z.record(z.string(), z.number().int()).optional(),
+	/** Reactions the signed-in user has given (GitHub `viewerHasReacted`), so a second click removes one. */
+	myReactions: z.array(z.string()).optional()
 });
 export type Comment = z.infer<typeof Comment>;
 

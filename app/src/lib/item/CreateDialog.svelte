@@ -307,7 +307,7 @@
 
 			<label for="cf-priority" class="field-label pt-1.5">Priority</label>
 			<select id="cf-priority" class="input" bind:value={priorityId}>
-				<option value="">No priority</option>
+				<option value="">{space.data?.priorities.find((p) => p.id === space.data?.config.defaultPriority)?.name ? `Default (${space.data.priorities.find((p) => p.id === space.data?.config.defaultPriority)!.name})` : 'No priority'}</option>
 				{#each space.data?.priorities ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 			</select>
 

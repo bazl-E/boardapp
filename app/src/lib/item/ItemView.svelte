@@ -323,19 +323,33 @@
 		['EYES', '👀']
 	] as const;
 	type ReactionContent = (typeof REACTIONS)[number][0];
+	/** Adds the reaction, or removes it when the signed-in user already gave it (like GitHub). */
 	async function react(c: Comment, content: ReactionContent) {
+		const mine = c.myReactions?.includes(content) ?? false;
 		const bump = (d: number) =>
 			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) =>
-				old && { ...old, items: old.items.map((x) => (x.id === c.id ? { ...x, reactions: { ...(x.reactions ?? {}), [content]: Math.max(0, (x.reactions?.[content] ?? 0) + d) } } : x)) }
+				old && {
+					...old,
+					items: old.items.map((x) =>
+						x.id === c.id
+							? {
+									...x,
+									reactions: { ...(x.reactions ?? {}), [content]: Math.max(0, (x.reactions?.[content] ?? 0) + d) },
+									myReactions: d > 0 ? [...new Set([...(x.myReactions ?? []), content])] : (x.myReactions ?? []).filter((r) => r !== content)
+								}
+							: x
+					)
+				}
 			);
-		bump(1);
+		bump(mine ? -1 : 1);
 		try {
-			await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content } });
+			if (mine) await api('DELETE /comments/:cid/reactions', { params: { cid: c.id }, query: { content } });
+			else await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content } });
 			// A refetch (live hint) may have replaced the optimistic count meanwhile: read the saved one back.
 			qc.invalidateQueries({ queryKey: qk.comments(iid) });
 		} catch (e) {
-			bump(-1);
-			toastError(e, 'Could not add the reaction');
+			bump(mine ? 1 : -1);
+			toastError(e, mine ? 'Could not remove the reaction' : 'Could not add the reaction');
 		}
 	}
 	let tab = $state<'all' | 'comments' | 'history'>('comments');
@@ -466,7 +480,7 @@
 				<div class="prose-body text-base">{@html renderBody(c.bodyHTML, attList)}</div>
 				<div class="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Reactions">
 					{#each REACTIONS.filter(([k]) => (c.reactions?.[k] ?? 0) > 0) as [k, e] (k)}
-						<button class="flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-sm hover:bg-hover" aria-label={`${e} ${c.reactions?.[k]}, react with ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
+						<button class="flex items-center gap-1 rounded-pill border px-2 py-0.5 text-sm hover:bg-hover {c.myReactions?.includes(k) ? 'border-accent bg-accent-subtle' : 'border-line'}" aria-pressed={c.myReactions?.includes(k) ?? false} aria-label={`${e} ${c.reactions?.[k]}, ${c.myReactions?.includes(k) ? 'remove your' : 'react with'} ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
 					{/each}
 					{#if ctx.canWrite}
 						<Menu label="Add a reaction" triggerClass="icon-btn size-6 text-muted">
