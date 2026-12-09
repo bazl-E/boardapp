@@ -91,7 +91,7 @@ test.describe('SP3 fields', () => {
 });
 
 test.describe('SP3 work types', () => {
-	test('SP3-T1 a custom label work type is added with a level and offered in the create dialog', async ({ page }) => {
+	test('SP3-T1 a custom label work type is added with a level, listed and removed', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/settings/fields`);
 		await page.getByRole('textbox', { name: 'New work type' }).fill('Spike');
 		await page.getByLabel('Level').selectOption({ label: 'Standard' });

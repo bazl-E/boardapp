@@ -826,3 +826,75 @@ files were left to the board wave 2 worker.
 ### For other areas
 - ITEM: `ItemView` could pass `itemKey` straight to the attachment list if the cached detail is ever missing;
   today the key comes from the query cache or the page path.
+
+## Space worker, feature round 3 (2026-12-09)
+
+### Done (inventory numbers)
+1. `shared/src/workflow.ts` (15:49): `allowedTargets(config, workTypeName, fromStatusId)` returns `'all'` in free
+   mode, else a Set (current status, `workflow.global`, transitions from the status or `'*'`). Optional
+   per-work-type rules in the new `workflow.byType` (case-insensitive name). Also `isMoveAllowed`, `workflowFor`,
+   `pruneWorkflow`.
+2. [10, 50] Workflow editor (`settings/workflow`): free or restricted, from-to grid, "Any status" row for global
+   targets, allow-all and clear, per-work-type workflows. Enforcement: `worker/src/workflowGuard.ts`
+   (`assertTransition`, `transitionError`) on PATCH fields, rank with a status, `/batch` (failed op) and
+   status-delete moves; 409 `workflow_blocked` with `details.allowed`. The mock refuses the same moves (signed-in
+   user only). Status deletes prune `byType` too and keep `'*'` rules.
+3. [22, 23, 24, 84] Details screen (`settings/details`): name, key (display prefix only, D1 row and item keys),
+   description, avatar colour, feature toggles (backlog, sprints, estimation, releases, components), tab order and
+   hiding (`app/src/lib/settings/tabs.ts`, used by the space layout; the board tab never hides; with sprints off a
+   scrum board tab reads "Board"). "Remove from the app": `DELETE /spaces/:sid` (admin) strips our README block
+   (`removeConfigBlock`), deletes our webhooks best effort and the D1 rows (watches, notifications, repo_sync,
+   space_repos, spaces; saved filters keep the user's filter with `space_id = null`). Confirm by typing the name.
+4. [21] Fields screen (`settings/fields`): list, create (text, number, date, single select with options), rename,
+   edit options (ids kept through `buildSelectOptions`), delete with a confirm. Routes `POST/PATCH/DELETE
+   /spaces/:sid/fields[/:fid]` in `handlers/space-fields.ts`; space-owned fields are refused (400). New doc
+   `DeleteField`. The mock keeps custom fields per space (`s.customFields`, seeded from the item mock's list).
+5. Shell: `chunkReload.ts` reloads once on `vite:preloadError` or a dynamic import error (guard: no second
+   reload within 60 s, then an error toast). Command palette on Ctrl or Cmd+K (`CommandPalette.svelte`,
+   `palette.ts`): item keys (bare numbers use the current space), spaces, saved filters, actions (Create, For you,
+   spaces, filters, search, notification settings, shortcuts, toggle shortcuts), "Search for". Setting
+   "Single-key shortcuts on" in the shortcuts dialog (localStorage); when off, a capture listener drops plain
+   single-character key presses outside text fields, so every page's j/k/c handlers stop; Ctrl or Cmd keys work.
+6. [36, 38] Automation screen (`settings/automation`) and `worker/src/automation.ts`: PR opened and PR merged
+   rules for issues the PR closes ("Fixes #12", "closes owner/repo#12"); smart commits (`APP-12 #comment text`,
+   `#done`, `#in-progress`, any status by its dashed name) when `config.smartCommits` is on. Webhooks
+   (`pull_request`, `push`) act after the 202 with the space creator's most recent live session token (no user
+   is signed in on a delivery). Poll-mode spaces: the changes poll loads the space, keeps changed items in to-do
+   and in-progress, reads `closedByPullRequestsReferences` states in one call (`LinkedPrStates`) and makes at most
+   4 moves; moved ids are added to the poll result. Moves skip done items (PR rules), same-status and
+   workflow-blocked moves.
+7. [88] Import (`settings/import`, `lib/settings/csvImport.ts`): CSV parsed in the browser (quotes, newlines,
+   repeated Labels columns), column mapping guessed from headers, assignee-to-login table, preview with problems,
+   parents first, rows created one by one through `POST /spaces/:sid/items` (400 ms apart, 3 s every 10 rows,
+   stops on 403 or 429). The per-browser log keeps a request id per row, so Resume reuses it and the Worker's
+   `clientRequestId` marker prevents duplicates. Nothing goes anywhere but our API.
+8. [76, 51] `WAS` and `CHANGED` evaluate with a `history` provider (FROM, TO, BY, AFTER, BEFORE, ON); the parser
+   now records the CHANGED keywords (`mods`). Search reads the hits' last 100 timeline events (assigned,
+   labeled, status changed) in ONE extra GraphQL call per page of hits (`SearchHistory`), only when the query uses
+   them. Boards still say history works in search. New fields `linked`, `parentEpic` (nearest Epic ancestor, else
+   the top), `votes` (orderable). Custom label work types with a level on the Fields screen
+   (`config.workTypes.levels` names that are not standard or native); the Worker creates their `type:` labels.
+
+### Tests
+- Unit: shared 134, worker 238, app 218 (all passing; new: workflow, space-admin, space-fields, automation,
+  search-history, work-types-custom, space-settings, shell, csv-import, query-history). The app run also shows
+  `test/view-keys.test.ts` (BOARD worker, untracked) failing to import `$lib/ui.svelte`.
+- Typecheck: shared and worker clean; `svelte-check` clean for my files (the one error is the MEDIA worker's
+  `VideoPlayer.svelte`).
+- e2e: `e2e/space-round3.spec.ts`, 10 tests (details, remove, fields, work types, workflow x2, automation, import,
+  palette, shortcuts off). NOT RUN: this session cannot create `/tmp/boardapp-e2e.lock` (outside the project,
+  needs an approval it cannot get), so no Playwright run, and no full-suite run. `--list` compiles the spec.
+  Please run it under the lock.
+
+### For other areas
+- BOARD: drag targets can use `allowedTargets(space.config, item.type, item.statusId)` from
+  `@boardapp/shared/workflow` (it adds per-type rules) instead of `board/drag.ts` `allowedStatuses`. A move the
+  server refuses comes back as 409 `workflow_blocked`. Hide estimates when `featureOn(config, 'estimation')`
+  (`lib/settings/tabs.ts`) is false; the backlog route stays reachable by URL when its tab is hidden.
+- ITEM: the status picker can grey out targets with `allowedTargets`. The mock's create ignores `assignees`
+  (the import sends them; the Worker applies them). The item mock's custom fields now come from
+  `s.customFields` through `installCustomFieldMock(server, fieldsOf)` re-registered in `lib/settings/mock.ts`.
+- Search page: pass `links` and `votes` providers to `compileAst` in the Worker search to make `linked` and
+  `votes` match (today they match nothing and 0).
+- Main session: webhook automation uses the space creator's stored session token. Review that choice; the
+  alternative is a GitHub App installation token.
