@@ -11,7 +11,7 @@
 	import { startChangePoll } from '$lib/changePoll';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
+	import { ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { boardTabLabel, TAB_LABELS, visibleTabs } from '$lib/settings/tabs';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
@@ -110,6 +110,7 @@
 	const TAB_ICONS = { backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle };
 	const tabs = $derived([
 		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: t === 'board' ? boardTabLabel(space.data?.config) : TAB_LABELS[t], I: TAB_ICONS[t] })),
+		{ href: `/s/${key}/reports`, label: 'Reports', I: ChartColumn },
 		{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }
 	]);
 	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/board') && page.url.pathname.startsWith(`/s/${key}/settings`));
