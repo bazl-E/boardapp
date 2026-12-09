@@ -154,6 +154,15 @@ ${REF_F}`,
 	DeleteComment: `mutation DeleteComment($id: ID!) { deleteIssueComment(input: { id: $id }) { clientMutationId } }`,
 	React: `mutation React($id: ID!, $content: ReactionContent!) { addReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`,
 	DeleteIssue: `mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
+	/** Development panel: closing PRs, PRs connected or cross-referenced in the timeline, linked branches. */
+	Development: `query Development($id: ID!) { node(id: $id) { ... on Issue {
+  closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { ...DevPR } }
+  linkedBranches(first: 20) { nodes { ref { name repository { nameWithOwner url } } } }
+  timelineItems(first: 100, itemTypes: [CONNECTED_EVENT, CROSS_REFERENCED_EVENT]) { nodes { __typename
+    ... on ConnectedEvent { source { __typename ... on PullRequest { ...DevPR } } }
+    ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
+} } }
+fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
 	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
 
 	/* notifications (notify-hooks.ts): who to tell about an item */

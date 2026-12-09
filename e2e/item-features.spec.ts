@@ -104,6 +104,22 @@ test.describe('item view features', () => {
 		await expect.poll(async () => (await mockItem(page, 'APP-7')).dueDate).toBeNull();
 	});
 
+	test('IV-8 Development panel lists linked pull requests with their state, and branches', async ({ page }) => {
+		await openPage(page, 7);
+		const dev = page.getByRole('complementary', { name: 'Development' });
+		await expect(dev).toContainText('2 pull requests');
+		const prs = dev.getByRole('list', { name: 'Pull requests' }).getByRole('listitem');
+		await expect(prs).toHaveCount(2);
+		await expect(prs.nth(0)).toContainText('Merged');
+		await expect(prs.nth(0)).toContainText('closes this item when merged');
+		await expect(prs.nth(0).getByRole('link', { name: '#41 Refresh the token before it expires' })).toHaveAttribute('href', /\/pull\/41$/);
+		await expect(prs.nth(1)).toContainText('Open');
+		await expect(dev.getByRole('list', { name: 'Branches' }).getByRole('link', { name: 'fix/APP-7-token-refresh' })).toHaveAttribute('href', /\/tree\/fix\/APP-7-token-refresh$/);
+		// An item with nothing linked says how to link one.
+		await openPage(page, 12);
+		await expect(page.getByRole('complementary', { name: 'Development' })).toContainText('No pull requests or branches yet');
+	});
+
 	test('IV-7 delete a work item (admin)', async ({ page }) => {
 		await openPage(page, 12);
 		await page.getByRole('button', { name: 'More actions' }).click();

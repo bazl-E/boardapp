@@ -3,7 +3,8 @@ import { MockError, type MockServer } from '../mock/server';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
- * linked repository, and a symmetric "relates to" (GitHub shows the link on both issues).
+ * linked repository, a symmetric "relates to" (GitHub shows the link on both issues), and the Development panel
+ * (APP-7 has a merged closing PR, an open PR that mentions it and a linked branch; other items have none).
  */
 export function installItemMock(server: MockServer): void {
 	const r = server.routes as Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
@@ -23,6 +24,25 @@ export function installItemMock(server: MockServer): void {
 		const n = Math.max(0, ...s.items.filter((x) => x.repo === repo.id).map((x) => x.number)) + 1;
 		Object.assign(it, { repo: repo.id, repoName: repo.fullName, number: n, key: `${s.space.key}-${repo.name}-${n}`, updatedAt: new Date().toISOString() });
 		return server.toItem(s, it);
+	};
+
+	r['GET /items/:iid/development'] = ({ params }) => {
+		const { it } = server.findItem(params.iid!);
+		if (it.key !== 'APP-7') return { pullRequests: [], branches: [] };
+		const pr = (n: number, title: string, state: 'OPEN' | 'MERGED' | 'CLOSED', closes: boolean) => ({
+			id: `PR_${n}`,
+			number: n,
+			title,
+			url: `https://github.com/${it.repoName}/pull/${n}`,
+			state,
+			isDraft: false,
+			repo: it.repoName,
+			closes
+		});
+		return {
+			pullRequests: [pr(41, 'Refresh the token before it expires', 'MERGED', true), pr(44, 'Log the redirect chain (APP-7)', 'OPEN', false)],
+			branches: [{ name: 'fix/APP-7-token-refresh', repo: it.repoName, url: `https://github.com/${it.repoName}/tree/fix/APP-7-token-refresh` }]
+		};
 	};
 
 	const relates = r['POST /items/:iid/relates'];

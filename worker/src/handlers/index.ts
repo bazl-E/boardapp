@@ -9,3 +9,4 @@ import './live';
 import './user';
 import './extras';
 import './attachments';
+import './development';

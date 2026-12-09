@@ -99,3 +99,10 @@ All additive; old clients keep working.
   (the search reply has option names, not the space config).
 - The search fragment now also asks for single-select option `name` and iteration `title`.
 - App board custom filters (quick filters) use the shared engine instead of the small matcher.
+
+## 2026-12-09, item view worker: Development panel
+
+- New route `GET /items/:iid/development` (75 routes now): `{ pullRequests: [{ id, number, title, url, state: OPEN | MERGED | CLOSED, isDraft, repo, closes }], branches: [{ name, repo, url }] }`.
+  Pull requests come from the issue's `closedByPullRequestsReferences` (closing) and its timeline `ConnectedEvent` and
+  `CrossReferencedEvent` items (`closes` follows `willCloseTarget`), deduplicated, closing ones first. Branches are
+  the issue's `linkedBranches`. One GraphQL call.

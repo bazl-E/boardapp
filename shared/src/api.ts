@@ -35,6 +35,22 @@ const NoContent = z.null();
 const Redirect = z.null();
 const Sid = z.object({ sid: z.string() });
 const Iid = z.object({ iid: z.string() });
+const DevPull = z.object({
+	id: z.string(),
+	number: z.number().int(),
+	title: z.string(),
+	url: z.string(),
+	state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+	isDraft: z.boolean(),
+	repo: z.string(),
+	/** Linked so that merging it closes the issue (closedByPullRequestsReferences or "fixes #n"). */
+	closes: z.boolean()
+});
+export const Development = z.object({
+	pullRequests: z.array(DevPull),
+	branches: z.array(z.object({ name: z.string(), repo: z.string(), url: z.string() }))
+});
+export type Development = z.infer<typeof Development>;
 const Cid = z.object({ cid: z.string() });
 const Cursor = z.object({ cursor: z.string().optional() });
 const Paged = <T extends z.ZodTypeAny>(t: T) => z.object({ items: z.array(t), cursor: z.string().nullable() });
@@ -250,6 +266,8 @@ export const routes = {
 	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).
 	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: Attachment }),
 	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
+	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
+	'GET /items/:iid/development': r({ params: Iid, response: Development }),
 	'DELETE /items/:iid/attachments/:id': r({ params: z.object({ iid: z.string(), id: z.string().regex(ATTACHMENT_FILE_RE) }), response: NoContent }),
 	// Streams the file (not JSON). Content-Type from the extension; inline for images and video, attachment otherwise.
 	'GET /attachments/:owner/:repo/:n/:file': r({

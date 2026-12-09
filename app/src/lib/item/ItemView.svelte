@@ -27,7 +27,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -39,6 +39,9 @@
 	const membersQ = createQuery(() => ({ queryKey: qk.members(sid), queryFn: () => api('GET /spaces/:sid/members', { params: { sid }, query: {} }), staleTime: 300_000 }));
 	const labelsQ = createQuery(() => ({ queryKey: qk.labels(sid), queryFn: () => api('GET /spaces/:sid/labels', { params: { sid } }), staleTime: 300_000 }));
 	const componentsQ = createQuery(() => ({ queryKey: qk.components(sid), queryFn: () => api('GET /spaces/:sid/components', { params: { sid } }), staleTime: 300_000 }));
+	const devQ = createQuery(() => ({ queryKey: ['development', iid], queryFn: () => api('GET /items/:iid/development', { params: { iid } }), staleTime: 60_000 }));
+	let devOpen = $state(true);
+	const PR_STATE = { OPEN: ['Open', 'bg-success-subtle text-success-text'], MERGED: ['Merged', 'bg-info-subtle text-info-text'], CLOSED: ['Closed', 'bg-danger-subtle text-danger-text'] } as const;
 	const versionsQ = createQuery(() => ({ queryKey: qk.versions(sid), queryFn: () => api('GET /spaces/:sid/versions', { params: { sid } }), staleTime: 300_000 }));
 
 	const d = $derived(detailQ.data);
@@ -818,6 +821,47 @@
 								<option value="">None</option>
 								{#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
 							</select>
+						</div>
+					{/if}
+				</aside>
+				<aside class="rounded-md border border-line" aria-label="Development">
+					<h2>
+						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={devOpen} onclick={() => (devOpen = !devOpen)}>
+							<GitPullRequest size={14} /> Development <span class="flex-1"></span>
+							{#if devQ.data}<span class="text-xs font-normal text-muted">{devQ.data.pullRequests.length} pull request{devQ.data.pullRequests.length === 1 ? '' : 's'}</span>{/if}
+							<ChevronDown size={16} class={devOpen ? '' : '-rotate-90'} />
+						</button>
+					</h2>
+					{#if devOpen}
+						<div class="flex flex-col gap-2 border-t border-line p-3 text-sm">
+							{#if devQ.isPending}
+								<div class="skeleton h-8"></div>
+							{:else if devQ.isError}
+								<p class="text-danger-text">Could not load pull requests. <button class="underline" onclick={() => devQ.refetch()}>Try again</button></p>
+							{:else if !devQ.data.pullRequests.length && !devQ.data.branches.length}
+								<p class="text-muted">No pull requests or branches yet. Mention {it.key} or #{it.number} in a pull request, or write "fixes #{it.number}" to close this item when it merges.</p>
+							{:else}
+								{#if devQ.data.pullRequests.length}
+									<ul class="flex flex-col gap-1.5" aria-label="Pull requests">
+										{#each devQ.data.pullRequests as p (p.id)}
+											<li class="flex items-start gap-2">
+												<span class="mt-0.5 shrink-0 rounded-sm px-1.5 text-xs font-semibold uppercase {PR_STATE[p.state][1]}">{p.isDraft && p.state === 'OPEN' ? 'Draft' : PR_STATE[p.state][0]}</span>
+												<span class="min-w-0 flex-1">
+													<a href={p.url} target="_blank" rel="noopener noreferrer" class="text-link hover:underline">#{p.number} {p.title}</a>
+													<span class="block text-xs text-muted">{p.repo}{p.closes ? ', closes this item when merged' : ''}</span>
+												</span>
+											</li>
+										{/each}
+									</ul>
+								{/if}
+								{#if devQ.data.branches.length}
+									<ul class="flex flex-col gap-1" aria-label="Branches">
+										{#each devQ.data.branches as b (b.repo + b.name)}
+											<li class="flex items-center gap-2"><GitBranch size={14} class="shrink-0 text-muted" /><a href={b.url} target="_blank" rel="noopener noreferrer" class="truncate font-mono text-xs text-link hover:underline">{b.name}</a></li>
+										{/each}
+									</ul>
+								{/if}
+							{/if}
 						</div>
 					{/if}
 				</aside>
