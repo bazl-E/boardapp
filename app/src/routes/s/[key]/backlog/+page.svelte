@@ -1,5 +1,6 @@
 <!-- S06: backlog. Sprint containers, the backlog, drag to plan and rank, multi-select with a bulk bar. -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { BatchOp, Item, Sprint } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
@@ -88,7 +89,7 @@
 		tick().then(() => rendered++);
 	});
 	// Estimation: story points, or item counts when the board estimates by count (inventory 17).
-	const byCount = $derived(space.config.boards[0]?.estimation === 'count');
+	const byCount = $derived(space.config.boards[0]?.estimation === 'count' || !featureOn(space.config, 'estimation'));
 	const totals = (sprintId: string | null) => {
 		const all = scope.filter((i) => (sprintId ? i.sprintId === sprintId : !i.sprintId));
 		// Jira's sprint header shows story points per status category: to do, in progress, done.
@@ -497,7 +498,7 @@
 			{ label: 'Change assignee', onclick: edit('assignee'), disabled: !w },
 			{ label: 'Change priority', onclick: edit('priority'), disabled: !w },
 			{ label: 'Change parent', onclick: edit('parent'), disabled: !w },
-			{ label: 'Change estimate', onclick: edit('points'), disabled: !w },
+			...(featureOn(space.config, 'estimation') ? [{ label: 'Change estimate', onclick: edit('points'), disabled: !w }] : []),
 			{ label: 'Send to top', onclick: () => sendOne(it, 'top'), disabled: !w, separator: true },
 			{ label: 'Send to bottom', onclick: () => sendOne(it, 'bottom'), disabled: !w },
 			...sprints.filter((sp) => sp.id !== it.sprintId).map((sp) => ({ label: `Move to ${sp.title}`, onclick: () => moveOne(it, sp.id), disabled: !w })),

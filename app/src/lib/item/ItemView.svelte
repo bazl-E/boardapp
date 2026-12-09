@@ -1,6 +1,7 @@
 <!-- S13: one work item, laid out like Jira's work item view. Left: breadcrumb, summary, actions, description, children,
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
@@ -990,12 +991,15 @@
 								</select>
 							{/if}
 
+							{#if featureOn(space.config, 'sprints')}
 							<label for={`f-sprint-${it.id}`} class="field-label pt-1.5 text-muted">Sprint</label>
 							<select id={`f-sprint-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
 								<option value="">Backlog (no sprint)</option>
 								{#each space.sprints.filter((s) => s.state !== 'closed' || s.id === it!.sprintId) as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
 							</select>
+							{/if}
 
+							{#if featureOn(space.config, 'estimation')}
 							<label for={`f-points-${it.id}`} class="field-label pt-1.5 text-muted">Story points</label>
 							<input
 								id={`f-points-${it.id}`}
@@ -1011,6 +1015,7 @@
 									setField(qc, sid, it!, { field: 'points', value: v === '' ? null : Number(v) });
 								}}
 							/>
+							{/if}
 
 							{@render field('Reporter')}
 							<span class="flex items-center gap-1 pt-1 text-sm">{#if d?.author}<Avatar user={d.author} size={20} />{d.author.name ?? d.author.login}{:else}<span class="text-muted">Unknown</span>{/if}</span>

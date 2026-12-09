@@ -1,5 +1,6 @@
 <!-- S16: list view. A table of the space's items with a column chooser, sorting, inline edits and bulk actions. -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { Item } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -135,7 +136,7 @@
 			/* not saved, still applied for this visit */
 		}
 	}
-	const shown = $derived(cols.map((id) => COLUMNS.find((c) => c.id === id)!).filter(Boolean));
+	const shown = $derived(cols.filter((id) => id !== 'points' || featureOn(space.config, 'estimation')).map((id) => COLUMNS.find((c) => c.id === id)!).filter(Boolean));
 
 	function setSort(col: ColumnId) {
 		const sp = new URLSearchParams(page.url.search);
@@ -272,7 +273,7 @@
 		<Menu label="Choose columns" align="right" triggerClass="btn btn-secondary btn-sm" width="w-52">
 			{#snippet trigger()}<Columns3 size={14} /> Columns{/snippet}
 			{#snippet children()}
-				{#each COLUMNS as c (c.id)}
+				{#each COLUMNS.filter((c) => c.id !== 'points' || featureOn(space.config, 'estimation')) as c (c.id)}
 					<label class="menu-item flex items-center gap-2 {c.required ? 'opacity-60' : ''}">
 						<input type="checkbox" checked={cols.includes(c.id)} disabled={c.required} onchange={() => toggleCol(c.id)} />
 						{c.label}

@@ -1,5 +1,6 @@
 <!-- S05: board. Columns from the board config, drag and drop, WIP limits, active sprint, filters. -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { Item } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
@@ -89,7 +90,7 @@
 	const counts = $derived(groupByColumn(scope, columns).map((c) => c.length));
 	// Story point totals per column, over the same scope as the counts (null when no card in the column has points).
 	const points = $derived(
-		groupByColumn(scope, columns).map((c) => (c.some((i) => i.points != null) ? c.reduce((n, i) => n + (i.points ?? 0), 0) : null))
+		groupByColumn(scope, columns).map((c) => (featureOn(space.config, 'estimation') && c.some((i) => i.points != null) ? c.reduce((n, i) => n + (i.points ?? 0), 0) : null))
 	);
 
 	// Swimlanes: the URL's `lanes=` overrides the board config for this view.

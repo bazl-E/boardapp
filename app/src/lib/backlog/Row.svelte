@@ -3,6 +3,7 @@
 	summary, assignee, priority, parent and estimate in place: Enter saves, Escape cancels.
 -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { Item, SpaceDetail } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -54,7 +55,7 @@
 		onselect?: () => void;
 	} = $props();
 	const labels = $derived(displayLabels(item.labels).slice(0, 2));
-	const show = (f: string) => !hidden.includes(f);
+	const show = (f: string) => !hidden.includes(f) && (f !== 'estimate' || featureOn(space.config, 'estimation'));
 	let draft = $state<string | number | null>('');
 	$effect(() => {
 		if (!editing) return;

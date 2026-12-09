@@ -1,5 +1,6 @@
 <!-- S12: create a work item. Full form in Jira's order: Space, Work type, Status, Summary, Description, then the details. -->
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { FieldWrite, Item } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -293,14 +294,18 @@
 				</div>
 			{/if}
 
+			{#if featureOn(space.data?.config, 'sprints')}
 			<label for="cf-sprint" class="field-label pt-1.5">Sprint</label>
 			<select id="cf-sprint" class="input" bind:value={sprintId}>
 				<option value="">Backlog (no sprint)</option>
 				{#each (space.data?.sprints ?? []).filter((s) => s.state !== 'closed') as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
 			</select>
+			{/if}
 
+			{#if featureOn(space.data?.config, 'estimation')}
 			<label for="cf-points" class="field-label pt-1.5">Story points</label>
 			<input id="cf-points" class="input max-w-32" type="number" min="0" step="0.5" bind:value={points} />
+			{/if}
 
 			<span class="field-label pt-1.5">Reporter</span>
 			<span class="flex items-center gap-2 pt-1 text-sm">{#if me}<Avatar user={me} size={20} />{me.name ?? me.login}{/if}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { featureOn } from '$lib/settings/tabs';
 	import type { Item, SpaceDetail } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import { fmtDate, todayIso } from '$lib/board';
@@ -50,7 +51,7 @@
 			item.type,
 			priority ? `${priority.name} priority` : null,
 			item.assignees.length ? `assigned to ${item.assignees.map((a) => a.name ?? a.login).join(' and ')}` : 'unassigned',
-			item.points != null ? `${item.points} points` : null,
+			item.points != null && featureOn(space.config, 'estimation') ? `${item.points} points` : null,
 			flagged ? 'flagged' : null
 		]
 			.filter(Boolean)
@@ -93,7 +94,7 @@
 		{#if flagged}<Flag size={12} class="fill-current text-flagged-icon" aria-label="Flagged" />{/if}
 		<span class="font-mono text-xs text-muted {resolved ? 'line-through' : ''}">{item.key}</span>
 		<span class="flex-1"></span>
-		{#if item.points != null}<span class="min-w-5 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums">{item.points}</span>{/if}
+		{#if item.points != null && featureOn(space.config, 'estimation')}<span class="min-w-5 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums">{item.points}</span>{/if}
 		<PriorityIcon {priority} all={space.priorities} />
 		{#if item.assignees.length}
 			<span class="flex -space-x-1">{#each item.assignees.slice(0, 2) as a (a.login)}<Avatar user={a} size={20} />{/each}</span>
