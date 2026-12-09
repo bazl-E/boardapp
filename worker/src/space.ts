@@ -54,6 +54,9 @@ export interface GhIssue {
 	state: 'OPEN' | 'CLOSED';
 	stateReason: Item['stateReason'];
 	updatedAt: string;
+	createdAt?: string;
+	closedAt?: string | null;
+	author?: { login: string; avatarUrl: string | null } | null;
 	repository: { id: string; name: string; nameWithOwner: string };
 	issueType: { name: string } | null;
 	assignees: { nodes: { id: string; login: string; name: string | null; avatarUrl: string | null }[] };
@@ -308,7 +311,11 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		state: issue.state,
 		stateReason: issue.stateReason ?? null,
 		position,
-		updatedAt: issue.updatedAt
+		updatedAt: issue.updatedAt,
+		// List fields for the Reporter, Created, Resolution and Watching filters (`watching` is set by the caller).
+		...(issue.author !== undefined ? { author: issue.author ? { login: issue.author.login, avatarUrl: issue.author.avatarUrl } : null } : {}),
+		...(issue.createdAt ? { createdAt: issue.createdAt } : {}),
+		...(issue.closedAt !== undefined ? { closedAt: issue.closedAt } : {})
 	};
 }
 

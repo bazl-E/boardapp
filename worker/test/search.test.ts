@@ -53,6 +53,38 @@ describe('search with the query language', () => {
 		expect(PID).toBeTruthy();
 	});
 
+	it('resolved, watcher = currentUser(), description ~ and comment ~ work on GitHub rows', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const row = await env.DB.prepare('select project_node_id from spaces where id = ?1').bind(sid).first<{ project_node_id: string }>();
+		const pid = row!.project_node_id;
+		const fix = (h: ReturnType<typeof hit>, extra: Record<string, unknown>) => ({ ...h, ...extra, projectItems: { nodes: h.projectItems.nodes.map((x) => ({ ...x, project: { id: pid } })) } });
+		const nodes = [
+			fix(hit(1, null), { body: 'The login page is slow', comments: { nodes: [{ body: 'seen on Safari' }] }, closedAt: null }),
+			fix(hit(2, null), { state: 'CLOSED', body: 'Other', comments: { nodes: [] }, closedAt: '2026-12-02T10:00:00Z' })
+		];
+		await env.DB.prepare('insert or ignore into watches (user_id, space_id, issue_node_id) values (?1, ?2, ?3)').bind(userId, sid, 'I_1').run();
+		const search = async (q: string) => {
+			mockGitHub()
+				.graphql('Projects', (c) => ({ nodes: ((c as GqlCall).variables.ids as string[]).map((id) => ({ id })) }))
+				.graphql('ReposById', (c) => ({ nodes: ((c as GqlCall).variables.ids as string[]).map((id) => ({ id, nameWithOwner: 'acme/web' })) }))
+				.graphql('Search', { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } });
+			const res = await call(`/api/search?q=${encodeURIComponent(q)}`, { cookie });
+			expect(res.status).toBe(200);
+			vi.unstubAllGlobals();
+			return (await res.json()) as { results: { item: { key: string; watching?: boolean; closedAt?: string | null } }[] };
+		};
+		const all = await search('watcher = currentUser() OR description ~ Other');
+		expect(all.results.map((r) => [r.item.key, r.item.watching, r.item.closedAt])).toEqual([
+			['APP-1', true, null],
+			['APP-2', false, '2026-12-02T10:00:00Z']
+		]);
+		expect((await search('watcher = currentUser() OR status = Nope')).results.map((r) => r.item.key)).toEqual(['APP-1']);
+		expect((await search('comment ~ Safari OR status = Nope')).results.map((r) => r.item.key)).toEqual(['APP-1']);
+		expect((await search('description ~ login OR status = Nope')).results.map((r) => r.item.key)).toEqual(['APP-1']);
+		expect((await search('resolved >= "2026-12-01" OR status = Nope')).results.map((r) => r.item.key)).toEqual(['APP-2']);
+	});
+
 	it('a broken query is a 400 with the error position', async () => {
 		const { cookie, userId } = await signIn();
 		await seedSpace(userId);

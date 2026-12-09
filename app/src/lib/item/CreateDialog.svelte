@@ -1,6 +1,7 @@
 <!-- S12: create a work item. Full form in Jira's order: Space, Work type, Status, Summary, Description, then the details. -->
 <script lang="ts">
 	import type { FieldWrite, Item } from '@boardapp/shared';
+	import { isFieldLabel } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
@@ -100,7 +101,7 @@
 	);
 	const statuses = $derived(space.data?.statuses ?? []);
 	const defaultStatus = $derived(statuses.find((s) => s.category === 'todo') ?? statuses[0]);
-	const plainLabels = $derived((labelsQ.data?.labels ?? []).filter((l) => !l.name.startsWith('component:')));
+	const plainLabels = $derived((labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name)));
 
 	// Type-driven defaults: a Bug starts with the steps template; an Epic has no parent.
 	let lastType = '';

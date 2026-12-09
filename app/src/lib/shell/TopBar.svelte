@@ -79,6 +79,7 @@
 				<div class="px-3 py-2 text-sm text-muted">{spaces.isPending ? 'Loading…' : 'No spaces yet'}</div>
 			{/each}
 			<div class="my-1 border-t border-line"></div>
+			<a role="menuitem" class="menu-item" href="/for-you" onclick={close}>For you</a>
 			<a role="menuitem" class="menu-item" href="/spaces" onclick={close}>All spaces</a>
 			<a role="menuitem" class="menu-item" href="/spaces/new" onclick={close}>Create a space</a>
 		{/snippet}

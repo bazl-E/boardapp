@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { env } from 'cloudflare:test';
 import { reqMarker } from '../src/handlers/items';
 import { config, issue, itemsPage, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
@@ -8,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals());
 async function setup(login = 'alice') {
 	const { cookie, userId } = await signIn(login);
 	const sid = await seedSpace(userId);
-	return { cookie, sid };
+	return { cookie, sid, userId };
 }
 
 describe('items', () => {
@@ -25,6 +26,19 @@ describe('items', () => {
 		expect(d.items[2]!.position).toBe(2);
 		expect(d.cursor).toBeNull();
 		expect(gh.gqlCalls('Items')[1]!.variables.after).toBe('CUR2');
+	});
+
+	it('GET items returns reporter, created and resolved dates, and the viewer\'s watching flag', async () => {
+		const { cookie, sid, userId } = await setup();
+		const a = { ...issue(1), author: { login: 'bob', avatarUrl: 'https://a/bob' }, createdAt: '2026-12-01T10:00:00Z', closedAt: null };
+		const b = { ...issue(2, { state: 'CLOSED' }), author: null, createdAt: '2026-11-01T10:00:00Z', closedAt: '2026-12-02T10:00:00Z' };
+		mockGitHub().graphql('Space', { project: project(), issues: [] }).graphql('Items', itemsPage([a, b]));
+		await env.DB.prepare('insert or ignore into watches (user_id, space_id, issue_node_id) values (?1, ?2, ?3)').bind(userId, sid, 'I_2').run();
+		const res = await call(`/api/spaces/${sid}/items`, { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as { items: Record<string, unknown>[] };
+		expect(d.items[0]).toMatchObject({ key: 'APP-1', author: { login: 'bob', avatarUrl: 'https://a/bob' }, createdAt: '2026-12-01T10:00:00Z', closedAt: null, watching: false });
+		expect(d.items[1]).toMatchObject({ key: 'APP-2', author: null, createdAt: '2026-11-01T10:00:00Z', closedAt: '2026-12-02T10:00:00Z', watching: true });
 	});
 
 	it('moving to a done-category status closes the issue first, then sets the status', async () => {

@@ -2,7 +2,7 @@
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
-	import { isFlagged } from '@boardapp/shared';
+	import { isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { fmtDate, timeAgo } from '$lib/board';
@@ -10,6 +10,7 @@
 	import { getSpaceCtx, isTyping, ui } from '$lib/ui.svelte';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { patchItem, setField, usersFor } from './actions';
+	import { recordRecentView } from '$lib/foryou/recent';
 	import { renderBody } from './attachmentHtml';
 	import AttachmentList from '$lib/attachments/AttachmentList.svelte';
 	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
@@ -48,6 +49,13 @@
 	// While the detail loads, show what the list already knows.
 	const it = $derived<Item | undefined>(d ?? preview);
 	const canEdit = $derived(ctx.canWrite && (d?.viewerCanUpdate ?? true));
+	// "Recently viewed" (For you page): once per item when its detail has loaded, in the side panel and on the full page.
+	let recordedKey = '';
+	$effect(() => {
+		if (!d || d.key === recordedKey) return;
+		recordedKey = d.key;
+		recordRecentView({ key: d.key, spaceKey: space.key, title: d.title });
+	});
 	const members = $derived(membersQ.data?.users ?? []);
 	const status = $derived(space.statuses.find((s) => s.id === it?.statusId));
 	const priority = $derived(space.priorities.find((p) => p.id === it?.priorityId));
@@ -97,12 +105,14 @@
 		const labels = names.map((n) => known.find((l) => l.name === n) ?? { name: n, color: 'ededed' });
 		patchItem(qc, sid, it, { labels: names }, { labels, flagged: names.includes('flagged') });
 	}
-	/** Components are `component:<name>` labels; the Labels field shows the rest. */
+	/** Components are `component:<name>` labels; `type:*` and `flagged` are other fields. The Labels field shows the rest
+	 *  (the same `isFieldLabel` rule as the board) and keeps the hidden ones when it writes. */
 	const COMP = 'component:';
-	const plainLabels = $derived(it ? it.labels.map((l) => l.name).filter((n) => !n.startsWith(COMP)) : []);
+	const plainLabels = $derived(it ? it.labels.map((l) => l.name).filter((n) => !isFieldLabel(n)) : []);
+	const otherFieldLabels = $derived(it ? it.labels.map((l) => l.name).filter((n) => isFieldLabel(n) && !n.startsWith(COMP)) : []);
 	const itemComponents = $derived(it ? it.labels.map((l) => l.name).filter((n) => n.startsWith(COMP)).map((n) => n.slice(COMP.length)) : []);
-	const setPlainLabels = (names: string[]) => setLabels([...names, ...itemComponents.map((c) => COMP + c)]);
-	const setComponents = (names: string[]) => setLabels([...plainLabels, ...names.map((c) => COMP + c)]);
+	const setPlainLabels = (names: string[]) => setLabels([...names, ...otherFieldLabels, ...itemComponents.map((c) => COMP + c)]);
+	const setComponents = (names: string[]) => setLabels([...plainLabels, ...otherFieldLabels, ...names.map((c) => COMP + c)]);
 	function setVersion(v: string) {
 		if (!it) return;
 		patchItem(qc, sid, it, { milestone: v || null }, { milestone: v || null });
@@ -753,7 +763,7 @@
 							</div>
 
 							{@render field('Labels')}
-							<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !l.name.startsWith(COMP))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
+							<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
 
 							{#if it.type !== 'Epic'}
 								<label for={`f-parent-${it.id}`} class="field-label pt-1.5 text-muted">Parent</label>

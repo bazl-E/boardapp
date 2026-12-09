@@ -240,6 +240,8 @@ export const Item = z.object({
 	// Optional list fields for the Reporter, Created and Watching filters (the mock fills them; ItemDetail has them always).
 	author: User.nullable().optional(),
 	createdAt: IsoDateTime.optional(),
+	/** Resolved date (GitHub `closedAt`), null while open. */
+	closedAt: IsoDateTime.nullable().optional(),
 	watching: z.boolean().optional()
 });
 export type Item = z.infer<typeof Item>;

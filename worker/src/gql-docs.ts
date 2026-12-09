@@ -27,7 +27,8 @@ fragment ProjectF on ProjectV2 {
 
 export const ISSUE_F = `
 fragment IssueF on Issue {
-  id number title state stateReason updatedAt
+  id number title state stateReason updatedAt createdAt closedAt
+  author { login avatarUrl }
   repository { id name nameWithOwner }
   issueType { name }
   assignees(first: 10) { nodes { id login name avatarUrl } }
@@ -185,7 +186,7 @@ fragment DevPR on PullRequest { id number title url state isDraft repository { n
 	Search: `query Search($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { __typename ... on Issue { ...IssueF projectItems(first: 20) { nodes { ...SearchValuesF } } } }
+    nodes { __typename ... on Issue { ...IssueF body comments(last: 30) { nodes { body } } projectItems(first: 20) { nodes { ...SearchValuesF } } } }
   }
 }
 ${ISSUE_F}${SEARCH_VALUES_F}`

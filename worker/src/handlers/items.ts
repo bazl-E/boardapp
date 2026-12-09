@@ -47,7 +47,7 @@ implement('GET /spaces/:sid/items', async (c, { params, query, session }) => {
 			const pi = issue ? projectItemOf(s, issue) : null;
 			if (issue && pi && !pi.isArchived) items.push(toItem(s.config, s.keyRepos, issue, pi));
 		}
-		return { items, cursor: null };
+		return { items: await markWatching(c, session, params.sid, items), cursor: null };
 	}
 	const s = await loadSpace(c, session, params.sid);
 	const { items, cursor } = await scanPages(s, MAX_PAGES_PER_REQUEST, query.cursor);
@@ -59,8 +59,19 @@ implement('GET /spaces/:sid/items', async (c, { params, query, session }) => {
 		const imported = await importRepoIssues(c, session, s, items.map((it) => it.issue.id), cursor ? -1 : next);
 		if (!cursor) list.push(...imported.items);
 	}
-	return { items: list, cursor };
+	return { items: await markWatching(c, session, params.sid, list), cursor };
 });
+
+/** Set each item's `watching` flag for the viewer from the D1 watches table (one query per call). */
+export async function markWatching(c: Context<AppEnv>, session: Session, sid: string, items: Item[]): Promise<Item[]> {
+	if (!items.length) return items;
+	const rows = await c.env.DB.prepare('select issue_node_id as id from watches where user_id = ?1 and space_id = ?2')
+		.bind(session.user.id, sid)
+		.all<{ id: string }>();
+	const watched = new Set((rows.results ?? []).map((r) => r.id));
+	for (const it of items) it.watching = watched.has(it.id);
+	return items;
+}
 
 /* ---------- field writes with the done rule ---------- */
 

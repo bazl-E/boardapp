@@ -204,7 +204,12 @@ implement('GET /search', async (c, { query, session }) => {
 	for (let i = 0; i < repoNames.length; i += REPOS_PER_SEARCH) groups.push(repoNames.slice(i, i + REPOS_PER_SEARCH));
 	let { group, after } = decodeSearchCursor(query.cursor);
 	let partial = false;
-	type SearchData = { search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (GhIssue & { __typename: string; projectItems: { nodes: SearchValues[] } })[] } };
+	type SearchData = {
+		search: {
+			pageInfo: { hasNextPage: boolean; endCursor: string | null };
+			nodes: (GhIssue & { __typename: string; body?: string; comments?: { nodes: { body: string }[] }; projectItems: { nodes: SearchValues[] } })[];
+		};
+	};
 	let d: SearchData | null = null;
 	let split: ReturnType<typeof toGitHubSearch> | null = null;
 	// One repo group per request; a group GitHub refuses is skipped (partial) instead of failing the search.
@@ -250,10 +255,27 @@ implement('GET /search', async (c, { query, session }) => {
 			});
 		}
 	}
+	// The viewer's watches (D1) and each issue's text, for `watcher = currentUser()`, `description ~` and `comment ~`.
+	const issueIds = [...new Set(results.map((r) => r.item.id))];
+	const watched = new Set<string>();
+	for (let i = 0; i < issueIds.length; i += 90) {
+		const chunk = issueIds.slice(i, i + 90);
+		const w = await c.env.DB.prepare(`select issue_node_id as id from watches where user_id = ?1 and issue_node_id in (${chunk.map((_, j) => `?${j + 2}`).join(',')})`)
+			.bind(session.user.id, ...chunk)
+			.all<{ id: string }>();
+		for (const r of w.results ?? []) watched.add(r.id);
+	}
+	for (const r of results) r.item.watching = watched.has(r.item.id);
+	for (const n of named) n.watching = watched.has(n.id);
+	const textById = new Map(d.search.nodes.map((n) => [n.id, { body: n.body ?? '', comments: (n.comments?.nodes ?? []).map((x) => x.body).join('\n') }]));
 	let out = results;
 	if (split && 'ast' in parsed) {
 		try {
-			const cq = compileAst(parsed.ast, { me: session.user.login });
+			const cq = compileAst(parsed.ast, {
+				me: session.user.login,
+				descriptions: (it) => textById.get(it.id)?.body ?? '',
+				comments: (it) => textById.get(it.id)?.comments ?? ''
+			});
 			const keep = results.map((r, i) => ({ r, n: named[i]! })).filter((x) => !split.postFilter || cq.filter(x.n));
 			if (cq.compare) keep.sort((a, b) => cq.compare!(a.n, b.n));
 			out = keep.map((x) => x.r);
