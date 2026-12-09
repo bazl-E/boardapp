@@ -309,3 +309,50 @@ filter is refused. Bell: unread count, open one (marks read, opens the item), Ma
 - `npx playwright test --workers=2`: 86 passed, 0 expected failures (76 existing + 10 new), about 1.4 minutes.
 - Note: while I worked, another session committed Worker changes (REV-01 to REV-33). For a few minutes its
   uncommitted `GET /spaces/:sid/changes` route made the shared route-count test fail; it passed once they committed.
+
+## Server fix worker (2026-12-09, 13:10 to 13:35 IST)
+
+Scope: the server side of `replica/review.md` (REV-01 to REV-33) in `worker/` and `shared/` only. Each finding is
+marked in `replica/review.md`; what the app must do is in `replica/review-app-followups.md`. Every fix has a Vitest
+test that fails without it. Nothing was run against GitHub, deployed or signed in; the Playwright suite was not run.
+
+### Commits
+- `f528d56` REV-01: watch needs GitHub read access with the caller's token and the issue in the space; watchers
+  are re-checked with their own token (max 10 per event), lost access drops the watch; no comment text in summaries.
+- `9e288c2` REV-02, REV-16: status delete and sprint completion page through every item with a cursor (30 and 35
+  pages per request); the option is removed and the sprint closed only after a full scan. `fieldValues(first: 50)`.
+- `7b302ec` REV-03: search uses only spaces and repos the caller can read; 20 repos per search via a group cursor.
+- `9e50cc0` REV-04 (server): `GET /spaces/:sid/changes?since=` (one GitHub call: issues updated since, plus
+  `full` when the Project itself changed).
+- `c65c889` REV-06, REV-33, REV-11, REV-20: safe `next`, cancel redirects to `/?error=`, security headers on every
+  Worker response (`worker/src/headers.ts`), WebSocket Origin check.
+- `7ca2a55` REV-05: refresh race. `3496b39` REV-07: config re-read before write and read-back.
+- `a0bd860` REV-08, REV-09, REV-10, REV-24. `26f4e9e` REV-18. `0ffc9a9` REV-32. `1726de8` REV-17 (server).
+- `90b8d44` REV-12: notify uses a fixed number of D1 statements and caps pushes at 20 per event.
+- `ef3cc63` REV-22, REV-29, REV-28, REV-31, REV-23. `72053d5` REV-30. `fe7fe6d` REV-19, REV-25, REV-26, REV-27.
+- `6bdbc3e` REV-13 (server): `GET /spaces/:sid/items?ids=`. `d43ff5c` review marks and app follow-ups.
+
+### Contract changes in `shared/`
+New route `GET /spaces/:sid/changes`; optional `cursor` on `PUT statuses` and sprint complete (body and answer);
+`deletes` on `PUT priorities`; `ids` on `GET items`; `route` on notifications; `error` (and optional `code`, `state`)
+on the OAuth callback; `repoIds` max 10; batch label and assignee lists max 10; `routeFromKey`, `pruneConfig`,
+`MAX_README_CHARS` helpers.
+
+### Subrequest budgets (per request, limit 50)
+Status delete: 1 load + up to 30 pages + 4 moves + field + 3 config calls = 39. Sprint complete: 1 + 1 iteration
+write + up to 35 pages + 3 config calls (5 with a clash retry). Config writes now cost 3 calls (read, write,
+read-back). Notifications: 3 D1 reads + 1 batch per event, up to 10 watcher checks and 20 pushes.
+
+### Not done or left open
+- REV-14, REV-15, REV-21 are app only (follow-ups written); REV-04, REV-06, REV-11, REV-13, REV-17, REV-33 need
+  their app halves (follow-ups written).
+- REV-23 is an app-level check, not a unique index (existing installs may already hold duplicate keys).
+- REV-30's 60,000-character limit is a guess until the smoke run measures GitHub's README limit.
+- Unverified against GitHub: `ProjectV2.updatedAt` changing on item field edits (REV-04 `full`), search's
+  `updated:>=` with a full timestamp, and that a REST issue update creates a missing `type:` label (REV-10).
+
+### Checks (at `6bdbc3e`)
+`pnpm --filter shared typecheck` and `pnpm --filter worker typecheck` clean; `pnpm --filter shared test` 84 passed;
+`pnpm --filter worker test` 129 passed (both include tests other sessions added meanwhile). Another session
+committed and is still editing Worker files (repo issue import, work types) in parallel; only this worker's
+files were staged in these commits.
