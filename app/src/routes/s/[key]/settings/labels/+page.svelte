@@ -72,11 +72,12 @@
 
 <svelte:head><title>Labels · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
 	<SettingsTabs spaceKey={ctx.key} />
-	<h1 class="mb-2 text-xl">Labels</h1>
-	<p class="mb-3 max-w-2xl text-sm text-muted">Labels are GitHub labels. Changes here apply to every repository linked to this space.</p>
+	<div class="settings-head">
+		<h1>Labels</h1>
+		<p class="settings-desc">Labels are GitHub labels. Changes here apply to every repository linked to this space.</p>
+	</div>
 	{#if !canManage}
 		<p class="mb-4 flex items-center gap-2 rounded-sm bg-info-subtle px-3 py-2 text-sm text-info-text" role="status"><Lock size={14} /> You need write access to change labels.</p>
 	{:else}

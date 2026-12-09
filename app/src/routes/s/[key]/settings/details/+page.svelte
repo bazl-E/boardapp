@@ -4,6 +4,8 @@
 	import type { SpaceConfig } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import { api } from '$lib/api';
 	import { qk } from '$lib/queries';
 	import { getSpaceCtx } from '$lib/ui.svelte';
@@ -56,6 +58,11 @@
 		if (space.config !== loadedFrom && !dirty) load();
 	});
 	const touch = () => (dirty = true);
+	// "Rename space" in the space title menu links here with ?focus=name.
+	let nameEl = $state<HTMLInputElement>();
+	$effect(() => {
+		if (page.url.searchParams.get('focus') === 'name' && nameEl && admin) tick().then(() => (nameEl?.focus(), nameEl?.select()));
+	});
 	const keyOk = $derived(/^[A-Z][A-Z0-9]{1,9}$/.test(key));
 	const problems = $derived([...(name.trim() ? [] : ['The space needs a name.']), ...(keyOk ? [] : ['The key is 2 to 10 capital letters or digits, starting with a letter.'])]);
 	const on = (f: keyof Features) => features[f] !== false;
@@ -118,13 +125,13 @@
 
 <svelte:head><title>Details · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
 	<SettingsTabs spaceKey={ctx.key} />
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-xl">Details</h1>
+	<div class="settings-head" class:pinned={dirty}>
+		<h1>Details</h1>
+		<p class="settings-desc">The space name, key and description, which features it uses, and which tabs it shows.</p>
 		{#if admin}
-			<span class="ml-auto flex items-center gap-2">
+			<span class="settings-actions">
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
 				<button class="btn btn-primary" disabled={!dirty || saving || problems.length > 0} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
 			</span>
@@ -139,7 +146,7 @@
 
 	<section class="mb-8 flex max-w-xl flex-col gap-3" aria-labelledby="sd-basic">
 		<h2 id="sd-basic" class="text-base font-semibold">Space</h2>
-		<label class="block"><span class="field-label">Name</span><input class="input" bind:value={name} oninput={touch} disabled={!admin} maxlength="80" /></label>
+		<label class="block"><span class="field-label">Name</span><input class="input" bind:this={nameEl} bind:value={name} oninput={touch} disabled={!admin} maxlength="80" /></label>
 		<label class="block">
 			<span class="field-label">Key</span>
 			<input class="input w-40 uppercase" bind:value={key} oninput={() => ((key = key.toUpperCase()), touch())} disabled={!admin} maxlength="10" />
@@ -195,10 +202,15 @@
 	</section>
 
 	{#if admin}
-		<section class="max-w-xl rounded-md border border-danger p-3" aria-labelledby="sd-danger">
-			<h2 id="sd-danger" class="mb-1 text-base font-semibold text-danger-text">Remove from the app</h2>
-			<p class="mb-2 text-sm">Removes this space's settings and app data. The GitHub Project, its fields and every issue stay on GitHub.</p>
-			<button class="btn btn-danger" onclick={() => ((removing = true), (typed = ''))}>Remove space…</button>
+		<section class="max-w-xl" aria-labelledby="sd-danger">
+			<h2 id="sd-danger" class="mb-2 text-base font-semibold text-danger-text">Danger zone</h2>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-md border border-danger p-4">
+				<div class="min-w-0 flex-1 basis-64">
+					<p class="font-semibold">Remove from the app</p>
+					<p class="text-sm text-muted">Removes this space's settings and app data. The GitHub Project, its fields and every issue stay on GitHub.</p>
+				</div>
+				<button class="btn btn-danger" onclick={() => ((removing = true), (typed = ''))}>Remove space…</button>
+			</div>
 		</section>
 	{/if}
 </div>

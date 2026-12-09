@@ -247,7 +247,7 @@
 <svelte:head><title>Board settings · {space.name} · boardapp</title></svelte:head>
 
 <div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
-	<div class="settings-head">
+	<div class="settings-head" class:pinned={dirty}>
 		<h1>Board settings</h1>
 		<p class="settings-desc">Columns, statuses, quick filters, cards and swimlanes for the {space.name} board.</p>
 		{#if admin}
@@ -274,8 +274,8 @@
 			</div>
 			{#if admin}<button class="btn btn-secondary btn-sm" onclick={addColumn}><Plus size={14} /> Add column</button>{/if}
 		</div>
-		<div class="flex items-start gap-4 max-lg:flex-col-reverse max-lg:items-stretch">
-		<div class="min-w-0 flex-1 overflow-x-auto pb-3">
+		<div class="flex flex-col gap-3">
+		<div class="min-w-0 overflow-x-auto pb-2">
 			<div
 				class="flex w-max items-start gap-3"
 				use:dndzone={{ items: cols, type: 'column', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !admin, dropTargetStyle: {} }}
@@ -284,17 +284,17 @@
 			>
 				{#each cols as c, ci (c.id)}
 					<div class="w-column shrink-0 rounded-md border border-line bg-sunken p-3" aria-label={`Column ${c.name}`}>
-						<div class="mb-3 flex items-center gap-1">
+						<div class="mb-2 flex items-center gap-1">
 							{#if admin}<GripVertical size={16} class="-ml-1 shrink-0 cursor-grab text-muted" aria-hidden="true" />{/if}
 							<input class="input min-w-0 font-semibold" aria-label="Column name" title={c.name} value={c.name} disabled={!admin} oninput={(e) => setCol(ci, { name: (e.currentTarget as HTMLInputElement).value })} />
 							{#if admin}<button class="icon-btn shrink-0" aria-label={`Delete column ${c.name}`} onclick={() => removeColumn(ci)}><Trash2 size={16} /></button>{/if}
 						</div>
-						<div class="mb-3 grid grid-cols-2 gap-3">
+						<div class="mb-2 grid grid-cols-2 gap-3">
 							<label class="block"><span class="field-label">Min</span><input class="input tabular-nums" type="number" min="0" placeholder="None" value={c.min ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { min: num((e.currentTarget as HTMLInputElement).value) })} /></label>
 							<label class="block"><span class="field-label">Max</span><input class="input tabular-nums" type="number" min="0" placeholder="None" value={c.max ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { max: num((e.currentTarget as HTMLInputElement).value) })} /></label>
 						</div>
 						<div
-							class="flex min-h-16 flex-col gap-1 rounded-sm border border-dashed border-line-strong p-1"
+							class="flex min-h-12 flex-col gap-1 rounded-sm border border-dashed border-line-strong p-1"
 							use:dndzone={{ items: c.chips, type: 'status', flipDurationMs: rendered >= 0 ? 120 : 0, dragDisabled: !admin, dropTargetStyle: {}, dropTargetClasses: ['chip-over'] }}
 							onconsider={(e) => chipsEvent(ci, e, false)}
 							onfinalize={(e) => chipsEvent(ci, e, true)}
@@ -311,22 +311,22 @@
 				{/each}
 			</div>
 		</div>
-			<div class="w-column shrink-0 rounded-md border border-dashed border-line-strong p-3 max-lg:w-auto lg:sticky lg:top-24">
-				<h3 class="mb-2 text-sm font-semibold">Unmapped statuses</h3>
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-dashed border-line-strong px-3 py-2">
+				<h3 class="text-sm font-semibold whitespace-nowrap">Unmapped statuses</h3>
 				<div
-					class="flex min-h-16 flex-col gap-1 rounded-sm p-1"
+					class="flex min-h-9 min-w-52 flex-1 flex-wrap items-center gap-2 rounded-sm p-1"
 					use:dndzone={{ items: unmapped, type: 'status', flipDurationMs: rendered >= 0 ? 120 : 0, dragDisabled: !admin, dropTargetStyle: {}, dropTargetClasses: ['chip-over'] }}
 					onconsider={(e) => unmappedEvent(e, false)}
 					onfinalize={(e) => unmappedEvent(e, true)}
 				>
 					{#each unmapped as ch (ch.id)}
-						<div class="flex items-center justify-between rounded-sm bg-raised px-2 py-1 shadow-raised">
+						<div class="flex w-52 items-center justify-between rounded-sm bg-raised px-2 py-1 shadow-raised">
 							<StatusLozenge status={statusOf(ch.id)} />
 							<span class="text-xs text-muted">{countIn(ch.id)}</span>
 						</div>
 					{/each}
 				</div>
-				<p class="mt-1 text-xs text-muted">Items with these statuses are not shown on the board.</p>
+				<p class="basis-full text-xs text-muted">Items with these statuses are not shown on the board.</p>
 			</div>
 		</div>
 	</section>

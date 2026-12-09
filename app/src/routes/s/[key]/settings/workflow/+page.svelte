@@ -99,13 +99,13 @@
 
 <svelte:head><title>Workflow · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
 	<SettingsTabs spaceKey={ctx.key} />
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-xl">Workflow</h1>
+	<div class="settings-head" class:pinned={dirty}>
+		<h1>Workflow</h1>
+		<p class="settings-desc">Which status changes are allowed, for every work type or one at a time.</p>
 		{#if admin}
-			<span class="ml-auto flex items-center gap-2">
+			<span class="settings-actions">
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
 				<button class="btn btn-primary" disabled={!dirty || saving} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
 			</span>
@@ -120,7 +120,7 @@
 
 	<div class="mb-4 flex flex-wrap items-center gap-2">
 		<label class="text-sm" for="wf-scope">Applies to</label>
-		<select id="wf-scope" class="input h-8 w-56" bind:value={scope}>
+		<select id="wf-scope" class="input w-auto max-w-full" bind:value={scope}>
 			<option value="">All work types (space workflow)</option>
 			{#each Object.keys(byType) as n (n)}<option value={n}>{n}</option>{/each}
 		</select>
@@ -130,7 +130,7 @@
 			{:else}
 				{@const free = typeNames.filter((n) => !byType[n])}
 				{#if free.length}
-					<select class="input h-8 w-56" aria-label="Add a workflow for a work type" onchange={(e) => { const v = e.currentTarget.value; if (v) addTypeWorkflow(v); e.currentTarget.value = ''; }}>
+					<select class="input w-auto max-w-full" aria-label="Add a workflow for a work type" onchange={(e) => { const v = e.currentTarget.value; if (v) addTypeWorkflow(v); e.currentTarget.value = ''; }}>
 						<option value="">Add a workflow for a work type…</option>
 						{#each free as n (n)}<option value={n}>{n}</option>{/each}
 					</select>

@@ -136,12 +136,12 @@
 
 <svelte:head><title>Fields · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
 	<SettingsTabs spaceKey={ctx.key} />
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-xl">Fields</h1>
-		{#if admin}<button class="btn btn-primary ml-auto" onclick={openCreate}><Plus size={14} /> Create field</button>{/if}
+	<div class="settings-head">
+		<h1>Fields</h1>
+		<p class="settings-desc">Custom fields and work types for this space.</p>
+		{#if admin}<span class="settings-actions"><button class="btn btn-primary" onclick={openCreate}><Plus size={16} /> Create field</button></span>{/if}
 	</div>
 	{#if !admin}
 		<p class="mb-4 flex items-center gap-2 rounded-sm bg-info-subtle px-3 py-2 text-sm text-info-text" role="status"><Lock size={14} /> Only space admins can change fields.</p>
@@ -176,10 +176,10 @@
 	<section class="mt-8 max-w-2xl" aria-labelledby="wt-h">
 		<h2 id="wt-h" class="mb-1 text-base font-semibold">Work types</h2>
 		<p class="mb-2 text-sm text-muted">Types GitHub does not provide for this owner are kept as <code>type:</code> labels. Add your own with a level; they show in every type picker.</p>
-		<ul class="mb-3 flex flex-col gap-1" aria-label="Work types">
+		<ul class="mb-4 divide-y divide-line rounded-md border border-line" aria-label="Work types">
 			{#each typesQ.data?.workTypes ?? [] as t (t.id)}
-				<li class="flex items-center gap-2 text-sm">
-					<span class="flex-1">{t.name}</span>
+				<li class="flex min-h-10 items-center gap-3 px-3 py-1.5 text-sm">
+					<span class="min-w-0 flex-1 truncate" title={t.name}>{t.name}</span>
 					<span class="text-xs text-muted">{t.level > 0 ? 'Epic level' : t.level < 0 ? 'Subtask level' : 'Standard'} · {t.source === 'native' ? 'GitHub type' : 'label'}</span>
 					{#if admin && isCustom(t.name)}<button class="btn btn-subtle btn-sm" disabled={busy} onclick={() => removeType(t.name)} aria-label={`Remove work type ${t.name}`}>Remove</button>{/if}
 				</li>
@@ -187,12 +187,12 @@
 		</ul>
 		{#if admin}
 			<div class="flex flex-wrap items-end gap-2">
-				<label class="block"><span class="field-label">New work type</span><input class="input h-8 w-48" bind:value={typeName} maxlength="40" /></label>
+				<label class="block"><span class="field-label">New work type</span><input class="input w-48" bind:value={typeName} maxlength="40" /></label>
 				<label class="block">
 					<span class="field-label">Level</span>
-					<select class="input h-8" bind:value={typeLevel}>{#each LEVELS as l (l.v)}<option value={l.v}>{l.label}</option>{/each}</select>
+					<select class="input w-auto" bind:value={typeLevel}>{#each LEVELS as l (l.v)}<option value={l.v}>{l.label}</option>{/each}</select>
 				</label>
-				<button class="btn btn-secondary btn-sm" disabled={!typeName.trim() || busy} onclick={addType}>Add work type</button>
+				<button class="btn btn-secondary" disabled={!typeName.trim() || busy} onclick={addType}>Add work type</button>
 			</div>
 		{/if}
 	</section>

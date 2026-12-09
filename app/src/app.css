@@ -151,16 +151,25 @@
 
 /* app building blocks (Button and input variants from components.md) */
 @layer components {
-  .btn { @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-sm px-3 text-base font-medium whitespace-nowrap transition-colors motion-fast disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn { @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-sm px-3 text-base font-medium whitespace-nowrap transition-colors motion-fast disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-10; }
   .btn-sm { @apply h-7 px-2 text-sm; }
   .btn-primary { @apply bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-pressed; }
   .btn-secondary { @apply bg-btn-secondary text-fg hover:bg-btn-secondary-hover; }
   .btn-subtle { @apply bg-transparent text-fg hover:bg-hover; }
   .btn-danger { @apply bg-danger text-on-danger hover:bg-danger-hover; }
-  .icon-btn { @apply inline-flex size-8 items-center justify-center rounded-sm text-muted hover:bg-hover hover:text-fg; }
-  .input { @apply h-8 w-full rounded-sm border border-line-strong bg-raised px-2 text-base text-fg placeholder:text-muted; }
+  .icon-btn { @apply inline-flex size-8 max-sm:size-10 items-center justify-center rounded-sm text-muted hover:bg-hover hover:text-fg; }
+  .input { @apply h-8 max-sm:h-10 w-full rounded-sm border border-line-strong bg-raised px-2 text-base text-fg placeholder:text-muted; }
   .textarea { @apply w-full rounded-sm border border-line-strong bg-raised p-2 text-base text-fg placeholder:text-muted; }
   .field-label { @apply mb-1 block text-xs font-semibold text-muted; }
+  /* Settings pages: a title bar (title, short description, save actions). */
+  .settings-head { @apply mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas py-3; }
+  .settings-head h1 { @apply text-xl; }
+  /* Pinned while there are unsaved changes, so Save stays in reach; otherwise it scrolls away and covers nothing. */
+  .settings-head.pinned { @apply sticky top-0 z-sticky shadow-raised; }
+  .settings-head .settings-desc { @apply basis-full text-sm text-muted order-last; }
+  .settings-actions { @apply ml-auto flex flex-wrap items-center gap-2; }
+  .settings-section { @apply mb-8; }
+  .settings-section > h2 { @apply mb-1 text-md; }
   .menu-item { @apply flex w-full items-center gap-2 px-3 py-1.5 text-left text-base text-fg hover:bg-hover focus-visible:bg-hover; }
   .skeleton { @apply animate-pulse rounded-sm bg-sunken; }
   .prose-body :where(p, ul, ol, pre, blockquote, h3, h4, h5) { margin: 0 0 0.5rem; }

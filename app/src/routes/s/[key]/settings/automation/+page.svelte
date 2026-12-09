@@ -75,13 +75,13 @@
 
 <svelte:head><title>Automation · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
 	<SettingsTabs spaceKey={ctx.key} />
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-xl">Automation</h1>
+	<div class="settings-head" class:pinned={dirty}>
+		<h1>Automation</h1>
+		<p class="settings-desc">Rules that move work items when pull requests and commits happen on GitHub.</p>
 		{#if admin}
-			<span class="ml-auto flex items-center gap-2">
+			<span class="settings-actions">
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
 				<button class="btn btn-primary" disabled={!dirty || saving} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
 			</span>

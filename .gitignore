@@ -8,3 +8,4 @@ coverage
 test-results
 *.log
 .claude/
+.e2e-lock

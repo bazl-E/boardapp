@@ -65,6 +65,8 @@ test.describe('F03 board settings', () => {
 		const chip = unmapped.getByText('Ready for Testing', { exact: true });
 		await expect(chip).toBeVisible();
 		const col = page.getByLabel('Column Ready for Testing');
+		// The column editor sits above the statuses list; bring it (and the unmapped strip under it) into view first.
+		await col.first().scrollIntoViewIfNeeded();
 		await dragChip(page, chip, col.getByText('No statuses: this column will stay empty.').locator('xpath=preceding-sibling::div[1]'));
 		await expect(col.getByText('Ready for Testing', { exact: true })).toBeVisible();
 		await saveButton(page).click();

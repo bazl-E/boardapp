@@ -11,7 +11,7 @@
 	import { startChangePoll } from '$lib/changePoll';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
+	import { ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { boardTabLabel, TAB_LABELS, visibleTabs } from '$lib/settings/tabs';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
@@ -111,9 +111,9 @@
 	const tabs = $derived([
 		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: t === 'board' ? boardTabLabel(space.data?.config) : TAB_LABELS[t], I: TAB_ICONS[t] })),
 		{ href: `/s/${key}/reports`, label: 'Reports', I: ChartColumn },
-		{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }
+		{ href: `/s/${key}/settings/details`, label: 'Space settings', I: Settings }
 	]);
-	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/board') && page.url.pathname.startsWith(`/s/${key}/settings`));
+	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/details') && page.url.pathname.startsWith(`/s/${key}/settings`));
 	// The item page has its own header; every other view gets the space title and tabs.
 	const showTabs = $derived(!page.url.pathname.includes('/item/'));
 	async function copyLink() {
@@ -231,12 +231,15 @@
 			<header class="border-b border-line px-4 pt-3 max-sm:px-2">
 				<div class="flex items-center gap-2">
 					<span class="flex size-6 shrink-0 items-center justify-center rounded-sm bg-accent-subtle font-mono text-[10px] font-semibold text-link">{key.slice(0, 3)}</span>
-					<span class="min-w-0 truncate font-semibold" data-testid="space-title">{space.data.name}</span>
-					<button class="icon-btn size-7" aria-label="Copy board link" title="Copy board link" onclick={copyLink}><Share2 size={14} /></button>
-					<Menu label="Space actions" triggerClass="icon-btn size-7" width="w-48">
-						{#snippet trigger()}<Ellipsis size={14} />{/snippet}
+					<span class="min-w-0 truncate font-semibold" data-testid="space-title" title={space.data.name}>{space.data.name}</span>
+					<button class="icon-btn size-8 shrink-0" aria-label="Copy board link" title="Copy board link" onclick={copyLink}><Share2 size={16} /></button>
+					<Menu label="Space actions" triggerClass="icon-btn size-8 shrink-0" width="w-56">
+						{#snippet trigger()}<Ellipsis size={16} />{/snippet}
 						{#snippet children(close)}
-							<a role="menuitem" class="menu-item" href={`/s/${key}/settings/board`} onclick={close}>Space settings</a>
+							{#if space.data?.viewerPermission === 'admin'}
+								<a role="menuitem" class="menu-item" href={`/s/${key}/settings/details?focus=name`} onclick={close}><Pencil size={16} class="text-muted" aria-hidden="true" />Rename space</a>
+							{/if}
+							<a role="menuitem" class="menu-item" href={`/s/${key}/settings/details`} onclick={close}><Settings size={16} class="text-muted" aria-hidden="true" />Space settings</a>
 							<a role="menuitem" class="menu-item" href={`/search?mode=query&q=${encodeURIComponent(`space = ${key}`)}`} onclick={close}>Search this space</a>
 							<a role="menuitem" class="menu-item" href="/spaces" onclick={close}>All spaces</a>
 						{/snippet}
