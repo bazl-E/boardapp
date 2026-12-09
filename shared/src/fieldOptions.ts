@@ -35,7 +35,7 @@ export interface SelectOptionInput {
 export class FieldOptionsError extends Error {
 	constructor(
 		message: string,
-		public code: 'dropped_id' | 'unknown_id' | 'duplicate_id' | 'duplicate_name' | 'empty_name' | 'empty_list'
+		public code: 'dropped_id' | 'unknown_id' | 'duplicate_id' | 'duplicate_name' | 'empty_name' | 'empty_list' | 'duplicate_start' | 'active_overlap'
 	) {
 		super(message);
 		this.name = 'FieldOptionsError';
@@ -178,6 +178,11 @@ export function buildIterations(field: IterationField, desired: DesiredIteration
 	}
 	for (const id of del) if (!byId.has(id)) throw new FieldOptionsError(`Cannot delete unknown iteration ${id}`, 'unknown_id');
 	out.sort((a, b) => a.startDate.localeCompare(b.startDate));
+	// GitHub keys iterations by date: two with the same start date collapse into one and the
+	// other id vanishes (with every item's Sprint value). Never send that.
+	for (let k = 1; k < out.length; k++)
+		if (out[k]!.startDate === out[k - 1]!.startDate)
+			throw new FieldOptionsError(`Sprints "${out[k - 1]!.title}" and "${out[k]!.title}" would both start on ${out[k]!.startDate}`, 'duplicate_start');
 	return { startDate: field.startDate, duration: field.duration, iterations: out };
 }
 
@@ -214,4 +219,94 @@ export function durationBetween(start: string, end: string): number {
 	const a = Date.parse(start + 'T00:00:00Z');
 	const b = Date.parse(end + 'T00:00:00Z');
 	return Math.round((b - a) / 86400000) + 1;
+}
+
+/** `date` (YYYY-MM-DD) plus `n` days. */
+export function addDays(date: string, n: number): string {
+	const d = new Date(date + 'T00:00:00Z');
+	d.setUTCDate(d.getUTCDate() + n);
+	return d.toISOString().slice(0, 10);
+}
+
+const allIterations = (f: IterationField): Iteration[] => [...f.completedIterations, ...f.iterations];
+
+/** First start date on or after `from` that comes after every existing iteration (so a new sprint never overlaps one). */
+export function nextFreeStart(field: IterationField, from: string): string {
+	let out = from;
+	for (const i of allIterations(field)) {
+		const after = addDays(iterationEnd(i.startDate, i.duration), 1);
+		if (after > out) out = after;
+	}
+	return out;
+}
+
+/**
+ * Cut an iteration short so it ends on `endDate` (completing a sprint early). Keeps its id;
+ * duration is at least 1 day. Returns null when it already ends on or before `endDate`.
+ */
+export function truncateIteration(field: IterationField, id: string, endDate: string): IterationConfigInput | null {
+	const it = allIterations(field).find((i) => i.id === id);
+	if (!it) throw new FieldOptionsError(`Iteration ${id} is not on the field (stale read?)`, 'unknown_id');
+	if (iterationEnd(it.startDate, it.duration) <= endDate) return null;
+	return updateIteration(field, id, { duration: Math.max(1, durationBetween(it.startDate, endDate)) });
+}
+
+/**
+ * Iteration list for starting sprint `id` on [startDate, startDate + duration - 1], without
+ * overlapping the others (GitHub drops one of two iterations that share a start date):
+ * - an iteration in `activeIds` that overlaps refuses with `active_overlap`;
+ * - a closed iteration (`closedIds`) that starts before the sprint is cut to end the day before;
+ *   one that starts on or after the requested start moves the sprint's start past its end
+ *   (the end date stays, at least 1 day);
+ * - any other (future) iteration that overlaps moves after the sprint, keeping its length.
+ * Every id is kept and the list is sorted by start date. Returns the list and the dates used.
+ */
+export function planSprintStart(
+	field: IterationField,
+	id: string,
+	want: { title: string; startDate: string; duration: number },
+	closedIds: ReadonlySet<string>,
+	activeIds: ReadonlySet<string>
+): { input: IterationConfigInput; startDate: string; duration: number } {
+	const all = allIterations(field);
+	if (!all.some((i) => i.id === id)) throw new FieldOptionsError(`Iteration ${id} is not on the field (stale read?)`, 'unknown_id');
+	const others = all.filter((i) => i.id !== id).sort((a, b) => a.startDate.localeCompare(b.startDate));
+	const end = iterationEnd(want.startDate, want.duration);
+	for (const o of others)
+		if (activeIds.has(o.id) && iterationEnd(o.startDate, o.duration) >= want.startDate && o.startDate <= end)
+			throw new FieldOptionsError(`Sprint "${o.title}" is still active until ${iterationEnd(o.startDate, o.duration)}; complete it first`, 'active_overlap');
+
+	let start = want.startDate;
+	for (const o of others) if (closedIds.has(o.id) && o.startDate >= want.startDate && o.startDate <= end) start = maxDate(start, addDays(iterationEnd(o.startDate, o.duration), 1));
+	if (start > end) throw new FieldOptionsError(`Earlier sprints already cover ${want.startDate} to ${end}; pick an end date after ${addDays(start, -1)}`, 'duplicate_start');
+	const duration = durationBetween(start, end);
+	const newEnd = iterationEnd(start, duration);
+
+	const patch = new Map<string, Partial<Iteration>>();
+	let nextFree = addDays(newEnd, 1);
+	for (const o of others) {
+		const oEnd = iterationEnd(o.startDate, o.duration);
+		if (closedIds.has(o.id)) {
+			if (o.startDate < start && oEnd >= start) patch.set(o.id, { duration: durationBetween(o.startDate, addDays(start, -1)) });
+		} else if (!activeIds.has(o.id) && o.startDate <= newEnd && oEnd >= start) {
+			patch.set(o.id, { startDate: nextFree });
+			nextFree = addDays(nextFree, o.duration);
+		} else if (!activeIds.has(o.id) && o.startDate > newEnd && o.startDate < nextFree) {
+			// pushed into by an earlier move: cascade
+			patch.set(o.id, { startDate: nextFree });
+			nextFree = addDays(nextFree, o.duration);
+		}
+	}
+	const input = buildIterations(
+		field,
+		all.map((i) => (i.id === id ? { ...i, title: want.title, startDate: start, duration } : { ...i, ...patch.get(i.id) }))
+	);
+	return { input, startDate: start, duration };
+}
+
+const maxDate = (a: string, b: string) => (a > b ? a : b);
+
+/** Ids of every iteration in a field read. */
+export function iterationIds(field: IterationField): string[] {
+	return allIterations(field).map((i) => i.id);
 }

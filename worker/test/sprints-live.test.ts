@@ -4,7 +4,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, issue, itemsPage, pagedItems, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+/** Fresh field read and iteration writes (echoing what was sent) for handlers that write the Sprint field. */
+function withIterations(gh: ReturnType<typeof mockGitHub>, p: ReturnType<typeof project>) {
+	return gh.graphql('ProjectRead', () => ({ node: structuredClone(p) })).graphql('UpdateIterations', (c) => {
+		const its = ((c as GqlCall).variables.input as { iterationConfiguration: { iterations: { id?: string }[] } }).iterationConfiguration.iterations;
+		const f = p.fields.nodes.find((n) => n.id === 'F_sprint')!;
+		f.configuration = { duration: 14, startDay: 1, iterations: its.map((i) => ({ ...i, id: i.id ?? 'it3' })) as never, completedIterations: [] };
+		return { updateProjectV2Field: { projectV2Field: structuredClone(f) } };
+	});
+}
 
 const IT1 = { id: 'it1', title: 'Sprint 1', startDate: '2026-12-01', duration: 14 };
 const IT2 = { id: 'it2', title: 'Sprint 2', startDate: '2026-12-15', duration: 14 };
@@ -19,8 +32,10 @@ describe('sprints', () => {
 	it('complete returns the open items of the sprint and the target, and marks it closed', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-09T08:00:00Z'));
 		const p = project({ config: activeConfig(), iterations: [IT1, IT2] });
-		const gh = mockGitHub()
+		const gh = withIterations(mockGitHub(), p)
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
 			.graphql(
 				'Items',
@@ -44,7 +59,9 @@ describe('sprints', () => {
 		expect(d.target).toBe('it2');
 		expect(d.sprint.state).toBe('closed');
 		expect(decodeConfig(p.readme).sprints['it1']).toMatchObject({ state: 'closed', goal: 'Ship' });
-		expect(gh.ops()).not.toContain('UpdateIterations');
+		// Completed early: the iteration is cut to end today (9 Dec), keeping its id.
+		const cut = (gh.gqlCalls('UpdateIterations')[0]!.variables.input as { iterationConfiguration: { iterations: { id?: string; duration: number }[] } }).iterationConfiguration.iterations;
+		expect(cut.map((i) => [i.id, i.duration])).toEqual([['it1', 9], ['it2', 14]]);
 
 		const back = await call(`/api/spaces/${sid}/sprints/it1/complete`, { method: 'POST', cookie, body: json({ destination: 'backlog' }) });
 		expect(back.status).toBe(409); // already closed
@@ -54,7 +71,7 @@ describe('sprints', () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);
 		const p = project({ config: activeConfig(), iterations: [IT1, IT2] });
-		mockGitHub()
+		withIterations(mockGitHub(), p)
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
 			.graphql('Items', pagedItems(45, (k) => (k === 40 ? [issue(4001, { sprintId: 'it1', statusId: 'st_prog' })] : [issue(k + 1, { sprintId: 'it2', statusId: 'st_todo' })])))
 			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
@@ -81,7 +98,7 @@ describe('sprints', () => {
 		const loaded = structuredClone(p);
 		// Admin B renamed the space after our request loaded the config.
 		p.readme = encodeConfig('', { ...config({ sprints: { it2: { state: 'future', goal: null, completedAt: null } } }), rev: 4, name: 'Renamed by B' });
-		const gh = mockGitHub()
+		const gh = withIterations(mockGitHub(), p)
 			.graphql('Space', () => ({ project: structuredClone(loaded), issues: [] }))
 			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
@@ -113,6 +130,7 @@ describe('sprints', () => {
 		const p = project({ config: activeConfig(), iterations: [IT1, IT2] });
 		const gh = mockGitHub()
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('ProjectRead', () => ({ node: structuredClone(p) }))
 			.graphql('UpdateIterations', (c) => {
 				const its = ((c as GqlCall).variables.input as { iterationConfiguration: { iterations: { id?: string }[] } }).iterationConfiguration.iterations;
 				return {

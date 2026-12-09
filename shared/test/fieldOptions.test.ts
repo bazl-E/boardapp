@@ -8,7 +8,10 @@ import {
 	deleteOption,
 	FieldOptionsError,
 	iterationEnd,
+	nextFreeStart,
+	planSprintStart,
 	renameOption,
+	truncateIteration,
 	reorderOptions,
 	updateIteration,
 	type IterationField,
@@ -99,5 +102,64 @@ describe('iterations', () => {
 
 	it('computes inclusive end dates', () => {
 		expect(iterationEnd('2026-11-30', 14)).toBe('2026-12-13');
+	});
+});
+
+describe('sprint dates (GitHub keys iterations by date)', () => {
+	const s1 = { id: 's1', title: 'Sprint 1', startDate: '2026-12-09', duration: 14 };
+	const s2 = { id: 's2', title: 'Sprint 2', startDate: '2026-12-23', duration: 14 };
+	const f = (its: typeof s1[], done: typeof s1[] = []): IterationField => ({ startDate: '2026-12-09', duration: 14, iterations: its, completedIterations: done });
+
+	it('never sends two iterations with the same start date', () => {
+		expect(() => updateIteration(f([s1, s2]), 's2', { startDate: '2026-12-09', duration: 15 })).toThrowError(FieldOptionsError);
+		try {
+			addIteration(f([s1]), { title: 'Dup', startDate: '2026-12-09', duration: 14 });
+		} catch (e) {
+			expect((e as FieldOptionsError).code).toBe('duplicate_start');
+		}
+	});
+
+	it('truncates a sprint completed early so it ends today, at least one day, same id', () => {
+		expect(truncateIteration(f([s1]), 's1', '2026-12-09')!.iterations).toEqual([{ ...s1, duration: 1 }]);
+		expect(truncateIteration(f([s1]), 's1', '2026-12-15')!.iterations).toEqual([{ ...s1, duration: 7 }]);
+		expect(truncateIteration(f([s1]), 's1', '2026-12-30')).toBeNull();
+	});
+
+	it('next free start comes after every iteration', () => {
+		expect(nextFreeStart(f([s1]), '2026-12-09')).toBe('2026-12-23');
+		expect(nextFreeStart(f([s1, s2]), '2026-12-23')).toBe('2027-01-06');
+		expect(nextFreeStart(f([s1]), '2027-02-01')).toBe('2027-02-01');
+	});
+
+	it('starting cuts an earlier closed sprint and keeps every id, sorted', () => {
+		const old = { ...s1, startDate: '2026-12-01' };
+		const p = planSprintStart(f([old, s2]), 's2', { title: 'Sprint 2', startDate: '2026-12-09', duration: 14 }, new Set(['s1']), new Set());
+		expect(p.input.iterations).toEqual([
+			{ id: 's1', title: 'Sprint 1', startDate: '2026-12-01', duration: 8 },
+			{ id: 's2', title: 'Sprint 2', startDate: '2026-12-09', duration: 14 }
+		]);
+	});
+
+	it('starting on the day a closed sprint started moves the start past it, keeping the end date', () => {
+		const cut = { ...s1, duration: 1 };
+		const p = planSprintStart(f([cut, s2]), 's2', { title: 'Sprint 2', startDate: '2026-12-09', duration: 15 }, new Set(['s1']), new Set());
+		expect(p).toMatchObject({ startDate: '2026-12-10', duration: 14 });
+		expect(p.input.iterations.map((i) => [i.id, i.startDate, i.duration])).toEqual([
+			['s1', '2026-12-09', 1],
+			['s2', '2026-12-10', 14]
+		]);
+	});
+
+	it('later future sprints that would overlap move after the started one', () => {
+		const s3 = { id: 's3', title: 'Sprint 3', startDate: '2027-01-06', duration: 14 };
+		const p = planSprintStart(f([s2, s3]), 's2', { title: 'Sprint 2', startDate: '2026-12-23', duration: 21 }, new Set(), new Set());
+		expect(p.input.iterations.map((i) => [i.id, i.startDate])).toEqual([
+			['s2', '2026-12-23'],
+			['s3', '2027-01-13']
+		]);
+	});
+
+	it('refuses to overlap a sprint that is still active', () => {
+		expect(() => planSprintStart(f([s1, s2]), 's2', { title: 'Sprint 2', startDate: '2026-12-15', duration: 14 }, new Set(), new Set(['s1']))).toThrowError(/still active/);
 	});
 });

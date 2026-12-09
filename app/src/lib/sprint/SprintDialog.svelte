@@ -26,7 +26,8 @@
 		if (!open) return;
 		void sprint.id;
 		untrack(() => {
-			const s = mode === 'start' && sprint.startDate < todayIso() ? todayIso() : sprint.startDate;
+			// Like Jira, a sprint starts today by default (the Worker moves closed sprints out of the way).
+			const s = mode === 'start' ? todayIso() : sprint.startDate;
 			name = sprint.title;
 			start = s;
 			duration = sprint.duration % 7 === 0 && sprint.duration <= 28 ? String(sprint.duration / 7) : 'custom';
