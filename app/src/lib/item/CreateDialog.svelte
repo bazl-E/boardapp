@@ -1,4 +1,4 @@
-<!-- S12: quick create. Space, type and title first; "More fields" opens the rest. -->
+<!-- S12: create a work item. Full form in Jira's order: Space, Work type, Status, Summary, Description, then the details. -->
 <script lang="ts">
 	import type { FieldWrite, Item } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -10,16 +10,21 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
+	import Avatar from '$lib/ui/Avatar.svelte';
 	import { goto } from '$app/navigation';
 
 	const qc = useQueryClient();
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
 
+	/** Our own starter text for a bug's description (Jira-style sections, our wording). */
+	const BUG_TEMPLATE = '**Steps to reproduce**\n1. \n\n**Expected result**\n\n**Actual result**\n';
+
 	let sid = $state('');
 	let type = $state('Task');
+	let statusId = $state('');
 	let title = $state('');
-	let more = $state(false);
 	let body = $state('');
+	let environment = $state('');
 	let assignee = $state('');
 	let priorityId = $state('');
 	let labels = $state<string[]>([]);
@@ -27,9 +32,12 @@
 	let points = $state('');
 	let due = $state('');
 	let parentId = $state('');
+	let components = $state<string[]>([]);
+	let version = $state('');
 	let another = $state(false);
 	let saving = $state(false);
 	let error = $state('');
+	let parentError = $state('');
 
 	// Default space: the one in the URL, else the first.
 	$effect(() => {
@@ -46,28 +54,63 @@
 			const d = ui.createDefaults;
 			sprintId = d.sprintId ?? '';
 			parentId = d.parentId ?? '';
+			statusId = d.statusId ?? '';
 			type = d.type ?? (d.parentId ? 'Subtask' : 'Task');
 			error = '';
+			parentError = '';
 		}
 		wasOpen = o;
 	});
 
 	const space = createQuery(() => ({ queryKey: qk.space(sid), queryFn: () => fetchSpace(sid), enabled: !!sid }));
 	const types = createQuery(() => ({ queryKey: qk.workTypes(sid), queryFn: () => api('GET /spaces/:sid/work-types', { params: { sid } }), enabled: !!sid }));
-	const members = createQuery(() => ({ queryKey: qk.members(sid), queryFn: () => api('GET /spaces/:sid/members', { params: { sid }, query: {} }), enabled: !!sid && more }));
-	const labelsQ = createQuery(() => ({ queryKey: qk.labels(sid), queryFn: () => api('GET /spaces/:sid/labels', { params: { sid } }), enabled: !!sid && more }));
+	const members = createQuery(() => ({ queryKey: qk.members(sid), queryFn: () => api('GET /spaces/:sid/members', { params: { sid }, query: {} }), enabled: !!sid && ui.createOpen }));
+	const labelsQ = createQuery(() => ({ queryKey: qk.labels(sid), queryFn: () => api('GET /spaces/:sid/labels', { params: { sid } }), enabled: !!sid && ui.createOpen }));
+	const componentsQ = createQuery(() => ({ queryKey: qk.components(sid), queryFn: () => api('GET /spaces/:sid/components', { params: { sid } }), enabled: !!sid && ui.createOpen }));
+	const versionsQ = createQuery(() => ({ queryKey: qk.versions(sid), queryFn: () => api('GET /spaces/:sid/versions', { params: { sid } }), enabled: !!sid && ui.createOpen }));
 	const items = $derived(sid ? qc.getQueryData<Item[]>(qk.items(sid)) : undefined);
-	const parents = $derived((items ?? []).filter((i) => i.type !== 'Subtask' && i.state === 'OPEN'));
 	const canWrite = $derived(space.data ? space.data.viewerPermission !== 'read' : true);
+	const me = $derived(ui.me?.user);
+
+	/** Work type level: 1 epic, 0 standard, -1 sub-task. */
+	const level = $derived((types.data?.workTypes ?? []).find((t) => t.name === type)?.level ?? (type === 'Epic' ? 1 : type === 'Subtask' ? -1 : 0));
+	const isBug = $derived(type === 'Bug');
+	const isSubtask = $derived(level === -1);
+	const isEpic = $derived(level === 1);
+	// A sub-task's parent is a standard item; a standard item's parent is an epic (or any non-sub-task when none exist).
+	const parents = $derived(
+		(items ?? []).filter((i) => {
+			if (i.state !== 'OPEN' || i.type === 'Subtask') return false;
+			return isSubtask ? i.type !== 'Epic' : true;
+		})
+	);
+	const statuses = $derived(space.data?.statuses ?? []);
+	const defaultStatus = $derived(statuses.find((s) => s.category === 'todo') ?? statuses[0]);
+	const plainLabels = $derived((labelsQ.data?.labels ?? []).filter((l) => !l.name.startsWith('component:')));
+
+	// Type-driven defaults: a Bug starts with the steps template; an Epic has no parent.
+	let lastType = '';
+	$effect(() => {
+		const t = type;
+		if (t === lastType) return;
+		if (t === 'Bug' && !body.trim()) body = BUG_TEMPLATE;
+		else if (lastType === 'Bug' && body === BUG_TEMPLATE) body = '';
+		if (isEpic) parentId = '';
+		parentError = '';
+		lastType = t;
+	});
 
 	function reset() {
 		title = '';
-		body = '';
+		body = type === 'Bug' ? BUG_TEMPLATE : '';
+		environment = '';
 		assignee = '';
 		priorityId = '';
 		labels = [];
 		points = '';
 		due = '';
+		components = [];
+		version = '';
 	}
 
 	async function createLabel(name: string) {
@@ -82,34 +125,50 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
+		parentError = '';
 		if (!title.trim()) {
-			error = 'Give the work item a title.';
+			error = 'Give the work item a summary.';
+			return;
+		}
+		if (isSubtask && !parentId) {
+			parentError = 'A sub-task needs a parent. Choose one.';
 			return;
 		}
 		const sp = space.data;
 		if (!sp) return;
 		const fields: FieldWrite[] = [];
+		const st = statusId || ui.createDefaults.statusId || '';
+		if (st) fields.push({ field: 'status', value: st });
 		if (priorityId) fields.push({ field: 'priority', value: priorityId });
 		if (sprintId) fields.push({ field: 'sprint', value: sprintId });
 		if (points !== '' && !Number.isNaN(Number(points))) fields.push({ field: 'points', value: Number(points) });
 		if (due) fields.push({ field: 'due', value: due });
-		if (ui.createDefaults.statusId) fields.push({ field: 'status', value: ui.createDefaults.statusId });
+		let text = body === BUG_TEMPLATE ? '' : body;
+		if (isBug && environment.trim()) text = `${text.trimEnd()}${text.trim() ? '\n\n' : ''}**Environment**\n${environment.trim()}\n`;
+		const allLabels = [...labels, ...components.map((c) => `component:${c}`)];
 		saving = true;
 		try {
-			const item = await api('POST /spaces/:sid/items', {
+			let item = await api('POST /spaces/:sid/items', {
 				params: { sid },
 				body: {
 					repo: sp.config.defaultRepo || sp.repos[0]!.id,
 					type,
 					title: title.trim(),
-					body,
+					body: text,
 					fields,
 					assignees: assignee ? [assignee] : undefined,
-					labels: labels.length ? labels : undefined,
-					parentId: parentId || null,
+					labels: allLabels.length ? allLabels : undefined,
+					parentId: isEpic ? null : parentId || null,
 					clientRequestId: newRequestId()
 				}
 			});
+			if (version) {
+				try {
+					item = await api('PATCH /items/:iid', { params: { iid: item.id }, body: { sid, milestone: version } });
+				} catch (err) {
+					toastError(err, 'Created, but could not set the fix version');
+				}
+			}
 			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, item));
 			if (parentId) qc.invalidateQueries({ queryKey: qk.item(parentId) });
 			toast(`${item.key} created`, 'success', { label: 'Open', run: () => goto(`/s/${sp.key}/item/${item.number}`) });
@@ -123,17 +182,18 @@
 	}
 </script>
 
-<Modal bind:open={ui.createOpen} title="Create work item" width="max-w-xl">
-	<form id="create-form" class="flex flex-col gap-4" onsubmit={submit}>
+<Modal bind:open={ui.createOpen} title="Create work item" width="max-w-2xl">
+	<form id="create-form" class="flex flex-col gap-4" onsubmit={submit} novalidate>
+		<p class="text-xs text-muted">Required fields are marked with an asterisk <span class="text-danger-text">*</span></p>
 		<div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
 			<label>
-				<span class="field-label">Space</span>
+				<span class="field-label">Space <span class="text-danger-text" aria-hidden="true">*</span></span>
 				<select class="input" bind:value={sid}>
 					{#each spaces.data?.spaces ?? [] as s (s.id)}<option value={s.id}>{s.name} ({s.key})</option>{/each}
 				</select>
 			</label>
 			<label>
-				<span class="field-label">Work type</span>
+				<span class="field-label">Work type <span class="text-danger-text" aria-hidden="true">*</span></span>
 				<div class="flex items-center gap-2">
 					<TypeIcon {type} size={20} label={false} />
 					<select class="input" bind:value={type}>
@@ -145,62 +205,94 @@
 		{#if !canWrite}
 			<p class="rounded-sm bg-warning-subtle p-2 text-sm text-warning-text">You can view this space but not add work to it.</p>
 		{/if}
+		<hr class="border-line" />
+		<label class="max-w-60">
+			<span class="field-label">Status</span>
+			<select class="input" value={statusId || defaultStatus?.id || ''} onchange={(e) => (statusId = e.currentTarget.value)}>
+				{#each statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+			</select>
+			<span class="mt-0.5 block text-xs text-muted">The status the new item starts in.</span>
+		</label>
 		<label>
-			<span class="field-label">Title (required)</span>
-			<input class="input" bind:value={title} maxlength="256" placeholder="What needs doing?" aria-invalid={!!error} autofocus />
+			<span class="field-label">Summary (required) <span class="text-danger-text" aria-hidden="true">*</span></span>
+			<!-- svelte-ignore a11y_autofocus -->
+			<input class="input" bind:value={title} maxlength="256" placeholder="A short line that says what needs doing" aria-invalid={!!error} aria-required="true" autofocus />
 		</label>
 		{#if error}<p class="text-sm text-danger-text" role="alert">{error}</p>{/if}
-
-		{#if !more}
-			<button type="button" class="btn btn-subtle self-start" onclick={() => (more = true)}>More fields</button>
-		{:else}
+		<label>
+			<span class="field-label">Description</span>
+			<textarea class="textarea" rows={isBug ? 7 : 4} bind:value={body} placeholder="Markdown works here"></textarea>
+		</label>
+		{#if isBug}
 			<label>
-				<span class="field-label">Description</span>
-				<textarea class="textarea" rows="4" bind:value={body} placeholder="Markdown works here"></textarea>
+				<span class="field-label">Environment</span>
+				<textarea class="textarea" rows="2" bind:value={environment} placeholder="Browser, device, OS, build or app version"></textarea>
 			</label>
-			<div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
-				<label>
-					<span class="field-label">Assignee</span>
-					<select class="input" bind:value={assignee}>
-						<option value="">Unassigned</option>
-						{#each (members.data?.users ?? []).filter((u) => u.assignable !== false) as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
-					</select>
-				</label>
-				<label>
-					<span class="field-label">Priority</span>
-					<select class="input" bind:value={priorityId}>
-						<option value="">No priority</option>
-						{#each space.data?.priorities ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-					</select>
-				</label>
-				<label>
-					<span class="field-label">Sprint</span>
-					<select class="input" bind:value={sprintId}>
-						<option value="">Backlog (no sprint)</option>
-						{#each (space.data?.sprints ?? []).filter((s) => s.state !== 'closed') as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
-					</select>
-				</label>
-				<label>
-					<span class="field-label">Story points</span>
-					<input class="input" type="number" min="0" step="0.5" bind:value={points} />
-				</label>
-				<label>
-					<span class="field-label">Due date</span>
-					<input class="input" type="date" bind:value={due} />
-				</label>
-				<label>
-					<span class="field-label">Parent</span>
-					<select class="input" bind:value={parentId}>
-						<option value="">None</option>
+		{/if}
+
+		<div class="grid grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 max-sm:grid-cols-1">
+			<label for="cf-assignee" class="field-label pt-1.5">Assignee</label>
+			<div>
+				<select id="cf-assignee" class="input" bind:value={assignee}>
+					<option value="">Unassigned</option>
+					{#each (members.data?.users ?? []).filter((u) => u.assignable !== false) as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
+				</select>
+				{#if me && assignee !== me.login}<button type="button" class="mt-0.5 text-sm text-link hover:underline" onclick={() => (assignee = me!.login)}>Assign to me</button>{/if}
+			</div>
+
+			<span class="field-label pt-1.5">Labels</span>
+			<LabelPicker all={plainLabels} selected={labels} onchange={(l) => (labels = l)} oncreate={createLabel} />
+
+			{#if !isEpic}
+				<label for="cf-parent" class="field-label pt-1.5">{isSubtask ? 'Parent (required) ' : 'Parent'}{#if isSubtask}<span class="text-danger-text" aria-hidden="true">*</span>{/if}</label>
+				<div>
+					<select id="cf-parent" class="input" bind:value={parentId} aria-invalid={!!parentError} aria-required={isSubtask}>
+						<option value="">{isSubtask ? 'Choose a parent' : 'None'}</option>
 						{#each parents as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
 					</select>
-				</label>
-			</div>
-			<div>
-				<span class="field-label">Labels</span>
-				<LabelPicker all={labelsQ.data?.labels ?? []} selected={labels} onchange={(l) => (labels = l)} oncreate={createLabel} />
-			</div>
-		{/if}
+					{#if parentError}<p class="mt-0.5 text-sm text-danger-text" role="alert">{parentError}</p>{/if}
+				</div>
+			{/if}
+
+			<label for="cf-sprint" class="field-label pt-1.5">Sprint</label>
+			<select id="cf-sprint" class="input" bind:value={sprintId}>
+				<option value="">Backlog (no sprint)</option>
+				{#each (space.data?.sprints ?? []).filter((s) => s.state !== 'closed') as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
+			</select>
+
+			<label for="cf-points" class="field-label pt-1.5">Story points</label>
+			<input id="cf-points" class="input max-w-32" type="number" min="0" step="0.5" bind:value={points} />
+
+			<span class="field-label pt-1.5">Reporter</span>
+			<span class="flex items-center gap-2 pt-1 text-sm">{#if me}<Avatar user={me} size={20} />{me.name ?? me.login}{/if}</span>
+
+			<label for="cf-priority" class="field-label pt-1.5">Priority</label>
+			<select id="cf-priority" class="input" bind:value={priorityId}>
+				<option value="">No priority</option>
+				{#each space.data?.priorities ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+			</select>
+
+			<label for="cf-due" class="field-label pt-1.5">Due date</label>
+			<input id="cf-due" class="input max-w-48" type="date" bind:value={due} />
+
+			<label for="cf-components" class="field-label pt-1.5">Components</label>
+			<select
+				id="cf-components"
+				class="input h-auto min-h-8"
+				multiple
+				size={Math.min(3, Math.max(1, componentsQ.data?.components.length ?? 1))}
+				value={components}
+				onchange={(e) => (components = [...e.currentTarget.selectedOptions].map((o) => o.value))}
+			>
+				{#each componentsQ.data?.components ?? [] as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+			</select>
+
+			<label for="cf-version" class="field-label pt-1.5">Fix versions</label>
+			<select id="cf-version" class="input" bind:value={version}>
+				<option value="">None</option>
+				{#each (versionsQ.data?.versions ?? []).filter((v) => v.state === 'open') as v (v.title)}<option value={v.title}>{v.title}</option>{/each}
+			</select>
+		</div>
 	</form>
 	{#snippet footer()}
 		<label class="mr-auto flex items-center gap-2 text-sm">
