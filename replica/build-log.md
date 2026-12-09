@@ -498,3 +498,44 @@ Scope: board, backlog, filters, cards, search basic mode, the mock, e2e for thes
   used before. That last change has not had an e2e run: the Playwright Chromium builds vanished from the
   shared cache at 14:20 (not downloaded again, metered line). Rerun `npx playwright test e2e/backlog.spec.ts
   e2e/drag-calm.spec.ts --repeat-each=3` once the browser is back.
+
+## Home and query worker (2026-12-09, 14:20 to 14:50 IST)
+
+Scope: `shared/src/query/`, the For you page, recently viewed, inbox filters, e2e for these.
+
+### Query language (inventory 31, 76 partial)
+- Date functions `startOfMonth()`, `endOfMonth()`, `startOfYear()`, `endOfYear()` next to the existing
+  `endOfDay()` and `endOfWeek()`. Offsets: a plain number is months (month functions) or years (year functions),
+  `M` is months, `y` years, and `w`, `d`, `h`, `m` (minutes) shift the result. Autocomplete offers them for date
+  fields (it reads `FUNCTIONS`).
+- `creator` (alias of reporter, already there), `resolved` (aliases `closed`, `resolveddate`: `closedAt`, or the
+  last update of a closed row that has no `closedAt`; maps to GitHub `closed:`), `watcher = currentUser()` (a
+  `watchers` lookup in the context, else the row's `watching` flag), `description ~` and `comment ~` (search only:
+  `QueryContext.descriptions` and `.comments`; map to `in:body` and `in:comments`). WAS and CHANGED unchanged.
+- Tests: `shared/src/query/query-extra.test.ts` (12).
+
+### For you (inventory 27, 28)
+- New route `/for-you`: Assigned to me (`assignee = currentUser() AND statusCategory != Done`), Recently viewed,
+  Starred filters, Watching (`watcher = currentUser()`), each with its own empty state.
+- `app/src/lib/foryou/recent.ts`: last 20 viewed items per browser (localStorage `boardapp:recent-items`),
+  `recordRecentView({ key, title?, href? })`. Recorded by a new `app/src/routes/s/[key]/item/[n]/+page.ts` load,
+  so `/browse/KEY-n` links count too. Titles come from `GET /search` with `key IN (...)`.
+
+### Inbox filters (inventory 33)
+- Bell menu: All, Direct (assigned, unassigned, mentioned) and Watching (everything else) with unread counts,
+  plus an Only unread switch; remembered per browser. Logic in `app/src/lib/notifications/inbox.ts`.
+
+### Tests
+- App unit: `inbox.test.ts` (4), `recent.test.ts` (4).
+- Playwright (`npx playwright test -c playwright.home.config.ts <specs>`: port 4184, own snapshot in
+  `e2e/artifacts/app-home`, the installed Google Chrome since the Playwright browsers are not downloaded):
+  `for-you.spec.ts` (FY-1 to FY-4), `inbox-filters.spec.ts` (IF-1, IF-2), `quick-recent.spec.ts` (QR-1, QR-2,
+  inventory 40). All 8 pass; NB-H1 in `features.spec.ts` still passes with the new tabs.
+
+### Wiring left for the main session (files owned by others)
+- Link "For you" from the space switcher or top bar (`TopBar.svelte`).
+- Item view: call `recordRecentView({ key, title })` once the item loads (also for the board's side panel,
+  which does not go through the item route), and pass `descriptions` / `comments` into the search query context.
+- Worker: `GET /search` should pass `watchers` (or set `watching` on rows) and `closedAt` so `watcher =` and
+  `resolved` match on the real backend; until then Watching on For you is empty there.
+- `app/test/swimlanes.test.ts` fails on a `story` lane mode (board worker's change, not this one).
