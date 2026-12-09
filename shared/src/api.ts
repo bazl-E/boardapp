@@ -315,6 +315,15 @@ export const routes = {
 	// Add or remove another person as a watcher (needs write access; they must have signed in to the app once).
 	'PUT /items/:iid/watchers': r({ params: Iid, body: z.object({ sid: z.string(), login: z.string().min(1).max(39) }), response: Ok }),
 	'DELETE /items/:iid/watchers': r({ params: Iid, body: z.object({ sid: z.string(), login: z.string().min(1).max(39) }), response: Ok }),
+	// Deployments panel: GitHub deployments of the linked pull requests' latest commits, newest first.
+	'GET /items/:iid/deployments': r({
+		params: Iid,
+		response: z.object({
+			deployments: z.array(
+				z.object({ id: z.string(), environment: z.string(), state: z.string(), createdAt: z.string(), url: z.string().nullable(), pr: z.number().int() })
+			)
+		})
+	}),
 	// Creates a branch linked to the issue (GitHub createLinkedBranch) from the repository's default branch.
 	'POST /items/:iid/branch': r({
 		params: Iid,

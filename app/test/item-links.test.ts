@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chipHtml, parseSmartUrl } from '../src/lib/item/smartLinks';
 import { parseWebLinks, stripWebLinks, validUrl, withWebLinks } from '../src/lib/item/webLinks';
+import { shareComment } from '../src/lib/item/shareText';
 
 describe('web links', () => {
 	it('round-trips links through the body, keeping the description', () => {
@@ -21,6 +22,13 @@ describe('web links', () => {
 		expect(validUrl('https://a.b/c')).toBe(true);
 		expect(validUrl('javascript:alert(1)')).toBe(false);
 		expect(validUrl('not a url')).toBe(false);
+	});
+});
+
+describe('share comment', () => {
+	it('mentions the person and adds the message', () => {
+		expect(shareComment('@ann', '  Look  ')).toBe('@ann shared this work item with you.\n\nLook');
+		expect(shareComment('bob', '')).toBe('@bob shared this work item with you.');
 	});
 });
 

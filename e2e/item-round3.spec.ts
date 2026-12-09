@@ -199,6 +199,26 @@ test.describe('item view round 3', () => {
 		await expect(page.getByRole('group', { name: /^Also viewing: / })).toHaveCount(0);
 	});
 
+	test('IR-15 share with a person posts a mention comment', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'Share APP-9' }).click();
+		await page.getByRole('menuitem', { name: 'Share with a person…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Share APP-9' });
+		await dlg.getByRole('combobox', { name: 'Person' }).selectOption({ index: 1 });
+		const login = (await dlg.getByRole('combobox', { name: 'Person' }).inputValue())!;
+		await dlg.getByRole('textbox', { name: 'Message (optional)' }).fill('Can you take a look?');
+		await dlg.getByRole('button', { name: 'Share' }).click();
+		await expect(page.getByText(`Shared APP-9 with @${login}`)).toBeVisible();
+		await expect(page.getByRole('listitem').filter({ hasText: 'shared this work item with you' })).toContainText('Can you take a look?');
+	});
+
+	test('IR-16 deployments of linked pull requests in the Development panel', async ({ page }) => {
+		await openPage(page, 7);
+		const list = page.getByRole('complementary', { name: 'Development' }).getByRole('list', { name: 'Deployments' });
+		await expect(list.getByRole('link', { name: 'production' })).toHaveAttribute('href', 'https://app.example.com');
+		await expect(list.getByRole('listitem')).toHaveCount(2);
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

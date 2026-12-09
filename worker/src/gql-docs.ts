@@ -169,6 +169,11 @@ ${REF_F}`,
     ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
 } } }
 fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
+	/** Deployments panel: deployments of the head commit of each linked (closing) pull request. */
+	Deployments: `query Deployments($id: ID!) { node(id: $id) { ... on Issue {
+  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number url
+    commits(last: 1) { nodes { commit { deployments(first: 10) { nodes { id environment state createdAt latestStatus { environmentUrl logUrl } } } } } } } }
+} } }`,
 	/** Votes: +1 reactions on the issue (handlers/items-social.ts). */
 	ItemVotes: `query ItemVotes($id: ID!) { node(id: $id) { ... on Issue { id reactionGroups { content viewerHasReacted reactors { totalCount } } } } }`,
 	/** Archive and restore a Project item (handlers/items-archive.ts). */

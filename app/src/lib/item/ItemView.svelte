@@ -28,6 +28,7 @@
 	import SplitDialog from './SplitDialog.svelte';
 	import SocialBar from './SocialBar.svelte';
 	import Presence from './Presence.svelte';
+	import ShareDialog from './ShareDialog.svelte';
 	import ArchivedDialog from './ArchivedDialog.svelte';
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
@@ -53,6 +54,7 @@
 	const componentsQ = createQuery(() => ({ queryKey: qk.components(sid), queryFn: () => api('GET /spaces/:sid/components', { params: { sid } }), staleTime: 300_000 }));
 	const devQ = createQuery(() => ({ queryKey: ['development', iid], queryFn: () => api('GET /items/:iid/development', { params: { iid } }), staleTime: 60_000 }));
 	let devOpen = $state(true);
+	const deployQ = createQuery(() => ({ queryKey: ['deployments', iid], queryFn: () => api('GET /items/:iid/deployments', { params: { iid } }), staleTime: 60_000 }));
 	/* Create a branch from this item (POST /items/:iid/branch), named KEY-123-short-summary by default. */
 	let branchOpen = $state(false);
 	let branchDraft = $state('');
@@ -190,6 +192,7 @@
 
 	/* Clone, split, convert, archive, rank (the "..." menu). */
 	let splitOpen = $state(false);
+	let shareOpen = $state(false);
 	let archivedOpen = $state(false);
 	let parentPickOpen = $state(false);
 	const refreshList = () => qc.invalidateQueries({ queryKey: qk.items(sid) });
@@ -674,7 +677,7 @@
 			<span class="font-mono text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
 		</nav>
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
-		<ShareMenu itemKey={it.key} title={it.title} repoName={it.repoName} number={it.number} githubUrl={d?.url} triggerClass="icon-btn size-7" align="left" />
+		<ShareMenu itemKey={it.key} title={it.title} repoName={it.repoName} number={it.number} githubUrl={d?.url} triggerClass="icon-btn size-7" align="left" onshare={canEdit ? () => (shareOpen = true) : undefined} />
 		<span class="flex-1"></span>
 		{#if d}
 			<button class="btn btn-subtle btn-sm" aria-pressed={d.watching} onclick={toggleWatch} title={d.watching ? 'You get notified about changes. Click to stop.' : 'Get notified about changes'}>
@@ -1067,6 +1070,17 @@
 									</ul>
 								{/if}
 							{/if}
+							{#if deployQ.data?.deployments.length}
+								<ul class="flex flex-col gap-1" aria-label="Deployments">
+									{#each deployQ.data.deployments as dep (dep.id)}
+										<li class="flex items-center gap-2 text-xs">
+											<span class="rounded-sm px-1.5 font-semibold uppercase {dep.state === 'ACTIVE' ? 'bg-success-subtle text-success-text' : dep.state === 'FAILURE' || dep.state === 'ERROR' ? 'bg-danger-subtle text-danger-text' : 'bg-neutral-subtle text-muted'}">{dep.state.toLowerCase().replace('_', ' ')}</span>
+											{#if dep.url}<a href={dep.url} target="_blank" rel="noopener noreferrer" class="text-link hover:underline">{dep.environment}</a>{:else}<span>{dep.environment}</span>{/if}
+											<span class="ml-auto text-muted">#{dep.pr}, {timeAgo(dep.createdAt)}</span>
+										</li>
+									{/each}
+								</ul>
+							{/if}
 							{#if canEdit && !devQ.isPending}
 								{#if branchOpen}
 									<form class="flex flex-col gap-1.5" onsubmit={(e) => (e.preventDefault(), createBranch())}>
@@ -1103,6 +1117,7 @@
 
 	<SplitDialog bind:open={splitOpen} {sid} {space} item={{ ...it, body: d?.body ?? '' }} ondone={afterSplit} />
 	<ArchivedDialog bind:open={archivedOpen} {sid} />
+	<ShareDialog bind:open={shareOpen} {sid} {iid} itemKey={it.key} {members} {me} />
 	<Modal bind:open={parentPickOpen} title={`Make ${it.key} a sub-task`} width="max-w-lg">
 		<p class="mb-2 text-sm text-muted">Pick the parent item.</p>
 		<ItemSearch items={all} exclude={[it.id]} onselect={makeSubtaskOf} placeholder="Search for the parent by key or title" />

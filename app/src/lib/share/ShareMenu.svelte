@@ -3,7 +3,7 @@
 	Usage: <ShareMenu itemKey={item.key} title={item.title} githubUrl={item.url} repoName={item.repoName} number={item.number} />
 -->
 <script lang="ts">
-	import { Link2, Copy, FileText, ExternalLink, Share2 } from '@lucide/svelte';
+	import { Link2, Copy, FileText, ExternalLink, Share2, UserPlus } from '@lucide/svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import { browseUrl, copyText, githubIssueUrl, markdownLink } from './links';
@@ -17,8 +17,11 @@
 		origin = undefined,
 		align = 'right',
 		triggerClass = 'icon-btn',
-		oncopied = undefined
+		oncopied = undefined,
+		onshare = undefined
 	}: {
+		/** When set, the menu offers "Share with a person…" (the item view opens its share dialog). */
+		onshare?: () => void;
 		itemKey: string;
 		title: string;
 		repoName: string;
@@ -63,5 +66,10 @@
 		<a role="menuitem" class="menu-item" href={gh} target="_blank" rel="noopener noreferrer" onclick={close}>
 			<ExternalLink size={14} aria-hidden="true" /> Open on GitHub
 		</a>
+		{#if onshare}
+			<button type="button" role="menuitem" class="menu-item" onclick={() => (close(), onshare?.())}>
+				<UserPlus size={14} aria-hidden="true" /> Share with a person…
+			</button>
+		{/if}
 	{/snippet}
 </Menu>

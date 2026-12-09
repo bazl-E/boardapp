@@ -51,6 +51,31 @@ describe('GET /items/:iid/development', () => {
 	});
 });
 
+describe('GET /items/:iid/deployments', () => {
+	it('lists deployments of linked pull requests, newest first, once each', async () => {
+		const { cookie } = await signIn('dev-deploy');
+		const dep = (id: string, env: string, at: string) => ({ id, environment: env, state: 'ACTIVE', createdAt: at, latestStatus: { environmentUrl: `https://${env}.example`, logUrl: null } });
+		mockGitHub().graphql('Deployments', {
+			node: {
+				closedByPullRequestsReferences: {
+					nodes: [
+						{ number: 4, url: 'u', commits: { nodes: [{ commit: { deployments: { nodes: [dep('D1', 'staging', '2026-12-01T00:00:00Z'), dep('D2', 'production', '2026-12-02T00:00:00Z')] } } }] } },
+						{ number: 5, url: 'u', commits: { nodes: [{ commit: { deployments: { nodes: [dep('D1', 'staging', '2026-12-01T00:00:00Z')] } } }] } }
+					]
+				}
+			}
+		});
+		const res = await call('/api/items/I_1/deployments', { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as { deployments: { id: string; environment: string; url: string; pr: number }[] };
+		expect(d.deployments.map((x) => [x.id, x.environment, x.pr])).toEqual([
+			['D2', 'production', 4],
+			['D1', 'staging', 4]
+		]);
+		expect(d.deployments[0]!.url).toBe('https://production.example');
+	});
+});
+
 describe('POST /items/:iid/branch', () => {
 	const base = (oid: string | null) => ({
 		node: { id: 'I_1', repository: { id: 'R_1', nameWithOwner: 'acme/app', url: 'https://github.com/acme/app', defaultBranchRef: oid ? { name: 'main', target: { oid } } : null } }

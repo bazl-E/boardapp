@@ -43,6 +43,18 @@ export function installItemMock(server: MockServer): void {
 		return server.toItem(s, it);
 	};
 
+	// Deployments: APP-7's merged pull request went to staging and production.
+	r['GET /items/:iid/deployments'] = ({ params }) => {
+		const { it } = server.findItem(params.iid!);
+		if (it.key !== 'APP-7') return { deployments: [] };
+		return {
+			deployments: [
+				{ id: 'DE_2', environment: 'production', state: 'ACTIVE', createdAt: '2026-12-08T10:00:00Z', url: 'https://app.example.com', pr: 41 },
+				{ id: 'DE_1', environment: 'staging', state: 'INACTIVE', createdAt: '2026-12-07T15:00:00Z', url: 'https://staging.example.com', pr: 41 }
+			]
+		};
+	};
+
 	// Branches made with "Create branch" (POST /items/:iid/branch), per item id.
 	const made = new Map<string, { name: string; repo: string; url: string }[]>();
 	r['POST /items/:iid/branch'] = ({ params, body }) => {

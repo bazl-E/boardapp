@@ -46,6 +46,34 @@ implement('GET /items/:iid/development', async (_c, { params, session }) => {
 	return toDevelopment(d.node);
 });
 
+interface DeployNode {
+	closedByPullRequestsReferences: {
+		nodes: ({
+			number: number;
+			commits: { nodes: ({ commit: { deployments: { nodes: ({ id: string; environment: string | null; state: string | null; createdAt: string; latestStatus: { environmentUrl: string | null; logUrl: string | null } | null } | null)[] } | null } } | null)[] };
+		} | null)[];
+	} | null;
+}
+
+/** Deployments of the linked pull requests' head commits, newest first, one entry per deployment. */
+export function toDeployments(n: DeployNode) {
+	const out = new Map<string, { id: string; environment: string; state: string; createdAt: string; url: string | null; pr: number }>();
+	for (const pr of n.closedByPullRequestsReferences?.nodes ?? []) {
+		if (!pr) continue;
+		for (const c of pr.commits.nodes)
+			for (const d of c?.commit.deployments?.nodes ?? [])
+				if (d && !out.has(d.id))
+					out.set(d.id, { id: d.id, environment: d.environment ?? 'default', state: d.state ?? 'UNKNOWN', createdAt: d.createdAt, url: d.latestStatus?.environmentUrl || d.latestStatus?.logUrl || null, pr: pr.number });
+	}
+	return [...out.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+implement('GET /items/:iid/deployments', async (_c, { params, session }) => {
+	const d = await gh(session).graphql<{ node: DeployNode | null }>(DOCS.Deployments, { id: params.iid });
+	if (!d.node || !('closedByPullRequestsReferences' in d.node)) throw notFound('Item not found');
+	return { deployments: toDeployments(d.node) };
+});
+
 interface BranchBase {
 	node: { id: string; repository: { id: string; nameWithOwner: string; url: string; defaultBranchRef: { name: string; target: { oid: string } | null } | null } } | null;
 }
