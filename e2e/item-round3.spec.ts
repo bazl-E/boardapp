@@ -23,6 +23,19 @@ test.describe('item view round 3', () => {
 		await expect(menu.getByRole('menuitem', { name: 'In Review' })).toHaveCount(0);
 	});
 
+	test('IR-3 custom fields: edit and clear values in the More fields group', async ({ page }) => {
+		await openPage(page, 9);
+		const more = page.getByRole('complementary', { name: 'More fields' });
+		await more.getByRole('textbox', { name: 'Environment' }).fill('staging');
+		await more.getByRole('textbox', { name: 'Environment' }).press('Enter');
+		await more.getByRole('combobox', { name: 'Team' }).selectOption({ label: 'Mobile' });
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).custom).toEqual({ F_env: 'staging', F_team: 'o_mobile' });
+		await page.reload();
+		await expect(more.getByRole('textbox', { name: 'Environment' })).toHaveValue('staging');
+		await more.getByRole('combobox', { name: 'Team' }).selectOption({ label: 'None' });
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).custom).toEqual({ F_env: 'staging' });
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

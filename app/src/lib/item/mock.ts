@@ -1,5 +1,6 @@
 import type { Comment } from '@boardapp/shared';
 import { MockError, type MockServer } from '../mock/server';
+import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from './mock-custom';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
@@ -70,6 +71,8 @@ export function installItemMock(server: MockServer): void {
 			branches: [{ name: 'fix/APP-7-token-refresh', repo: it.repoName, url: `https://github.com/${it.repoName}/tree/fix/APP-7-token-refresh` }, ...own]
 		};
 	};
+
+	installCustomFieldMock(server, () => MOCK_CUSTOM_FIELDS);
 
 	const relates = r['POST /items/:iid/relates'];
 	r['POST /items/:iid/relates'] = (i) => {

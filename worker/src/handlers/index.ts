@@ -10,3 +10,4 @@ import './user';
 import './extras';
 import './attachments';
 import './development';
+import './items-custom';

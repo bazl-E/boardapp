@@ -24,6 +24,7 @@
 	import { goto } from '$app/navigation';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
+	import CustomFieldsPanel from './CustomFieldsPanel.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
@@ -882,6 +883,7 @@
 						</div>
 					{/if}
 				</aside>
+				<CustomFieldsPanel {sid} item={it} {canEdit} />
 				<aside class="rounded-md border border-line" aria-label="Development">
 					<h2>
 						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={devOpen} onclick={() => (devOpen = !devOpen)}>

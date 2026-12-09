@@ -45,7 +45,8 @@ fragment ValuesF on ProjectV2Item {
     ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id } } }
     ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id } } }
     ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id } } }
-    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id } } } } }
+    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id } } }
+    ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { id dataType } } } } }
 }`;
 
 /** Issue with its Project items (to find this space's item id and values). */
@@ -165,6 +166,11 @@ ${REF_F}`,
     ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
 } } }
 fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
+	/** Custom field values (handlers/items-custom.ts). */
+	SetCustomValue: `mutation SetCustomValue($pid: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
+  updateProjectV2ItemFieldValue(input: { projectId: $pid, itemId: $item, fieldId: $field, value: $value }) { clientMutationId } }`,
+	ClearCustomValue: `mutation ClearCustomValue($pid: ID!, $item: ID!, $field: ID!) {
+  clearProjectV2ItemFieldValue(input: { projectId: $pid, itemId: $item, fieldId: $field }) { clientMutationId } }`,
 	/** Create a branch from a work item: the issue's repository and its default branch head. */
 	BranchBase: `query BranchBase($id: ID!) { node(id: $id) { ... on Issue { id repository { id nameWithOwner url defaultBranchRef { name target { oid } } } } } }`,
 	CreateBranch: `mutation CreateBranch($issue: ID!, $oid: GitObjectID!, $name: String!, $repo: ID!) {

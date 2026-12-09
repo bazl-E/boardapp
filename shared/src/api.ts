@@ -22,6 +22,7 @@ import {
 	WorkType
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
+import { CustomField } from './domain';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -274,6 +275,14 @@ export const routes = {
 	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
 	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
 	'GET /items/:iid/development': r({ params: Iid, response: Development }),
+	// GitHub Project fields the space did not create (text, number, date, single select, iteration).
+	'GET /spaces/:sid/custom-fields': r({ params: Sid, response: z.object({ fields: z.array(CustomField) }) }),
+	// Sets (or with null clears) one custom field value; date as YYYY-MM-DD, single select as option id, iteration as iteration id.
+	'PUT /items/:iid/custom/:fid': r({
+		params: z.object({ iid: z.string(), fid: z.string() }),
+		body: z.object({ sid: z.string(), value: z.union([z.string().max(1024), z.number()]).nullable() }),
+		response: Item
+	}),
 	// Creates a branch linked to the issue (GitHub createLinkedBranch) from the repository's default branch.
 	'POST /items/:iid/branch': r({
 		params: Iid,

@@ -261,9 +261,21 @@ export const Item = z.object({
 	createdAt: IsoDateTime.optional(),
 	/** Resolved date (GitHub `closedAt`), null while open. */
 	closedAt: IsoDateTime.nullable().optional(),
-	watching: z.boolean().optional()
+	watching: z.boolean().optional(),
+	/** GitHub Project custom fields we did not create, by field id: text, number, date (YYYY-MM-DD), option id or iteration id. */
+	custom: z.record(z.string(), z.union([z.string(), z.number()])).optional()
 });
 export type Item = z.infer<typeof Item>;
+
+/** A GitHub Project field the space does not manage itself (shown in the item's "More fields" group). */
+export const CustomField = z.object({
+	id: z.string(),
+	name: z.string(),
+	dataType: z.enum(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT', 'ITERATION']),
+	options: z.array(z.object({ id: z.string(), name: z.string(), color: z.string() })).optional(),
+	iterations: z.array(z.object({ id: z.string(), title: z.string(), startDate: z.string() })).optional()
+});
+export type CustomField = z.infer<typeof CustomField>;
 
 export const ItemRef = z.object({
 	id: z.string(),

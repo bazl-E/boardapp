@@ -70,7 +70,7 @@ export interface GhValues {
 	id: string;
 	isArchived?: boolean;
 	fieldValues: {
-		nodes: { __typename: string; optionId?: string; iterationId?: string; number?: number; date?: string; field?: { id?: string } }[];
+		nodes: { __typename: string; optionId?: string; iterationId?: string; number?: number; date?: string; text?: string; field?: { id?: string; dataType?: string } }[];
 	};
 }
 
@@ -278,6 +278,7 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		sprintId: string | null = null,
 		points: number | null = null,
 		dueDate: string | null = null;
+	let custom: Record<string, string | number> | undefined;
 	for (const v of values.fieldValues.nodes) {
 		const fid = v.field?.id;
 		if (!fid) continue;
@@ -286,6 +287,11 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		else if (fid === f.sprint) sprintId = v.iterationId ?? null;
 		else if (fid === f.points) points = v.number ?? null;
 		else if (fid === f.due) dueDate = v.date ? v.date.slice(0, 10) : null;
+		else {
+			// Custom fields we did not create. Text values only from TEXT fields (Title and the like are text values too).
+			const val = v.optionId ?? v.iterationId ?? v.number ?? (v.date ? v.date.slice(0, 10) : undefined) ?? (v.field?.dataType === 'TEXT' ? v.text : undefined);
+			if (val !== undefined) (custom ??= {})[fid] = val;
+		}
 	}
 	const labels = issue.labels.nodes.map((l) => ({ name: l.name, color: l.color, description: l.description }));
 	return {
@@ -315,7 +321,8 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		// List fields for the Reporter, Created, Resolution and Watching filters (`watching` is set by the caller).
 		...(issue.author !== undefined ? { author: issue.author ? { login: issue.author.login, avatarUrl: issue.author.avatarUrl } : null } : {}),
 		...(issue.createdAt ? { createdAt: issue.createdAt } : {}),
-		...(issue.closedAt !== undefined ? { closedAt: issue.closedAt } : {})
+		...(issue.closedAt !== undefined ? { closedAt: issue.closedAt } : {}),
+		...(custom ? { custom } : {})
 	};
 }
 
