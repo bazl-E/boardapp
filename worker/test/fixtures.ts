@@ -107,3 +107,12 @@ export async function seedSpace(userId: string): Promise<string> {
 	await env.DB.prepare("insert into space_repos (space_id, repo_node_id, repo_full_name) values (?1, ?2, 'acme/web')").bind(sid, REPO.id).run();
 	return sid;
 }
+
+/** `Items` reply for a Project of `pages` pages (cursor `p<k>`); `at(page)` returns the issues of a page. */
+export function pagedItems(pages: number, at: (page: number) => ReturnType<typeof issue>[] = () => []) {
+	return (c: { kind: string; variables?: Record<string, unknown> }) => {
+		const after = (c.variables?.after as string | null | undefined) ?? null;
+		const k = after ? Number(after.slice(1)) : 0;
+		return itemsPage(at(k), k + 1 < pages ? `p${k + 1}` : null);
+	};
+}

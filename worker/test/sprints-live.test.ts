@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { decodeConfig } from '@boardapp/shared/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, issue, itemsPage, project, seedSpace } from './fixtures';
+import { config, issue, itemsPage, pagedItems, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -47,6 +47,29 @@ describe('sprints', () => {
 
 		const back = await call(`/api/spaces/${sid}/sprints/it1/complete`, { method: 'POST', cookie, body: json({ destination: 'backlog' }) });
 		expect(back.status).toBe(409); // already closed
+	});
+
+	it('REV-02: completion pages through every item; the sprint closes only when the scan is done', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project({ config: activeConfig(), iterations: [IT1, IT2] });
+		mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('Items', pagedItems(45, (k) => (k === 40 ? [issue(4001, { sprintId: 'it1', statusId: 'st_prog' })] : [issue(k + 1, { sprintId: 'it2', statusId: 'st_todo' })])))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return {};
+			});
+		const r1 = await call(`/api/spaces/${sid}/sprints/it1/complete`, { method: 'POST', cookie, body: json({ destination: 'it2' }) });
+		const a = (await r1.json()) as { openItemIds: string[]; cursor: string | null; sprint: { state: string } };
+		expect(a.cursor).toBeTruthy();
+		expect(a.sprint.state).toBe('active');
+		expect(decodeConfig(p.readme).sprints['it1']!.state).toBe('active');
+		const r2 = await call(`/api/spaces/${sid}/sprints/it1/complete`, { method: 'POST', cookie, body: json({ destination: 'it2', cursor: a.cursor }) });
+		const b = (await r2.json()) as { openItemIds: string[]; cursor: string | null; sprint: { state: string } };
+		expect(b.openItemIds).toEqual(['I_4001']);
+		expect(b.cursor).toBeNull();
+		expect(b.sprint.state).toBe('closed');
 	});
 
 	it('start refuses while another sprint is active', async () => {

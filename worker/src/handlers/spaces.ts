@@ -32,7 +32,7 @@ import {
 	type SpaceCtx,
 	type SpaceRow
 } from '../space';
-import { scanItems } from './items-scan';
+import { scanMatching } from './items-scan';
 
 export const DEFAULT_STATUSES: { name: string; color: OptionColor; category: StatusCategory }[] = [
 	{ name: 'To Do', color: 'GRAY', category: 'todo' },
@@ -328,6 +328,8 @@ function optionsError(e: unknown): never {
 
 const UPDATE_FIELD = Q.updateField;
 const MOVES_PER_REQUEST = 40;
+/** Item pages read per status request: 1 load + 30 pages + 4 moves + field + config stays under 50 subrequests. */
+const STATUS_SCAN_PAGES = 30;
 
 implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
@@ -352,14 +354,17 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 		optionsError(e);
 	}
 
-	// Move items off deleted statuses first, in chunks; stop and report when there are too many.
-	let pending = 0;
+	// Move items off deleted statuses first, in chunks. The option is removed only after a scan that
+	// reached the last page (REV-02); until then the answer carries pendingMoves and a cursor to resend.
 	if (deletes.length) {
 		const del = new Set(deletes);
 		const fid = s.config.fields.status;
-		const toMove = (await scanItems(s, 15)).filter((it) => it.values.fieldValues.nodes.some((v) => v.field?.id === fid && v.optionId && del.has(v.optionId)));
-		const now = toMove.slice(0, MOVES_PER_REQUEST);
-		pending = toMove.length - now.length;
+		const scan = await scanMatching(s, (it) => it.values.fieldValues.nodes.some((v) => v.field?.id === fid && v.optionId && del.has(v.optionId)), {
+			maxPages: STATUS_SCAN_PAGES,
+			max: MOVES_PER_REQUEST,
+			cursor: body.cursor
+		});
+		const now = scan.matches;
 		for (let i = 0; i < now.length; i += 10) {
 			const mb = new MutationBuilder();
 			now.slice(i, i + 10).forEach((it, j) => {
@@ -369,7 +374,7 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 			await s.github.graphql(mb.build('MoveStatus'), mb.vars);
 		}
 		if (now.length) itemsHint(c, s.row.id, session, now.map((it) => it.issue.id));
-		if (pending > 0) return { statuses: statuses(s), pendingMoves: pending };
+		if (!scan.done) return { statuses: statuses(s), pendingMoves: Math.max(1, scan.leftover), cursor: scan.cursor };
 	}
 
 	const d = await s.github.graphql<{ updateProjectV2Field: { projectV2Field: GhField } }>(UPDATE_FIELD, { input: { fieldId: field.id, singleSelectOptions: options } });
@@ -393,7 +398,7 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 		cfg.workflow.global = cfg.workflow.global.filter((x) => valid.has(x));
 		return cfg;
 	});
-	return { statuses: statuses(s), pendingMoves: 0 };
+	return { statuses: statuses(s), pendingMoves: 0, cursor: null };
 });
 
 implement('PUT /spaces/:sid/priorities', async (c, { params, body, session }) => {

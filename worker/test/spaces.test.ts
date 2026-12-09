@@ -3,6 +3,7 @@ import { decodeConfig } from '@boardapp/shared/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { desiredStatusOptions } from '../src/handlers/spaces';
 import { config, issue, itemsPage, PID, project, REPO, seedSpace, STATUS_OPTS } from './fixtures';
+import { pagedItems } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -220,6 +221,46 @@ describe('spaces', () => {
 		expect(cfg.boards[0]!.columns.map((c) => c.name)).toEqual(['To Do', 'Done', 'Blocked']);
 		const out = (await res.json()) as { statuses: { name: string; category: string }[] };
 		expect(out.statuses.find((s) => s.name === 'Blocked')!.category).toBe('inprogress');
+	});
+
+	it('REV-02: a status is not deleted until every item page was scanned; the cursor continues the scan', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			// 40 pages (4,000 items); the only item still "In Progress" sits on page 33.
+			.graphql('Items', pagedItems(40, (k) => (k === 33 ? [issue(3300, { statusId: 'st_prog' })] : [issue(k + 1, { statusId: 'st_todo' })])))
+			.graphql('MoveStatus', { m0: { clientMutationId: null } })
+			.graphql('UpdateField', (c) => {
+				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
+				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `new${i}` })) } } };
+			})
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return {};
+			});
+		const options = [
+			{ id: 'st_todo', name: 'To Do', color: 'GRAY', category: 'todo' },
+			{ id: 'st_done', name: 'Done', color: 'GREEN', category: 'done' }
+		];
+		const first = await call(`/api/spaces/${sid}/statuses`, { method: 'PUT', cookie, body: json({ options, moves: { st_prog: 'st_todo' } }) });
+		const a = (await first.json()) as { pendingMoves: number; cursor: string | null };
+		expect(a.pendingMoves).toBeGreaterThan(0);
+		expect(a.cursor).toBeTruthy();
+		expect(gh.ops()).not.toContain('UpdateField');
+		expect(gh.gqlCalls('Items').length).toBeLessThanOrEqual(30);
+		const second = await call(`/api/spaces/${sid}/statuses`, { method: 'PUT', cookie, body: json({ options, moves: { st_prog: 'st_todo' }, cursor: a.cursor }) });
+		const b = (await second.json()) as { pendingMoves: number };
+		expect(b.pendingMoves).toBe(0);
+		expect(Object.values(gh.gqlCalls('MoveStatus')[0]!.variables)).toContain('PVTI_3300');
+		expect(gh.ops().indexOf('MoveStatus')).toBeLessThan(gh.ops().indexOf('UpdateField'));
+	});
+
+	it('REV-16: item values are read 50 at a time so our fields are not cut off', async () => {
+		const { DOCS } = await import('../src/gql-docs');
+		expect(DOCS.Items).toContain('fieldValues(first: 50)');
+		expect(DOCS.Items).not.toContain('fieldValues(first: 20)');
 	});
 
 	it('GET /spaces lists only Projects the user can read', async () => {

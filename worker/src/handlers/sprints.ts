@@ -7,7 +7,10 @@ import type { AppEnv } from '../env';
 import { conflict, HttpError, invalid, notFound } from '../errors';
 import { implement } from '../routes';
 import { categoryOf, fieldById, iterationField, loadSpace, sprints, type GhField, type SpaceCtx } from '../space';
-import { scanItems } from './items-scan';
+import { scanItems, scanMatching } from './items-scan';
+
+/** Item pages read per completion request (1 load + 1 iteration write + 35 pages + config writes < 50). */
+const COMPLETE_SCAN_PAGES = 35;
 import { notifySprint } from '../notify-hooks';
 
 /** Logins assigned to any item in a sprint (from scanned items). */
@@ -153,19 +156,25 @@ implement('POST /spaces/:sid/sprints/:spid/complete', async (c, { params, body, 
 		target = dest.id;
 	}
 
-	// Open work = in this sprint, issue open, status not in a done category.
+	// Open work = in this sprint, issue open, status not in a done category. The scan pages through
+	// every item (REV-02): when it cannot finish in this request the sprint stays active and the
+	// answer carries a cursor; the app moves this chunk and calls again with it.
 	const fid = s.config.fields.sprint;
 	const sfid = s.config.fields.status;
-	const scanned = await scanItems(s, 15);
-	const openItemIds = scanned
-		.filter((it) => {
+	const scan = await scanMatching(
+		s,
+		(it) => {
 			const vals = it.values.fieldValues.nodes;
 			if (!vals.some((v) => v.field?.id === fid && v.iterationId === params.spid)) return false;
 			if (it.issue.state !== 'OPEN') return false;
 			const st = vals.find((v) => v.field?.id === sfid)?.optionId ?? null;
 			return categoryOf(s, st) !== 'done';
-		})
-		.map((it) => it.issue.id);
+		},
+		{ maxPages: COMPLETE_SCAN_PAGES, max: Number.MAX_SAFE_INTEGER, cursor: body.cursor }
+	);
+	const openItemIds = scan.matches.map((it) => it.issue.id);
+	if (!scan.done) return { openItemIds, target, sprint: sprintOf(s, params.spid), cursor: scan.cursor };
+	const scanned = scan.scanned;
 
 	await updateConfig(c, s, (cfg) => {
 		cfg.sprints[params.spid] = { state: 'closed', goal: cfg.sprints[params.spid]?.goal ?? null, completedAt: new Date().toISOString() };
@@ -174,5 +183,5 @@ implement('POST /spaces/:sid/sprints/:spid/complete', async (c, { params, body, 
 	});
 	sprintsHint(c, s, params.spid);
 	notifySprint(c, s, session.user.login, params.spid, cur.title, 'sprint_completed', () => sprintPeople(s, scanned, params.spid));
-	return { openItemIds, target, sprint: sprintOf(s, params.spid) };
+	return { openItemIds, target, sprint: sprintOf(s, params.spid), cursor: null };
 });

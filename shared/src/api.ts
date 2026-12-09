@@ -121,8 +121,9 @@ export const routes = {
 	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1) }), response: z.object({ repos: z.array(Repo) }) }),
 	'PUT /spaces/:sid/statuses': r({
 		params: Sid,
-		body: z.object({ options: z.array(StatusInput).min(1), moves: z.record(z.string(), z.string()).default({}) }),
-		response: z.object({ statuses: z.array(StatusOption), pendingMoves: z.number().int().default(0) })
+		// cursor: send back the `cursor` of the previous answer while pendingMoves > 0 (the scan continues from there).
+		body: z.object({ options: z.array(StatusInput).min(1), moves: z.record(z.string(), z.string()).default({}), cursor: z.string().optional() }),
+		response: z.object({ statuses: z.array(StatusOption), pendingMoves: z.number().int().default(0), cursor: z.string().nullable().optional() })
 	}),
 	'PUT /spaces/:sid/priorities': r({ params: Sid, body: z.object({ options: z.array(PriorityInput).min(1) }), response: z.object({ priorities: z.array(Priority) }) }),
 	'GET /spaces/:sid/labels': r({ params: Sid, response: z.object({ labels: z.array(Label) }) }),
@@ -255,8 +256,10 @@ export const routes = {
 	}),
 	'POST /spaces/:sid/sprints/:spid/complete': r({
 		params: z.object({ sid: z.string(), spid: z.string() }),
-		body: z.object({ destination: z.union([z.literal('backlog'), z.literal('new'), z.string()]) }), // a future sprint id, 'new' or 'backlog'
-		response: z.object({ openItemIds: z.array(z.string()), target: z.string().nullable(), sprint: Sprint })
+		// destination: a future sprint id, 'new' or 'backlog'. When the answer has a `cursor`, the scan is not finished and the
+		// sprint is still active: move `openItemIds`, then call again with `cursor` and destination = target ?? 'backlog'.
+		body: z.object({ destination: z.union([z.literal('backlog'), z.literal('new'), z.string()]), cursor: z.string().optional() }),
+		response: z.object({ openItemIds: z.array(z.string()), target: z.string().nullable(), sprint: Sprint, cursor: z.string().nullable().optional() })
 	}),
 
 	/* ---- search, filters, notifications, live (13) ---- */

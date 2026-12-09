@@ -50,3 +50,35 @@ export async function scanPages(s: SpaceCtx, maxPages: number, cursor?: string):
 export async function scanItems(s: SpaceCtx, maxPages: number): Promise<ScannedItem[]> {
 	return (await scanPages(s, maxPages)).items;
 }
+
+/**
+ * Scan from `cursor` collecting items that match `pick`, within a page budget (REV-02).
+ * Stops when `max` matches are found or `maxPages` pages were read. `done` is true only when the
+ * scan reached the last page; otherwise `cursor` is where the next request continues (the page
+ * that held the first match left over is read again, so nothing is skipped).
+ */
+export async function scanMatching(
+	s: SpaceCtx,
+	pick: (it: ScannedItem) => boolean,
+	opts: { maxPages: number; max: number; cursor?: string }
+): Promise<{ matches: ScannedItem[]; scanned: ScannedItem[]; done: boolean; cursor: string | null; leftover: number }> {
+	let cursor = opts.cursor;
+	const matches: ScannedItem[] = [];
+	const scanned: ScannedItem[] = [];
+	for (let page = 0; page < opts.maxPages; page++) {
+		const start = cursor;
+		const r = await scanPages(s, 1, cursor);
+		scanned.push(...r.items);
+		const hits = r.items.filter(pick);
+		if (matches.length + hits.length > opts.max) {
+			const room = opts.max - matches.length;
+			matches.push(...hits.slice(0, room));
+			return { matches, scanned, done: false, cursor: start ?? '', leftover: hits.length - room };
+		}
+		matches.push(...hits);
+		if (!r.cursor) return { matches, scanned, done: true, cursor: null, leftover: 0 };
+		cursor = r.cursor;
+		if (matches.length === opts.max) return { matches, scanned, done: false, cursor, leftover: 0 };
+	}
+	return { matches, scanned, done: false, cursor: cursor ?? null, leftover: 0 };
+}

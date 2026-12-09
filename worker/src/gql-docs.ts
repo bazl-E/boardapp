@@ -40,7 +40,7 @@ fragment IssueF on Issue {
 export const VALUES_F = `
 fragment ValuesF on ProjectV2Item {
   id isArchived
-  fieldValues(first: 20) { nodes { __typename
+  fieldValues(first: 50) { nodes { __typename
     ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id } } }
     ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id } } }
     ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id } } }
@@ -65,7 +65,7 @@ export const COMMENT_F = `fragment CommentF on IssueComment {
 
 export const SEARCH_VALUES_F = `fragment SearchValuesF on ProjectV2Item {
   id project { id }
-  fieldValues(first: 20) { nodes { __typename
+  fieldValues(first: 50) { nodes { __typename
     ... on ProjectV2ItemFieldSingleSelectValue { optionId name field { ... on ProjectV2FieldCommon { id name } } }
     ... on ProjectV2ItemFieldIterationValue { iterationId title field { ... on ProjectV2FieldCommon { id name } } }
     ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id name } } }
