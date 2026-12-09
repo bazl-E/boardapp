@@ -141,11 +141,53 @@ export const Board = z.object({
 	/** Kanban: done items closed more than this many days ago are hidden (default 14 when absent, 0 = never hide). */
 	hideDoneAfterDays: z.number().int().min(0).nullable().optional(),
 	/** Scrum: allow several active sprints at once; the board then shows a sprint picker. */
-	parallelSprints: z.boolean().optional()
+	parallelSprints: z.boolean().optional(),
+	/** Dots on each card for the days it has spent in its current column (off when absent). */
+	daysInColumn: z.boolean().optional(),
+	/** The first image attachment shows as a cover on the card (off when absent). */
+	cardCovers: z.boolean().optional(),
+	/** The saved filter the board query was taken from (display only: `filter` holds the query itself). */
+	filterSource: z.object({ id: z.string(), name: z.string() }).nullable().optional()
 });
 export type Board = z.infer<typeof Board>;
 
 export const WorkflowTransition = z.object({ from: z.string(), to: z.string(), name: z.string().optional() });
+
+/** Working weekdays (0 = Sunday, by UTC day) and dates that never count (holidays). Used by reports and sprint day counts. */
+export const WorkingDays = z.object({
+	weekdays: z.array(z.number().int().min(0).max(6)).max(7),
+	nonWorking: z.array(IsoDate).max(366)
+});
+export type WorkingDays = z.infer<typeof WorkingDays>;
+
+/** One dashboard widget. `filters` use the report filter keys (sprint, type, assignee, status, priority, label). */
+export const DashboardWidget = z.object({
+	id: z.string().max(40),
+	kind: z.enum(['tile', 'status', 'workload', 'created-resolved', 'flow', 'velocity', 'cycle', 'time-in-status', 'burndown', 'filter-results', 'two-d']),
+	title: z.string().max(120).optional(),
+	/** Grid columns the widget spans (1 to 3). */
+	w: z.number().int().min(1).max(3),
+	/** Tile widgets: which number. */
+	tile: z.enum(['scope', 'created', 'completed', 'cycle', 'open']).optional(),
+	range: z.enum(['this-sprint', 'last-sprint', '7d', '30d', '90d']).optional(),
+	filters: z.record(z.string(), z.object({ op: z.enum(['=', '!=']), values: z.array(z.string().max(200)).max(50) })).optional(),
+	/** Filter results: the query (copied from a saved filter) and that filter's name. */
+	query: z.string().max(4000).optional(),
+	filterName: z.string().max(120).optional(),
+	/** Two-dimensional table: row and column fields. */
+	x: z.enum(['assignee', 'status', 'priority', 'type', 'sprint', 'label']).optional(),
+	y: z.enum(['assignee', 'status', 'priority', 'type', 'sprint', 'label']).optional(),
+	/** Burndown: the sprint (absent = the active sprint). */
+	sprintId: z.string().optional()
+});
+export type DashboardWidget = z.infer<typeof DashboardWidget>;
+
+export const Dashboard = z.object({
+	id: z.string().max(40),
+	name: z.string().min(1).max(80),
+	widgets: z.array(DashboardWidget).max(24)
+});
+export type Dashboard = z.infer<typeof Dashboard>;
 
 export const SpaceConfig = z.object({
 	v: z.literal(1),
@@ -204,7 +246,11 @@ export const SpaceConfig = z.object({
 	/** Space tab order and hidden tabs, by tab id (backlog, board, list, releases, components). */
 	tabs: z.object({ order: z.array(z.string()), hidden: z.array(z.string()) }).optional(),
 	/** Smart commits from push webhooks (`KEY-12 #comment text`, `#done`). */
-	smartCommits: z.boolean().optional()
+	smartCommits: z.boolean().optional(),
+	/** Working weekdays and holidays; absent means every day counts. */
+	workingDays: WorkingDays.optional(),
+	/** Dashboards shared with everyone in the space (Reports tab). */
+	dashboards: z.array(Dashboard).max(20).optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 

@@ -1,6 +1,7 @@
 // Reports: pure aggregation over the space's items and their history. No I/O, no clocks (pass `now`).
-import type { Item, Sprint, StatusCategory, StatusOption } from '../domain';
+import type { Item, Sprint, StatusCategory, StatusOption, WorkingDays } from '../domain';
 import type { ItemHistory } from './history';
+import { workingDuration } from './workdays';
 
 const DAY = 86_400_000;
 
@@ -142,7 +143,7 @@ export function statusIdByName(statuses: StatusOption[]): (name: string | null) 
  * Without history the item sits in its current status since it was created. Close and reopen events
  * only count when the status did not record the move: a close sets "resolved", a reopen clears it.
  */
-export function itemFacts(it: Item, h: ItemHistory | undefined, statuses: StatusOption[], now: number): ItemFacts {
+export function itemFacts(it: Item, h: ItemHistory | undefined, statuses: StatusOption[], now: number, wd?: WorkingDays): ItemFacts {
 	const cat = categoryLookup(statuses);
 	const idOf = statusIdByName(statuses);
 	const created = Date.parse(h?.createdAt ?? it.createdAt ?? it.updatedAt);
@@ -182,12 +183,13 @@ export function itemFacts(it: Item, h: ItemHistory | undefined, statuses: Status
 		const k = s.statusId ?? NONE;
 		inStatus[k] = (inStatus[k] ?? 0) + (s.to - s.from);
 	}
-	const cycleDays = started != null && resolved != null && resolved >= started ? (resolved - started) / DAY : null;
+	// With working days set, cycle time counts working time only.
+	const cycleDays = started != null && resolved != null && resolved >= started ? (wd ? workingDuration(wd, started, resolved) : (resolved - started) / DAY) : null;
 	return { id: it.id, created, started, resolved, cycleDays, segments, inStatus };
 }
 
-export function factsFor(items: Item[], history: Map<string, ItemHistory>, statuses: StatusOption[], now: number): Map<string, ItemFacts> {
-	return new Map(items.map((it) => [it.id, itemFacts(it, history.get(it.id), statuses, now)]));
+export function factsFor(items: Item[], history: Map<string, ItemHistory>, statuses: StatusOption[], now: number, wd?: WorkingDays): Map<string, ItemFacts> {
+	return new Map(items.map((it) => [it.id, itemFacts(it, history.get(it.id), statuses, now, wd)]));
 }
 
 const inRange = (t: number | null, r: DateRange) => t != null && t >= dayStart(r.from) && t < dayStart(r.to) + DAY;
