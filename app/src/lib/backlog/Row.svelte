@@ -34,7 +34,7 @@
 	{#if isFlagged(item)}<Flag size={12} class="fill-current text-flagged-icon" aria-label="Flagged" />{/if}
 	<span class="w-16 shrink-0 font-mono text-xs text-muted {item.state === 'CLOSED' ? 'line-through' : ''}">{item.key}</span>
 	<span class="min-w-0 flex-1 truncate">{item.title}</span>
-	{#if epic}<span class="max-w-32 truncate rounded-xs bg-accent-subtle px-1.5 text-xs font-medium text-link max-lg:hidden" title={`Epic: ${epic.title}`}>{epic.title}</span>{/if}
+	{#if epic}<span class="max-w-32 truncate rounded-xs bg-type-epic/15 px-1.5 text-xs font-semibold text-type-epic uppercase max-lg:hidden" title={`Epic: ${epic.title}`}>{epic.title}</span>{/if}
 	<span class="flex gap-1 max-md:hidden">{#each labels as l (l.name)}<LabelChip label={l} />{/each}</span>
 	<span class="max-sm:hidden"><StatusLozenge status={space.statuses.find((s) => s.id === item.statusId)} /></span>
 	<span class="w-6 text-center text-xs tabular-nums text-muted">{item.points ?? ''}</span>

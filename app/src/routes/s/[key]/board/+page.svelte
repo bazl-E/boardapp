@@ -16,6 +16,7 @@
 	import FilterBar from '$lib/filters/FilterBar.svelte';
 	import Card from '$lib/board/Card.svelte';
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
+	import { stepItem } from '$lib/item/jk';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 	import { moveItem, positionBetween, setField } from '$lib/item/actions';
@@ -99,6 +100,18 @@
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { noScroll: true, keepFocus: true });
 	}
+	function openN(it: Item) {
+		const sp = new URLSearchParams(page.url.search);
+		sp.set('item', String(it.number));
+		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+	}
+	/** j and k walk the cards column by column, top to bottom, the order they read on screen. */
+	function onKey(e: KeyboardEvent) {
+		const order: Item[] = [];
+		for (let ci = 0; ci < columns.length; ci++) for (const lane of cols) for (const x of lane[ci] ?? []) if (!x.isDndShadowItem) order.push(x);
+		const it = stepItem(e, order, selected);
+		if (it) openN(it);
+	}
 	function closePanel() {
 		const sp = new URLSearchParams(page.url.search);
 		sp.delete('item');
@@ -171,6 +184,7 @@
 	const daysLeft = $derived(sprint ? Math.ceil((Date.parse(sprintEnd(sprint)) - Date.parse(todayIso())) / 86400_000) : 0);
 </script>
 
+<svelte:window onkeydown={onKey} />
 <svelte:head><title>{board.name} · boardapp</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col px-4 pt-3 max-sm:px-2">
@@ -183,9 +197,9 @@
 		{#if scrum && sprint}
 			<div class="flex items-center gap-3">
 				<span class="flex items-center gap-1 text-sm text-muted" title={`${fmtDate(sprint.startDate)} to ${fmtDate(sprintEnd(sprint))}`}>
-					<Clock size={14} />{daysLeft >= 0 ? `${daysLeft} days left` : `${-daysLeft} days over`}
+					<Clock size={14} />{daysLeft >= 0 ? `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} remaining` : `${-daysLeft} days over`}
 				</span>
-				{#if ctx.canWrite}<button class="btn btn-secondary" onclick={() => (completeOpen = true)}>Complete sprint</button>{/if}
+				{#if ctx.canWrite}<button class="btn btn-primary" onclick={() => (completeOpen = true)}>Complete sprint</button>{/if}
 			</div>
 		{/if}
 	</div>
@@ -229,7 +243,7 @@
 					{#each columns as col, ci (col.name)}
 						{@const wip = wipState(counts[ci] ?? 0, col)}
 						<div class="w-column flex h-9 shrink-0 items-center gap-2 rounded-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'bg-sunken text-muted'}">
-							<h2 class="truncate text-xs font-semibold">{col.name}<span class="sr-only">, {counts[ci]} items</span></h2>
+							<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{col.name}<span class="sr-only">, {counts[ci]} items</span></h2>
 							<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
 							{#if wip === 'over'}<span class="ml-auto flex items-center gap-1 text-xs"><TriangleAlert size={12} />max {col.max}</span>{/if}
 						</div>
@@ -282,11 +296,11 @@
 		<div class="relative flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
 			{#each columns as col, ci (col.name)}
 				{@const wip = wipState(counts[ci] ?? 0, col)}
-				<section class="w-column flex min-h-0 flex-col rounded-md bg-sunken" aria-labelledby={`col-${ci}`}>
+				<section class="group/col w-column flex min-h-0 flex-col rounded-md bg-sunken" aria-labelledby={`col-${ci}`}>
 					<header
 						class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
 					>
-						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold">
+						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold tracking-wide uppercase">
 							{col.name}
 							<span class="sr-only">, {counts[ci]} items{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
 						</h2>
@@ -350,7 +364,7 @@
 									/>
 								</form>
 							{:else}
-								<button class="btn btn-subtle btn-sm w-full justify-start text-muted" onclick={() => { creatingIn = ci; newTitle = ''; }}><Plus size={14} /> Create</button>
+								<button class="btn btn-subtle btn-sm w-full justify-start text-muted {ci === 0 ? '' : 'opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100'}" onclick={() => { creatingIn = ci; newTitle = ''; }}><Plus size={14} /> Create</button>
 							{/if}
 						</div>
 					{/if}

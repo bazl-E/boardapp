@@ -15,6 +15,7 @@
 	import Row from '$lib/backlog/Row.svelte';
 	import BulkBar from '$lib/backlog/BulkBar.svelte';
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
+	import { stepItem } from '$lib/item/jk';
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
@@ -66,7 +67,15 @@
 	});
 	const totals = (sprintId: string | null) => {
 		const all = scope.filter((i) => (sprintId ? i.sprintId === sprintId : !i.sprintId));
-		return { count: all.length, points: all.reduce((n, i) => n + (i.points ?? 0), 0), done: all.filter((i) => i.state === 'CLOSED').length };
+		// Jira's sprint header shows story points per status category: to do, in progress, done.
+		const cat = (i: Item) => space.statuses.find((s) => s.id === i.statusId)?.category ?? 'todo';
+		const pts = (c: string) => all.filter((i) => cat(i) === c).reduce((n, i) => n + (i.points ?? 0), 0);
+		return {
+			count: all.length,
+			points: all.reduce((n, i) => n + (i.points ?? 0), 0),
+			done: all.filter((i) => i.state === 'CLOSED').length,
+			byCat: { todo: pts('todo'), inprogress: pts('inprogress'), done: pts('done') }
+		};
 	};
 
 	/* selection */
@@ -198,6 +207,12 @@
 
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selected.size && !panelItem) selected.clear();
+		const next = stepItem(e, flat, panelItem);
+		if (next) {
+			const sp = new URLSearchParams(page.url.search);
+			sp.set('item', String(next.number));
+			goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		}
 	}
 </script>
 
@@ -233,7 +248,12 @@
 						{/if}
 						<span class="text-sm text-muted">({t.count} {t.count === 1 ? 'item' : 'items'})</span>
 						<span class="ml-auto flex items-center gap-2">
-							<span class="rounded-pill bg-btn-secondary px-2 text-xs tabular-nums" title="Story points">{t.points} pts</span>
+							<span class="sr-only">{t.points} pts</span>
+							<span class="flex gap-1" aria-label={`Story points: ${t.byCat.todo} to do, ${t.byCat.inprogress} in progress, ${t.byCat.done} done`} role="img">
+								<span class="min-w-6 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums" title="To do (story points)">{t.byCat.todo}</span>
+								<span class="min-w-6 rounded-pill bg-accent-subtle px-1.5 text-center text-xs text-link tabular-nums" title="In progress (story points)">{t.byCat.inprogress}</span>
+								<span class="min-w-6 rounded-pill bg-success-subtle px-1.5 text-center text-xs text-success-text tabular-nums" title="Done (story points)">{t.byCat.done}</span>
+							</span>
 							{#if ctx.canWrite}
 								{#if c.sprint?.state === 'future'}
 									<button

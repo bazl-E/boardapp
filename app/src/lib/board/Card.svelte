@@ -6,6 +6,7 @@
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelChip from '$lib/ui/LabelChip.svelte';
+	import { getSpaceCtx } from '$lib/ui.svelte';
 	import { CalendarClock, Flag, ListChecks } from '@lucide/svelte';
 
 	let {
@@ -17,6 +18,13 @@
 		onopen
 	}: { item: Item; space: SpaceDetail; href: string; flashBy?: string; selected?: boolean; onopen: (e: MouseEvent) => void } = $props();
 
+	const ctx = getSpaceCtx();
+	/** Jira shows the parent epic as a lozenge under the summary. */
+	const epic = $derived.by(() => {
+		if (!item.parentId) return undefined;
+		const p = ctx?.items?.find((x) => x.id === item.parentId);
+		return p?.type === 'Epic' ? p : undefined;
+	});
 	const flagged = $derived(isFlagged(item));
 	const priority = $derived(space.priorities.find((p) => p.id === item.priorityId));
 	const labels = $derived(item.labels.filter((l) => l.name !== 'flagged' && !l.name.startsWith('component:')));
@@ -47,10 +55,11 @@
 		{flashBy ? 'live-flash' : ''}"
 >
 	<span class="line-clamp-2 text-sm font-medium" title={item.title}>{item.title}</span>
-	{#if labels.length}
+	{#if labels.length || epic}
 		<span class="flex flex-wrap gap-1 overflow-hidden" style="max-height:20px">
 			{#each labels.slice(0, 2) as l (l.name)}<LabelChip label={l} />{/each}
 			{#if labels.length > 2}<span class="text-xs text-muted">+{labels.length - 2}</span>{/if}
+			{#if epic}<span class="max-w-40 truncate rounded-xs bg-type-epic/15 px-1 text-xs font-semibold text-type-epic uppercase" title={`Parent: ${epic.key} ${epic.title}`}>{epic.title}</span>{/if}
 		</span>
 	{/if}
 	{#if item.dueDate || item.subIssues.total}
