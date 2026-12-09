@@ -1,8 +1,8 @@
 # Bugs
 
 Found by the end-to-end suite in `e2e/` against the app in mock mode (`VITE_MOCK=1`, seed data).
-Each bug has a test that is kept and marked `test.fail()` with the bug id, so the suite stays green
-and the test starts failing (unexpected pass) once the bug is fixed: then remove the `test.fail()` line.
+Each bug has a test that was marked `test.fail()` with the bug id while the bug was open; once fixed,
+the marker is removed and the test must pass. BUG-01 to BUG-05 are fixed (see each Status line).
 Screenshots are written to `e2e/artifacts/` (gitignored) by those tests on every run.
 
 | id | severity | one line | test |
@@ -12,6 +12,10 @@ Screenshots are written to `e2e/artifacts/` (gitignored) by those tests on every
 | BUG-03 | S3 | Escape in the item title editor saves the draft instead of cancelling | `item.spec.ts` F06-E3 |
 | BUG-04 | S2 | Start sprint dialog: changing the start date resets the whole form | `backlog.spec.ts` F05-E2 |
 | BUG-05 | S3 | At phone width the board page scrolls sideways into blank space | `states.spec.ts` ST-6b |
+| BUG-06 | S2 | List view: clicking a column header never re-sorts the rows | `features.spec.ts` LV-H2 |
+| BUG-07 | S3 | Bell: opening an unread notification can leave the unread count unchanged | `features.spec.ts` NB-H1 |
+| BUG-08 | S3 | Board search: a cleared search comes back if the Lanes select changes within 200 ms | `features.spec.ts` SL-H1 |
+| BUG-09 | S4 | Mock inbox: "assigned you APP-3: Sign in with GitHub" opens the Billing epic | `features.spec.ts` NB-H1 |
 
 ### BUG-01: Filter menu has no Epic section on the board or backlog
 
@@ -28,7 +32,7 @@ Expected: an "Epic" section listing APP-1, APP-2, APP-3 and "No epic"; checking 
 Actual: no Epic section. The work type, priority, status, label, component, version, flagged and due sections show.
 Evidence: `e2e/artifacts/BUG-01.png`, test `F11-H5 filter menu: by epic`.
 Suspected cause: `facets(items)` in `app/src/lib/filters/apply.ts:32` takes the epics from the items it is given, but the board (`board/+page.svelte:38`) and backlog (`backlog/+page.svelte:33`) pass `scope`, which already drops every Epic. Build the epic list from `ctx.items` instead.
-Status: open
+Status: Fixed in e0be38b: `facets()` takes the epics from every item in the space (`FilterBar` passes `ctx.items`). The `test.fail()` marker is removed.
 
 ### BUG-02: Create dialog focuses the Space select, not the title
 
@@ -45,7 +49,7 @@ Expected: the title field has focus (it carries `autofocus`), so typing fills th
 Actual: the Space select has focus; keyboard users need two Tabs before typing.
 Evidence: `e2e/artifacts/BUG-02.png`, test `F08-E3 the title field has focus when the dialog opens`.
 Suspected cause: `app/src/lib/ui/Modal.svelte:24` calls `querySelector('[autofocus], input, textarea, select, button...')`, which returns the first match in document order, not the first `[autofocus]`. Query `[autofocus]` first, then fall back.
-Status: open
+Status: Fixed in 146a247: `Modal` queries `[autofocus]` first, then the first field. The `test.fail()` marker is removed.
 
 ### BUG-03: Escape in the item title editor saves the draft instead of cancelling
 
@@ -63,7 +67,7 @@ Expected: the edit is dropped and the old title stays.
 Actual: the new title is saved (the heading, the card and the API all show "Should not be saved").
 Evidence: `e2e/artifacts/BUG-03.png`, test `F06-E3 Escape while editing the title cancels the edit`.
 Suspected cause: in `app/src/lib/item/ItemView.svelte` the Escape handler sets `editingTitle = false`; the input unmounts, fires `blur`, and `onblur={saveTitle}` (line 281) saves `titleDraft`. Reset `titleDraft` to the current title on Escape, or have `saveTitle` ignore a cancelled edit.
-Status: open
+Status: Fixed in 567b187: `saveTitle` returns unless the editor is open, so the blur after Escape (or Enter) saves nothing. The `test.fail()` marker is removed.
 
 ### BUG-04: Start sprint dialog: changing the start date resets the whole form
 
@@ -81,7 +85,7 @@ Expected: start 2026-12-21, end 2026-12-27, the name stays "Billing sprint".
 Actual: the start date jumps back to 2026-12-15, duration back to 2 weeks, end 2026-12-28, the name back to "APP Sprint 2". The start date cannot be changed at all.
 Evidence: `e2e/artifacts/BUG-04.png`, test `F05-E2 changing the start date keeps the other fields`.
 Suspected cause: the reset `$effect` in `app/src/lib/sprint/SprintDialog.svelte` reads `start` on line 27 (`sprintEnd({ startDate: start, ... })`), so every change to `start` re-runs the reset. Compute the end from a local variable, or wrap the reset in `untrack`.
-Status: open
+Status: Fixed in fc5864d: the reset effect tracks only `open` and the sprint id and fills the form inside `untrack`. The `test.fail()` marker is removed.
 
 ### BUG-05: At phone width the board page scrolls sideways into blank space
 
@@ -98,7 +102,22 @@ Expected: only the board scrolls sideways; the page stays put (no horizontal pag
 Actual: the document is 891px wide; the whole page, top bar included, scrolls 400px sideways into blank space.
 Evidence: `e2e/artifacts/BUG-05.png`, test `ST-6b phone width: the page itself does not scroll sideways`. `document.documentElement.scrollWidth` is 891 while `body.scrollWidth` is 375.
 Suspected cause: the `sr-only` column counts inside each column `h2` (`board/+page.svelte:289`) are `position: absolute` with no positioned ancestor inside the board's `overflow-x-auto` scroller, so off-screen columns' spans are laid out against the page, not clipped. Add `relative` to the scroller (or to each column section).
-Status: open
+Status: Fixed in 78784ef: both board scrollers (columns and lanes) are `relative`, so the sr-only counts are clipped. The `test.fail()` marker is removed.
+
+### BUG-06 to BUG-09: found by the fix worker's new tests (features added after the first suite)
+
+All four were found while writing `e2e/features.spec.ts` and fixed in 913dda0; the tests pass without markers.
+
+- BUG-06 (S2, S16 list): `rows` sorted the result of `applyFilter` in place. With no filter that is the cached
+  `ctx.items` array, so the `$derived` kept the same reference and the table never re-rendered after a header
+  click (a `?sort=` in the URL on load did work). It also reordered the query cache. Now sorts a copy.
+- BUG-07 (S3, S24 bell): opening the menu starts a refetch; when it returned after the local "mark read" it put
+  the old count back, and nothing refetched until the 60 s interval. `Bell.svelte` now cancels the in-flight
+  fetch before the optimistic update and refetches after the POST (same for Mark all as read).
+- BUG-08 (S3, S05 board): the search box re-copied the URL text on every URL change. Clearing the box and then
+  changing Lanes within the 200 ms debounce restored the old text, and the pending write then kept it. The box
+  now follows the URL only when the URL's text changes and skips the echo of its own write.
+- BUG-09 (S4, mock seed): notification N_3 had number 3 (the Billing epic) with APP-4's title; now number 4.
 
 ## To check (not reproduced as a bug)
 
