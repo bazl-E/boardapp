@@ -121,6 +121,35 @@ test.describe('item view round 3', () => {
 		expect(last).toBe('APP-9');
 	});
 
+	test('IR-9 vote, and add and remove a watcher', async ({ page }) => {
+		await openPage(page, 9);
+		const vote = page.getByRole('button', { name: /^Vote, \d+ votes?$/ });
+		await expect(vote).toHaveAttribute('aria-pressed', 'false');
+		await vote.click();
+		await expect(page.getByRole('button', { name: 'Vote, 1 vote' })).toHaveAttribute('aria-pressed', 'true');
+		expect((await mockItem(page, 'APP-9')).voters).toEqual(['alex-dev']);
+		await page.getByRole('button', { name: /^Watchers: \d+/ }).click();
+		const list = page.getByRole('group', { name: 'Watchers' });
+		await list.getByRole('combobox', { name: 'Add a watcher' }).selectOption({ index: 1 });
+		await expect.poll(async () => ((await mockItem(page, 'APP-9')).watchers ?? []).length).toBe(1);
+		const who = (await mockItem(page, 'APP-9')).watchers[0];
+		await page.getByRole('button', { name: 'Watchers: 1' }).click();
+		await page.getByRole('button', { name: `Stop ${who} watching` }).click();
+		await expect.poll(async () => ((await mockItem(page, 'APP-9')).watchers ?? []).length).toBe(0);
+	});
+
+	test('IR-10 done child items are struck through', async ({ page }) => {
+		await seedWith(
+			page,
+			`const s = m.spaces.get('sp_app'); const p = s.items.find((x) => x.key === 'APP-9');
+			 Object.assign(s.items.find((x) => x.key === 'APP-2'), { parentId: p.id, state: 'CLOSED', statusId: 'st_done' });`
+		);
+		await openPage(page, 9);
+		const row = page.locator('li[data-done="true"]').filter({ hasText: 'APP-2' });
+		await expect(row).toBeVisible();
+		await expect(row.locator('span.line-through')).toBeVisible();
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

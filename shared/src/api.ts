@@ -300,6 +300,17 @@ export const routes = {
 	'POST /items/:iid/archive': r({ params: Iid, body: z.object({ sid: z.string() }), response: Ok }),
 	'DELETE /items/:iid/archive': r({ params: Iid, query: z.object({ sid: z.string() }), response: Ok }),
 	'GET /spaces/:sid/archived': r({ params: Sid, response: z.object({ items: z.array(Item) }) }),
+	// Watchers (people signed in to the app who watch the item) and votes (+1 reactions on the issue).
+	'GET /items/:iid/social': r({
+		params: Iid,
+		query: z.object({ sid: z.string() }),
+		response: z.object({ watchers: z.array(User), votes: z.number().int(), voted: z.boolean() })
+	}),
+	'PUT /items/:iid/vote': r({ params: Iid, response: Ok }),
+	'DELETE /items/:iid/vote': r({ params: Iid, response: Ok }),
+	// Add or remove another person as a watcher (needs write access; they must have signed in to the app once).
+	'PUT /items/:iid/watchers': r({ params: Iid, body: z.object({ sid: z.string(), login: z.string().min(1).max(39) }), response: Ok }),
+	'DELETE /items/:iid/watchers': r({ params: Iid, body: z.object({ sid: z.string(), login: z.string().min(1).max(39) }), response: Ok }),
 	// Creates a branch linked to the issue (GitHub createLinkedBranch) from the repository's default branch.
 	'POST /items/:iid/branch': r({
 		params: Iid,

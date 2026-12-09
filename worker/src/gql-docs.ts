@@ -167,6 +167,8 @@ ${REF_F}`,
     ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
 } } }
 fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
+	/** Votes: +1 reactions on the issue (handlers/items-social.ts). */
+	ItemVotes: `query ItemVotes($id: ID!) { node(id: $id) { ... on Issue { id reactionGroups { content viewerHasReacted reactors { totalCount } } } } }`,
 	/** Archive and restore a Project item (handlers/items-archive.ts). */
 	ArchiveItem: `mutation ArchiveItem($pid: ID!, $item: ID!) { archiveProjectV2Item(input: { projectId: $pid, itemId: $item }) { item { id } } }`,
 	UnarchiveItem: `mutation UnarchiveItem($pid: ID!, $item: ID!) { unarchiveProjectV2Item(input: { projectId: $pid, itemId: $item }) { item { id } } }`,
