@@ -5,6 +5,7 @@ import type { UrlFilter } from '$lib/filterUrl';
 /** Quick filters plus the board's custom filter buttons (all AND'ed). */
 export function applyFilter(items: Item[], f: UrlFilter, space: SpaceDetail, me?: string): Item[] {
 	let out = filterItems(items, f, { me });
+	if (f.query?.trim()) out = out.filter(compileMiniQuery(f.query, space, me, items));
 	const board = space.config.boards[0];
 	for (const id of f.custom ?? []) {
 		const cf = board?.customFilters.find((c) => c.id === id);

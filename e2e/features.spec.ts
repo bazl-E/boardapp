@@ -1,7 +1,7 @@
 // Features added after the first suite: list view (S16), swimlanes, query language quick filters,
 // saved filters (S18) and the notifications bell (S24), all on the mock.
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, gotoBoard, cardKeys, card, mockItem, SPACE } from './fixtures';
+import { test, expect, gotoBoard, cardKeys, card, mockItem, SPACE, quickFilter, openFilter, groupBy } from './fixtures';
 
 /* list view */
 
@@ -89,13 +89,12 @@ test.describe('S16 list view', () => {
 
 /* swimlanes */
 
-const laneSelect = (page: Page) => page.getByRole('combobox', { name: 'Group cards into lanes by' });
 const lane = (page: Page, name: string): Locator => page.getByRole('region', { name: new RegExp(name) });
 
 test.describe('board swimlanes', () => {
 	test('SL-H1 lanes by assignee: one lane per person, Unassigned last, collapsible', async ({ page }) => {
 		await gotoBoard(page);
-		await laneSelect(page).selectOption({ label: 'Assignee' });
+		await groupBy(page, 'Assignee');
 		await expect(page).toHaveURL(/[?&]lanes=assignee/);
 
 		const names = page.getByRole('heading', { level: 3 });
@@ -128,7 +127,7 @@ test.describe('board swimlanes', () => {
 
 		// Back to no lanes.
 		await page.getByRole('textbox', { name: 'Search this board' }).fill('');
-		await laneSelect(page).selectOption({ label: 'Nothing' });
+		await groupBy(page, 'None');
 		await expect(page).not.toHaveURL(/lanes=/);
 		await expect(page.getByRole('heading', { level: 3 })).toHaveCount(0);
 		await expect.poll(async () => (await cardKeys(page)).length).toBe(12);
@@ -155,11 +154,11 @@ test.describe('query language quick filters', () => {
 		await expect(page.getByText('Board settings saved')).toBeVisible();
 
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Big open work', exact: true }).click();
+		await (await quickFilter(page, 'Big open work')).click();
 		// Board items with 3+ points: APP-4 (Done, so out), 5, 7, 8, 9, 12.
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-12', 'APP-5', 'APP-7', 'APP-8', 'APP-9']);
 		// Combines with the built-in "Bugs" quick filter (AND).
-		await page.getByRole('button', { name: 'Bugs', exact: true }).click();
+		await (await quickFilter(page, 'Bugs')).click();
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-7']);
 	});
 
@@ -180,9 +179,8 @@ test.describe('query language quick filters', () => {
 test.describe('S18 saved filters', () => {
 	test('SF-H1 save the board filter, then open it from the sidebar', async ({ page }) => {
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Only my items' }).click();
-		await page.getByRole('button', { name: 'Filter', exact: true }).click();
-		await page.getByRole('menu').getByRole('checkbox', { name: 'Story' }).check();
+		await (await quickFilter(page, 'Assigned to me')).click();
+		await (await openFilter(page)).getByRole('checkbox', { name: 'Story' }).check();
 		await page.keyboard.press('Escape');
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-4', 'APP-8']);
 
@@ -203,7 +201,7 @@ test.describe('S18 saved filters', () => {
 		await link.click();
 		await expect(page).toHaveURL(/\/s\/APP\/board\?/);
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-4', 'APP-8']);
-		await expect(page.getByRole('button', { name: 'Only my items' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(await quickFilter(page, 'Assigned to me')).toBeChecked();
 
 		// It is listed on the filters page too.
 		await page.goto('/filters');
@@ -212,7 +210,7 @@ test.describe('S18 saved filters', () => {
 
 	test('SF-E1 a filter needs a name', async ({ page }) => {
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Only my items' }).click();
+		await (await quickFilter(page, 'Assigned to me')).click();
 		await page.getByRole('button', { name: 'Save filter' }).click();
 		const d = page.getByRole('dialog', { name: 'Save filter' });
 		await d.getByRole('button', { name: 'Save', exact: true }).click();

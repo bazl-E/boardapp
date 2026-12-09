@@ -11,7 +11,8 @@
 	import { startChangePoll } from '$lib/changePoll';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, Package, Puzzle, Star, Table2, X } from '@lucide/svelte';
+	import { ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
+	import Menu from '$lib/ui/Menu.svelte';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
 
 	let { children } = $props();
@@ -102,26 +103,28 @@
 
 	const savedFilters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));
 	const starred = $derived(sortFilters((savedFilters.data?.filters ?? []).filter((f) => f.starred && (!isBoardFilter(f) || f.spaceId === sid))));
-	// Grouped like Jira's space sidebar: planning views first, then releases and components, then settings.
+	// Space navigation: horizontal tabs under the space title. Scrum boards call the board "Active sprint".
 	const isKanban = $derived(space.data?.config.boards[0]?.type === 'kanban');
-	const navGroups = $derived([
-		{
-			title: 'Planning',
-			items: [
-				...(isKanban && !space.data?.config.boards[0]?.kanbanBacklog ? [] : [{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo }]),
-				{ href: `/s/${key}/board`, label: 'Board', I: Columns3 },
-				{ href: `/s/${key}/list`, label: 'List', I: Table2 }
-			]
-		},
-		{
-			title: 'Development',
-			items: [
-				{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
-				{ href: `/s/${key}/components`, label: 'Components', I: Puzzle }
-			]
-		},
-		{ title: '', items: [{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }] }
+	const tabs = $derived([
+		...(isKanban && !space.data?.config.boards[0]?.kanbanBacklog ? [] : [{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo }]),
+		{ href: `/s/${key}/board`, label: isKanban ? 'Board' : 'Active sprint', I: Columns3 },
+		{ href: `/s/${key}/list`, label: 'List', I: Table2 },
+		{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
+		{ href: `/s/${key}/components`, label: 'Components', I: Puzzle },
+		{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }
 	]);
+	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/board') && page.url.pathname.startsWith(`/s/${key}/settings`));
+	// The item page has its own header; every other view gets the space title and tabs.
+	const showTabs = $derived(!page.url.pathname.includes('/item/'));
+	async function copyLink() {
+		const url = `${location.origin}/s/${key}/board`;
+		try {
+			await navigator.clipboard.writeText(url);
+			toast('Board link copied');
+		} catch {
+			toast(`Copy this link: ${url}`);
+		}
+	}
 	$effect(() => {
 		page.url.pathname;
 		ui.drawerOpen = false;
@@ -138,26 +141,24 @@
 			</span>
 		{/if}
 	</div>
-	<nav aria-label="Space">
-		{#each navGroups as g, gi (gi)}
-			{#if gi > 0}<div class="mx-3 my-2 border-t border-line"></div>{/if}
-			{#if g.title && !collapsed}<div class="px-4 pb-1 text-xs font-semibold text-muted uppercase">{g.title}</div>{/if}
-			<ul class="flex flex-col gap-0.5 px-2" aria-label={g.title || undefined}>
-				{#each g.items as n (n.href)}
-					{@const current = page.url.pathname === n.href || (n.label === 'Space settings' && page.url.pathname.startsWith(`/s/${key}/settings`))}
-					<li>
-						<a
-							href={n.href}
-							aria-current={current ? 'page' : undefined}
-							title={collapsed ? n.label : undefined}
-							class="flex items-center gap-2 rounded-sm px-2 py-1.5 {current ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
-						>
-							<n.I size={16} />{#if !collapsed}<span>{n.label}</span>{/if}
-						</a>
-					</li>
-				{/each}
-			</ul>
-		{/each}
+	<nav aria-label="Spaces">
+		{#if !collapsed}<div class="px-4 pb-1 text-xs font-semibold text-muted uppercase">Spaces</div>{/if}
+		<ul class="flex flex-col gap-0.5 px-2">
+			{#each spaces.data?.spaces ?? [] as sp (sp.id)}
+				{@const here = sp.key.toUpperCase() === key.toUpperCase()}
+				<li>
+					<a
+						href={`/s/${sp.key}/board`}
+						aria-current={here ? 'true' : undefined}
+						title={collapsed ? sp.name : undefined}
+						class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
+					>
+						<span class="flex size-5 shrink-0 items-center justify-center rounded-xs bg-accent-subtle font-mono text-[10px] font-semibold text-link">{sp.key.slice(0, 2)}</span>
+						{#if !collapsed}<span class="truncate">{sp.name}</span>{/if}
+					</a>
+				</li>
+			{/each}
+		</ul>
 	</nav>
 	{#if !collapsed}
 		<!-- Starred personal filters: search ones everywhere, board ones in their own space. -->
@@ -225,6 +226,35 @@
 		{/if}
 		{#if liveStatus === 'down'}
 			<div class="border-b border-line bg-warning-subtle px-4 py-1 text-sm text-warning-text" role="status">Live updates are paused. The board refreshes every minute.</div>
+		{/if}
+		{#if showTabs && space.data}
+			<header class="border-b border-line px-4 pt-3 max-sm:px-2">
+				<div class="flex items-center gap-2">
+					<span class="flex size-6 shrink-0 items-center justify-center rounded-sm bg-accent-subtle font-mono text-[10px] font-semibold text-link">{key.slice(0, 3)}</span>
+					<span class="min-w-0 truncate font-semibold" data-testid="space-title">{space.data.name}</span>
+					<button class="icon-btn size-7" aria-label="Copy board link" title="Copy board link" onclick={copyLink}><Share2 size={14} /></button>
+					<Menu label="Space actions" triggerClass="icon-btn size-7" width="w-48">
+						{#snippet trigger()}<Ellipsis size={14} />{/snippet}
+						{#snippet children(close)}
+							<a role="menuitem" class="menu-item" href={`/s/${key}/settings/board`} onclick={close}>Space settings</a>
+							<a role="menuitem" class="menu-item" href={`/search?mode=query&q=${encodeURIComponent(`space = ${key}`)}`} onclick={close}>Search this space</a>
+							<a role="menuitem" class="menu-item" href="/spaces" onclick={close}>All spaces</a>
+						{/snippet}
+					</Menu>
+				</div>
+				<nav aria-label="Space" class="-mb-px overflow-x-auto">
+					<ul class="flex gap-1 whitespace-nowrap">
+						{#each tabs as t (t.href)}
+							{@const cur = isCurrent(t.href)}
+							<li>
+								<a href={t.href} aria-current={cur ? 'page' : undefined} class="flex items-center gap-1.5 border-b-2 px-2 py-2 text-sm {cur ? 'border-accent font-semibold text-link' : 'border-transparent text-muted hover:text-fg'}">
+									<t.I size={14} />{t.label}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</nav>
+			</header>
 		{/if}
 		{@render children()}
 	{/if}

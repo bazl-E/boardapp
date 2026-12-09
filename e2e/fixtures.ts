@@ -115,3 +115,23 @@ export async function seedWith(page: Page, fn: string) {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A built-in or custom quick filter in the toolbar's "Custom filters" dropdown (opens it when needed). */
+export async function quickFilter(page: Page, name: string): Promise<Locator> {
+	const d = page.getByRole('dialog', { name: 'Custom filters' });
+	if (!(await d.isVisible())) await page.getByRole('button', { name: /^Custom filters/ }).click();
+	return d.getByRole('checkbox', { name, exact: true });
+}
+
+/** The Filter popover (opens it when needed). */
+export async function openFilter(page: Page): Promise<Locator> {
+	const d = page.getByRole('dialog', { name: 'Filter' });
+	if (!(await d.isVisible())) await page.getByRole('button', { name: 'Filter', exact: true }).click();
+	return d;
+}
+
+/** Pick a grouping from the board's Group button. */
+export async function groupBy(page: Page, label: string) {
+	await page.getByRole('button', { name: 'Group', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+}

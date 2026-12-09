@@ -9,6 +9,7 @@ import { RESOLUTIONS, isDateFilter, parsePoints, type BoardFilter, type DueFilte
  */
 export interface UrlFilter extends BoardFilter {
 	custom?: string[]; // custom filter ids from the board config
+	query?: string; // query-language text from the Filter popover's Advanced or Query tab (`jq=`)
 }
 
 const LISTS: [keyof UrlFilter, string][] = [
@@ -29,7 +30,8 @@ const LISTS: [keyof UrlFilter, string][] = [
 const SINGLES: [keyof UrlFilter, string][] = [
 	['created', 'created'],
 	['updated', 'updated'],
-	['points', 'pts']
+	['points', 'pts'],
+	['query', 'jq']
 ];
 
 export const FILTER_PARAMS = ['q', 'flag', 'recent', 'watch', ...LISTS.map(([, p]) => p), ...SINGLES.map(([, p]) => p)];
@@ -86,6 +88,8 @@ export function decodeFilter(sp: URLSearchParams): UrlFilter {
 		const v = sp.get(k);
 		if (v && isDateFilter(v)) f[k] = v;
 	}
+	const jq = sp.get('jq');
+	if (jq?.trim()) f.query = jq;
 	const pts = sp.get('pts');
 	if (pts && parsePoints(pts)) f.points = pts;
 	return f;

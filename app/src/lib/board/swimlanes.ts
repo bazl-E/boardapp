@@ -1,7 +1,7 @@
 import type { Board, Item, User } from '@boardapp/shared';
 
 /** How the board groups its cards into horizontal lanes. */
-export type LaneMode = 'none' | 'assignee' | 'epic' | 'query';
+export type LaneMode = 'none' | 'assignee' | 'epic' | 'story' | 'query';
 
 export interface Lane {
 	id: string;
@@ -19,7 +19,7 @@ export const NO_LANE = '__rest';
 
 /** Lane modes the header select offers, from the board config. */
 export function laneModes(board: Pick<Board, 'swimlanes'>): LaneMode[] {
-	const out: LaneMode[] = ['none', 'assignee', 'epic'];
+	const out: LaneMode[] = ['none', 'assignee', 'epic', 'story'];
 	if (board.swimlanes.queries?.length) out.push('query');
 	return out;
 }
@@ -75,6 +75,25 @@ export function groupLanes(
 			}
 			let l = lanes.get(p.id);
 			if (!l) lanes.set(p.id, (l = { id: `e:${p.id}`, name: p.title, epicKey: p.key, items: [] }));
+			l.items.push(it);
+		}
+		const pos = (l: Lane) => byId.get(l.id.slice(2))?.position ?? 0;
+		const out = [...lanes.values()].sort((a, b) => pos(a) - pos(b));
+		return rest.items.length ? [...out, rest] : out;
+	}
+	if (mode === 'story') {
+		// One lane per parent story (any non-epic parent) holding its sub-tasks, in the parents' rank order.
+		const byId = new Map((opts.allItems ?? items).map((i) => [i.id, i]));
+		const lanes = new Map<string, Lane>();
+		const rest: Lane = { id: NO_LANE, name: 'Other work', epicKey: null, rest: true, items: [] };
+		for (const it of items) {
+			const p = it.parentId ? byId.get(it.parentId) : undefined;
+			if (!p || p.type === 'Epic') {
+				rest.items.push(it);
+				continue;
+			}
+			let l = lanes.get(p.id);
+			if (!l) lanes.set(p.id, (l = { id: `s:${p.id}`, name: p.title, epicKey: p.key, items: [] }));
 			l.items.push(it);
 		}
 		const pos = (l: Lane) => byId.get(l.id.slice(2))?.position ?? 0;

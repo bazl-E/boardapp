@@ -7,17 +7,20 @@
 	import { decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '$lib/filterUrl';
 	import { facets } from './apply';
 	import Avatar from '$lib/ui/Avatar.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import LabelChip from '$lib/ui/LabelChip.svelte';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import SaveFilterDialog from './SaveFilterDialog.svelte';
-	import MoreFilters from './MoreFilters.svelte';
+	import CustomFilters from './CustomFilters.svelte';
+	import FilterPopover from './FilterPopover.svelte';
 	import { boardFilterQuery } from './saved';
 
-	let { space, items, shown, showSprints = false }: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean } = $props();
+	let {
+		space,
+		items,
+		shown,
+		showSprints = false,
+		extra
+	}: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean; extra?: import('svelte').Snippet } = $props();
 
 	const f = $derived(decodeFilter(page.url.searchParams));
 	const ctx = getSpaceCtx();
@@ -26,7 +29,7 @@
 	const me = $derived(ui.me?.user.login ?? '');
 	const custom = $derived(space.config.boards[0]?.customFilters ?? []);
 	const count = $derived(menuFilterCount(f));
-	const empty = $derived(isFilterEmpty(f) && !(f.custom?.length ?? 0));
+	const empty = $derived(isFilterEmpty(f) && !(f.custom?.length ?? 0) && !f.query?.trim());
 	// Phones: the toggles fold behind a "Filters (n)" button.
 	let expanded = $state(false);
 	let saveOpen = $state(false);
@@ -65,16 +68,7 @@
 			patch({ text: text || undefined });
 		}, 200);
 	}
-	const TYPES = ['Epic', 'Story', 'Task', 'Bug', 'Subtask'];
 </script>
-
-{#snippet check(checked: boolean, label: string, onclick: () => void, icon?: import('svelte').Snippet)}
-	<label class="menu-item cursor-pointer">
-		<input type="checkbox" {checked} onchange={onclick} />
-		{#if icon}{@render icon()}{/if}
-		<span class="truncate">{label}</span>
-	</label>
-{/snippet}
 
 <div class="flex flex-wrap items-center gap-2 py-2">
 	<div class="relative w-48 max-sm:w-full" role="search">
@@ -101,77 +95,9 @@
 		</div>
 	{/if}
 
-	<button class="btn btn-sm {f.assignees?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={f.assignees?.includes('me') ?? false} onclick={() => patch({ assignees: toggleIn(f.assignees, 'me') })}>Only my items</button>
-	<button class="btn btn-sm {f.reporters?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={f.reporters?.includes('me') ?? false} onclick={() => patch({ reporters: toggleIn(f.reporters, 'me') })}>Reported by me</button>
-	<button class="btn btn-sm {f.recentlyUpdated ?'bg-selected text-link' : 'btn-subtle'}" aria-pressed={!!f.recentlyUpdated} onclick={() => patch({ recentlyUpdated: f.recentlyUpdated ? undefined : true })}>Recently updated</button>
-	{#each custom as c (c.id)}
-		{@const on = f.custom?.includes(c.id) ?? false}
-		<button class="btn btn-sm {on ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={on} title={c.description ?? c.query} onclick={() => patch({ custom: toggleIn(f.custom, c.id) })}>{c.name}</button>
-	{/each}
-
-	<Menu label="Filter" triggerClass="btn btn-sm {count ? 'bg-selected text-link' : 'btn-subtle'}" width="w-72">
-		{#snippet trigger()}<ListFilter size={14} /> Filter{count ? ` (${count})` : ''}{/snippet}
-		{#snippet children()}
-			<div class="px-3 pt-2 text-xs font-semibold text-muted">Work type</div>
-			{#each TYPES as ty (ty)}
-				{#snippet ic()}<TypeIcon type={ty} label={false} />{/snippet}
-				{@render check(f.types?.includes(ty) ?? false, ty, () => patch({ types: toggleIn(f.types, ty) }), ic)}
-			{/each}
-			<div class="px-3 pt-2 text-xs font-semibold text-muted">Priority</div>
-			{#each space.priorities as p (p.id)}
-				{#snippet ic()}<PriorityIcon priority={p} all={space.priorities} />{/snippet}
-				{@render check(f.priorities?.includes(p.id) ?? false, p.name, () => patch({ priorities: toggleIn(f.priorities, p.id) }), ic)}
-			{/each}
-			{@render check(f.priorities?.includes('none') ?? false, 'No priority', () => patch({ priorities: toggleIn(f.priorities, 'none') }))}
-			<div class="px-3 pt-2 text-xs font-semibold text-muted">Status</div>
-			{#each space.statuses as s (s.id)}
-				{@render check(f.statuses?.includes(s.id) ?? false, s.name, () => patch({ statuses: toggleIn(f.statuses, s.id) }))}
-			{/each}
-			{#if fx.labels.length}
-				<div class="px-3 pt-2 text-xs font-semibold text-muted">Label</div>
-				{#each fx.labels as l (l.name)}
-					{#snippet ic()}<LabelChip label={l} />{/snippet}
-					{@render check(f.labels?.includes(l.name) ?? false, '', () => patch({ labels: toggleIn(f.labels, l.name) }), ic)}
-				{/each}
-			{/if}
-			{#if fx.epics.length}
-				<div class="px-3 pt-2 text-xs font-semibold text-muted">Epic</div>
-				{#each fx.epics as e (e.id)}
-					{@render check(f.parents?.includes(e.id) ?? false, `${e.key} ${e.title}`, () => patch({ parents: toggleIn(f.parents, e.id) }))}
-				{/each}
-				{@render check(f.parents?.includes('none') ?? false, 'No epic', () => patch({ parents: toggleIn(f.parents, 'none') }))}
-			{/if}
-			{#if fx.components.length}
-				<div class="px-3 pt-2 text-xs font-semibold text-muted">Component</div>
-				{#each fx.components as c (c)}
-					{@render check(f.components?.includes(c) ?? false, c, () => patch({ components: toggleIn(f.components, c) }))}
-				{/each}
-			{/if}
-			{#if fx.versions.length}
-				<div class="px-3 pt-2 text-xs font-semibold text-muted">Version</div>
-				{#each fx.versions as v (v)}
-					{@render check(f.versions?.includes(v) ?? false, v, () => patch({ versions: toggleIn(f.versions, v) }))}
-				{/each}
-				{@render check(f.versions?.includes('none') ?? false, 'No version', () => patch({ versions: toggleIn(f.versions, 'none') }))}
-			{/if}
-			{#if showSprints}
-				<div class="px-3 pt-2 text-xs font-semibold text-muted">Sprint</div>
-				{#each space.sprints.filter((s) => s.state !== 'closed') as s (s.id)}
-					{@render check(f.sprints?.includes(s.id) ?? false, s.title, () => patch({ sprints: toggleIn(f.sprints, s.id) }))}
-				{/each}
-				{@render check(f.sprints?.includes('none') ?? false, 'Backlog', () => patch({ sprints: toggleIn(f.sprints, 'none') }))}
-			{/if}
-			<div class="px-3 pt-2 text-xs font-semibold text-muted">Flagged</div>
-			{@render check(f.flagged === true, 'Only flagged', () => patch({ flagged: f.flagged === true ? undefined : true }))}
-			{@render check(f.flagged === false, 'Not flagged', () => patch({ flagged: f.flagged === false ? undefined : false }))}
-			<div class="px-3 pt-2 text-xs font-semibold text-muted">Due date</div>
-			{@render check(f.due?.includes('overdue') ?? false, 'Overdue', () => patch({ due: toggleIn(f.due, 'overdue') as UrlFilter['due'] }))}
-			{@render check(f.due?.includes('thisWeek') ?? false, 'Due this week', () => patch({ due: toggleIn(f.due, 'thisWeek') as UrlFilter['due'] }))}
-			{@render check(f.due?.includes('none') ?? false, 'No due date', () => patch({ due: toggleIn(f.due, 'none') as UrlFilter['due'] }))}
-			<MoreFilters {f} {patch} reporters={fx.reporters} />
-			<div class="h-1"></div>
-		{/snippet}
-	</Menu>
+	<CustomFilters {f} {patch} {custom} />
+	<FilterPopover {space} {items} allItems={ctx?.items ?? items} {f} {set} {count} {showSprints} />
+	{@render extra?.()}
 	</div>
 
 	{#if !empty}

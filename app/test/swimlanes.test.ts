@@ -87,7 +87,7 @@ describe('swimlanes', () => {
 
 	it('the URL overrides the config; unknown values and unsupported modes fall back', () => {
 		const board = { swimlanes: { by: 'epic' as const } };
-		expect(laneModes(board)).toEqual(['none', 'assignee', 'epic']);
+		expect(laneModes(board)).toEqual(['none', 'assignee', 'epic', 'story']);
 		expect(laneModeFor(board, null)).toBe('epic');
 		expect(laneModeFor(board, 'assignee')).toBe('assignee');
 		expect(laneModeFor(board, 'query')).toBe('epic'); // no queries configured

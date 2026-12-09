@@ -3,22 +3,21 @@
 // Seed facts used (app/src/lib/mock/seed.ts): reporter of APP-n is alex-dev (me), riya-k, sam-ortiz in turn from APP-1;
 // created (20 - ((n - 1) % 7)) days ago; updated 2 hours ago when (n - 1) % 5 is 0; watching when n is even.
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBoard, gotoBacklog, cardKeys, row, card } from './fixtures';
+import { test, expect, gotoBoard, gotoBacklog, cardKeys, row, card, quickFilter, openFilter } from './fixtures';
 
 const sorted = async (page: Page) => (await cardKeys(page)).sort();
 const keys = (...n: number[]) => n.map((x) => `APP-${x}`).sort();
 const filterMenu = async (page: Page) => {
-	await page.getByRole('button', { name: 'Filter', exact: true }).click();
-	return page.getByRole('menu');
+	return openFilter(page);
 };
 const daysAgo = (d: number) => new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10);
 
 test.describe('Jira filters', () => {
 	test('JF-1 "Reported by me" quick filter', async ({ page }) => {
 		await gotoBoard(page);
-		const b = page.getByRole('button', { name: 'Reported by me' });
+		const b = await quickFilter(page, 'Reported by me');
 		await b.click();
-		await expect(b).toHaveAttribute('aria-pressed', 'true');
+		await expect(b).toBeChecked();
 		await expect.poll(() => sorted(page)).toEqual(keys(4, 7, 10, 13));
 		await expect(page).toHaveURL(/rep=me/);
 	});
@@ -112,7 +111,7 @@ test.describe('Jira filters', () => {
 		await expect(results.getByText('APP-5', { exact: true })).toHaveCount(0);
 		await expect(results.getByText('APP-4', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Filter', exact: true }).click();
-		await page.getByRole('menu').getByRole('checkbox', { name: 'Resolution: Unresolved' }).check();
+		await page.getByRole('dialog', { name: 'Filter' }).getByRole('checkbox', { name: 'Resolution: Unresolved' }).check();
 		await expect(results.getByText('APP-4', { exact: true })).toHaveCount(0);
 		await expect(results.getByText('APP-1', { exact: true })).toBeVisible();
 		await expect(page).toHaveURL(/q=sign/);

@@ -112,7 +112,7 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await d.getByRole('button', { name: 'Start', exact: true }).click();
 		await expect(d).toBeHidden();
 		await expect(region(page, 'Billing sprint').getByText('Active')).toBeVisible();
-		await page.getByRole('navigation', { name: 'Space' }).getByRole('link', { name: 'Board', exact: true }).click();
+		await page.getByRole('navigation', { name: 'Space' }).getByRole('link', { name: 'Active sprint', exact: true }).click();
 		await expect(page.getByRole('heading', { level: 1, name: 'Billing sprint' })).toBeVisible();
 		await expect(page.getByText('Goal: Take the first payment')).toBeVisible();
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-16', 'APP-17', 'APP-18']);

@@ -1,12 +1,11 @@
 // F11 (board part): text search, people, "Only my items", the Filter menu, clear, URL round trip.
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBoard, gotoBacklog, cardKeys, row } from './fixtures';
+import { test, expect, gotoBoard, gotoBacklog, cardKeys, row, quickFilter, openFilter } from './fixtures';
 
 const people = (page: Page) => page.getByRole('group', { name: 'Filter by assignee' });
 const sorted = async (page: Page) => (await cardKeys(page)).sort();
 const filterMenu = async (page: Page) => {
-	await page.getByRole('button', { name: 'Filter', exact: true }).click();
-	return page.getByRole('menu');
+	return openFilter(page);
 };
 
 test.describe('F11 board filters', () => {
@@ -33,7 +32,7 @@ test.describe('F11 board filters', () => {
 
 	test('F11-H3 "Only my items" shows the signed-in user\'s cards', async ({ page }) => {
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Only my items' }).click();
+		await (await quickFilter(page, 'Assigned to me')).click();
 		await expect.poll(() => sorted(page)).toEqual(['APP-15', 'APP-4', 'APP-6', 'APP-8']);
 	});
 
@@ -60,7 +59,7 @@ test.describe('F11 board filters', () => {
 		await menu.getByRole('checkbox', { name: 'Only flagged' }).check();
 		await expect.poll(() => sorted(page)).toEqual(['APP-7']);
 		await page.keyboard.press('Escape');
-		menu = page.getByRole('menu');
+		menu = page.getByRole('dialog', { name: 'Filter' });
 		await expect(menu).toBeHidden();
 	});
 
@@ -83,20 +82,20 @@ test.describe('F11 board filters', () => {
 
 	test('F11-H7 custom filter button from the board config', async ({ page }) => {
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Bugs' }).click();
+		await (await quickFilter(page, 'Bugs')).click();
 		await expect.poll(() => sorted(page)).toEqual(['APP-11', 'APP-7']);
 	});
 
 	test('F11-H8 clear all resets every filter', async ({ page }) => {
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Only my items' }).click();
+		await (await quickFilter(page, 'Assigned to me')).click();
 		const menu = await filterMenu(page);
 		await menu.getByRole('checkbox', { name: 'Story' }).check();
 		await page.keyboard.press('Escape');
 		await expect.poll(() => sorted(page)).toEqual(['APP-4', 'APP-8']);
 		await page.getByRole('button', { name: 'Clear filters' }).click();
 		await expect.poll(async () => (await cardKeys(page)).length).toBe(12);
-		await expect(page.getByRole('button', { name: 'Only my items' })).toHaveAttribute('aria-pressed', 'false');
+		await expect(await quickFilter(page, 'Assigned to me')).not.toBeChecked();
 		await expect(page.getByRole('button', { name: 'Clear filters' })).toBeHidden();
 	});
 

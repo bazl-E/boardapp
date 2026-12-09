@@ -26,7 +26,8 @@
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
-	import { ArrowDownToLine, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
+	import Menu from '$lib/ui/Menu.svelte';
+	import { ArrowDownToLine, Check, Rows3, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -50,7 +51,7 @@
 		(board.swimlanes.queries ?? []).map((q) => ({ name: q.name, match: compileMiniQuery(q.query, space, me, ctx.items ?? []) }))
 	);
 	const lanes = $derived(groupLanes(visible, laneMode, { allItems: ctx.items ?? [], queries: laneQueries }));
-	const modeLabel: Record<LaneMode, string> = { none: 'Nothing', assignee: 'Assignee', epic: 'Epic', query: 'Saved queries' };
+	const modeLabel: Record<LaneMode, string> = { none: 'None', assignee: 'Assignee', epic: 'Parent (epic)', story: 'Sub-tasks under their parent', query: 'Query lanes' };
 	function setLaneMode(m: string) {
 		const sp = new URLSearchParams(page.url.search);
 		const cfg = laneModeFor(board, null);
@@ -266,13 +267,22 @@
 	</div>
 
 	<div class="flex flex-wrap items-start gap-2">
-		<div class="min-w-0 flex-1"><FilterBar {space} items={scope} shown={visible.length} /></div>
-		<label class="mt-1 flex shrink-0 items-center gap-2 text-sm text-muted">
-			Lanes
-			<select class="input h-8 w-auto py-0 text-sm" aria-label="Group cards into lanes by" value={laneMode} onchange={(e) => setLaneMode(e.currentTarget.value)}>
-				{#each modes as m (m)}<option value={m}>{modeLabel[m]}</option>{/each}
-			</select>
-		</label>
+		<div class="min-w-0 flex-1">
+			<FilterBar {space} items={scope} shown={visible.length}>
+				{#snippet extra()}
+					<Menu label="Group" triggerClass="btn btn-sm {laneMode !== 'none' ? 'bg-selected text-link' : 'btn-subtle'}" width="w-60">
+						{#snippet trigger()}<Rows3 size={14} /> Group{laneMode !== 'none' ? `: ${modeLabel[laneMode]}` : ''}{/snippet}
+						{#snippet children(close)}
+							{#each modes as m (m)}
+								<button role="menuitemradio" aria-checked={laneMode === m} class="menu-item w-full {laneMode === m ? 'text-link' : ''}" onclick={() => { close(); setLaneMode(m); }}>
+									<span class="w-4">{#if laneMode === m}<Check size={14} />{/if}</span>{modeLabel[m]}
+								</button>
+							{/each}
+						{/snippet}
+					</Menu>
+				{/snippet}
+			</FilterBar>
+		</div>
 	</div>
 
 	{#if ctx.itemsLoading}
@@ -317,6 +327,7 @@
 							<button class="flex h-9 items-center gap-2 rounded-sm px-1 text-sm font-semibold hover:bg-hover" aria-expanded={!shut} onclick={() => toggleLane(lane.id)}>
 								{#if shut}<ChevronRight size={16} />{:else}<ChevronDown size={16} />{/if}
 								{#if laneMode === 'assignee'}<Avatar user={lane.user} size={20} />{/if}
+								{#if laneMode === 'story' && lane.epicKey}<TypeIcon type="Story" /><span class="font-mono text-xs text-muted">{lane.epicKey}</span>{/if}
 								{#if laneMode === 'epic' && lane.epicKey}<TypeIcon type="Epic" /><span class="font-mono text-xs text-muted">{lane.epicKey}</span>{/if}
 								<span class="truncate">{lane.name}</span>
 								<span class="text-xs font-normal text-muted">{lane.items.length} {lane.items.length === 1 ? 'item' : 'items'}</span>

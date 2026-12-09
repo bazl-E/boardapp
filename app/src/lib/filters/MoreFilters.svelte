@@ -4,7 +4,19 @@
 	import { toggleIn, type UrlFilter } from '$lib/filterUrl';
 	import Avatar from '$lib/ui/Avatar.svelte';
 
-	let { f, patch, reporters }: { f: UrlFilter; patch: (p: Partial<UrlFilter>) => void; reporters: Pick<User, 'login' | 'name' | 'avatarUrl'>[] } = $props();
+	let {
+		f,
+		patch,
+		reporters,
+		only
+	}: {
+		f: UrlFilter;
+		patch: (p: Partial<UrlFilter>) => void;
+		reporters: Pick<User, 'login' | 'name' | 'avatarUrl'>[];
+		/** One section only (the Filter popover's Basic tab, one field selected). */
+		only?: string;
+	} = $props();
+	const on = (id: string) => !only || only === id;
 
 	const PRESETS: [string, string][] = [
 		['today', 'Today'],
@@ -55,7 +67,7 @@
 	</div>
 {/snippet}
 
-{#if reporters.length}
+{#if on('reporter') && reporters.length}
 	{@render head('Reporter')}
 	{#each reporters as u (u.login)}
 		<label class="menu-item cursor-pointer">
@@ -65,14 +77,19 @@
 		</label>
 	{/each}
 {/if}
-{@render dates('created', 'Created')}
-{@render dates('updated', 'Updated')}
+{#if on('created')}{@render dates('created', 'Created')}{/if}
+{#if on('updated')}{@render dates('updated', 'Updated')}{/if}
+{#if on('resolution')}
 {@render head('Resolution')}
 {#each RES as [id, label] (id)}
 	{@render check(f.resolutions?.includes(id) ?? false, label, () => patch({ resolutions: toggleIn(f.resolutions, id) as ResolutionFilter[] }), `Resolution: ${label}`)}
 {/each}
+{/if}
+{#if on('watching')}
 {@render head('Watching')}
 {@render check(!!f.watching, 'Items I watch', () => patch({ watching: f.watching ? undefined : true }), 'Watching: items I watch')}
+{/if}
+{#if on('points')}
 {@render head('Story points')}
 {@render check(f.points === 'none', 'No estimate', () => patch({ points: f.points === 'none' ? undefined : 'none' }), 'Points: no estimate')}
 <div class="flex items-center gap-1 px-3 py-1 text-sm">
@@ -80,3 +97,4 @@
 	<span class="text-muted">to</span>
 	<input class="input h-7 w-16 px-1 text-xs" type="number" min="0" step="any" placeholder="Max" aria-label="Story points max" value={ptsRange.max ?? ''} onchange={(e) => setPts(ptsRange.min?.toString() ?? '', e.currentTarget.value)} />
 </div>
+{/if}

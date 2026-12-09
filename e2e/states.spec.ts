@@ -46,14 +46,18 @@ test.describe('states', () => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await page.goto(`/s/${SPACE}/board`);
 		await expect(column(page, 'To Do')).toBeVisible();
-		// The sidebar is hidden; the drawer button opens it.
-		await expect(page.getByRole('navigation', { name: 'Space' })).toBeHidden();
+		// The sidebar is a drawer; the space tabs stay and scroll sideways.
+		await expect(page.getByRole('navigation', { name: 'Spaces' })).toBeHidden();
 		await page.getByRole('button', { name: 'Open space menu' }).click();
 		const drawer = page.getByRole('complementary', { name: 'Space menu' });
 		await expect(drawer).toBeVisible();
-		await drawer.getByRole('link', { name: 'Backlog' }).click();
-		await expect(page).toHaveURL(/backlog/);
+		await page.keyboard.press('Escape');
+		await drawer.getByRole('button', { name: 'Close menu' }).click();
 		await expect(drawer).toBeHidden();
+		const tabs = page.getByRole('navigation', { name: 'Space' });
+		expect(await tabs.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
+		await tabs.getByRole('link', { name: 'Backlog' }).click();
+		await expect(page).toHaveURL(/backlog/);
 		await page.goto(`/s/${SPACE}/board`);
 		const scroller = column(page, 'To Do').locator('xpath=..');
 		const { sw, cw, overflow } = await scroller.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, overflow: getComputedStyle(el).overflowX }));
