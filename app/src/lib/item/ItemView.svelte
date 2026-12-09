@@ -190,6 +190,22 @@
 	let detailsOpen = $state(true);
 	let actionsOpen = $state(false);
 
+	/** Attachments "Insert into description": into the open editor, or appended to the saved description. */
+	async function insertAttachment(a: { markdown: string; name: string }) {
+		if (!it) return;
+		if (editingBody) {
+			bodyDraft = `${bodyDraft.replace(/\s+$/, '')}${bodyDraft.trim() ? '\n\n' : ''}${a.markdown}`;
+			return;
+		}
+		const base = stripWebLinks(d?.body ?? '');
+		const next = withWebLinks(`${base.replace(/\s+$/, '')}${base.trim() ? '\n\n' : ''}${a.markdown}`, parseWebLinks(d?.body ?? ''));
+		const r = await patchItem(qc, sid, it, { body: next }, {});
+		if (r) {
+			qc.invalidateQueries({ queryKey: qk.item(it.id) });
+			toast(`${a.name} added to the description`);
+		}
+	}
+
 	/* Clone, split, convert, archive, rank (the "..." menu). */
 	let splitOpen = $state(false);
 	let shareOpen = $state(false);
@@ -826,7 +842,7 @@
 				</section>
 
 				<div class="order-1">
-					<AttachmentList bind:this={att} itemId={iid} {sid} canWrite={canEdit} />
+					<AttachmentList bind:this={att} itemId={iid} {sid} canWrite={canEdit} oninsert={insertAttachment} />
 				</div>
 				{#if d}<WebLinks {sid} item={d} {canEdit} />{/if}
 

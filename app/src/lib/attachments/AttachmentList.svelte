@@ -8,7 +8,8 @@
 <script lang="ts">
 	import type { Attachment } from '@boardapp/shared/attachments';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, Paperclip, Play, Trash2, X } from '@lucide/svelte';
+	import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2, X } from '@lucide/svelte';
+	import { zipStore } from './zip';
 	import { api } from '$lib/api';
 	import { toast } from '$lib/toast.svelte';
 	import { attachmentsKey, formatBytes, uploadFiles } from './upload';
@@ -19,8 +20,11 @@
 		canWrite = false,
 		title = 'Attachments',
 		onuploaded = undefined,
-		ondeleted = undefined
+		ondeleted = undefined,
+		oninsert = undefined
 	}: {
+		/** When set, each attachment offers "Insert into description". */
+		oninsert?: (a: Attachment) => void;
 		itemId: string;
 		sid?: string;
 		canWrite?: boolean;
@@ -102,6 +106,52 @@
 		}
 	}
 
+	/* Strip (thumbnails) or list (rows) view, remembered per viewer. */
+	const VIEW_KEY = 'boardapp.attachments.view';
+	let view = $state<'strip' | 'list'>('strip');
+	try {
+		if (typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY) === 'list') view = 'list';
+	} catch {
+		/* storage blocked */
+	}
+	function setView(v: 'strip' | 'list') {
+		view = v;
+		try {
+			localStorage.setItem(VIEW_KEY, v);
+		} catch {
+			/* storage blocked */
+		}
+	}
+
+	/* Download all: fetch each file and save one zip (stored, built in the browser). */
+	let zipping = $state(false);
+	async function downloadAll() {
+		if (!items.length || zipping) return;
+		zipping = true;
+		try {
+			const files = await Promise.all(
+				items.map(async (a) => {
+					const r = await fetch(a.url, { credentials: 'include' });
+					if (!r.ok) throw new Error(`${a.name}: ${r.status}`);
+					return { name: a.name, data: new Uint8Array(await r.arrayBuffer()) };
+				})
+			);
+			const blob = new Blob([zipStore(files) as BlobPart], { type: 'application/zip' });
+			const href = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = href;
+			link.download = `${title.replace(/[^\w.-]+/g, '-').toLowerCase()}.zip`;
+			document.body.append(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(href), 10_000);
+		} catch (e) {
+			toast(`Could not download the attachments: ${(e as Error).message}`, 'error');
+		} finally {
+			zipping = false;
+		}
+	}
+
 	let open = $state<Attachment | null>(null);
 	const openIndex = $derived(open ? media.findIndex((m) => m.id === open!.id) : -1);
 	function step(d: number) {
@@ -125,6 +175,15 @@
 		<Paperclip size={14} aria-hidden="true" />
 		{title}
 		{#if items.length}<span class="font-normal">({items.length})</span>{/if}
+		{#if items.length}
+			<span class="ml-auto flex items-center gap-1 font-normal">
+				<span class="flex rounded-sm border border-line" role="group" aria-label="Attachment view">
+					<button type="button" class="icon-btn size-6 rounded-none" aria-label="Strip view" aria-pressed={view === 'strip'} onclick={() => setView('strip')}><LayoutGrid size={12} aria-hidden="true" /></button>
+					<button type="button" class="icon-btn size-6 rounded-none" aria-label="List view" aria-pressed={view === 'list'} onclick={() => setView('list')}><List size={12} aria-hidden="true" /></button>
+				</span>
+				<button type="button" class="btn btn-subtle h-6 px-1.5 text-xs" onclick={downloadAll} disabled={zipping}><Download size={12} aria-hidden="true" /> {zipping ? 'Zipping…' : 'Download all'}</button>
+			</span>
+		{/if}
 	</h3>
 
 	{#if notice}
@@ -145,9 +204,29 @@
 		<p class="text-sm text-muted">{canWrite ? 'No attachments yet. Drop files here or paste an image into the description or a comment.' : 'No attachments.'}</p>
 	{/if}
 
-	{#if items.length || pending.length}
+	{#if items.length && view === 'list'}
+		<table class="w-full text-sm" aria-label="Attachment list">
+			<thead class="text-left text-xs text-muted"><tr><th class="py-1 font-semibold">Name</th><th class="py-1 font-semibold">Size</th><th class="py-1"><span class="sr-only">Actions</span></th></tr></thead>
+			<tbody>
+				{#each items as a (a.id)}
+					<tr class="border-t border-line">
+						<td class="max-w-0 truncate py-1 pr-2">
+							{#if a.kind === 'file'}<a href={a.url} download={a.name} class="text-link hover:underline">{a.name}</a>{:else}<button type="button" class="text-link hover:underline" onclick={() => (open = a)}>{a.name}</button>{/if}
+						</td>
+						<td class="py-1 pr-2 whitespace-nowrap text-muted">{formatBytes(a.size)}</td>
+						<td class="py-1 text-right whitespace-nowrap">
+							<a class="icon-btn size-6" href={a.url} download={a.name} aria-label="Download {a.name}"><Download size={12} aria-hidden="true" /></a>
+							{#if oninsert && canWrite}<button type="button" class="icon-btn size-6" aria-label="Insert {a.name} into the description" onclick={() => oninsert?.(a)}><FileInput size={12} aria-hidden="true" /></button>{/if}
+							{#if canWrite}<button type="button" class="icon-btn size-6" aria-label="Delete {a.name}" disabled={deleting === a.id} onclick={() => remove(a)}><Trash2 size={12} aria-hidden="true" /></button>{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
+	{#if (items.length && view === 'strip') || pending.length}
 		<ul class="flex flex-wrap gap-2">
-			{#each items as a (a.id)}
+			{#each view === 'strip' ? items : [] as a (a.id)}
 				<li class="group relative">
 					{#if a.kind === 'image'}
 						<button type="button" class="block size-24 overflow-hidden rounded-md border border-line bg-canvas" onclick={() => (open = a)} aria-label="Open {a.name}">
@@ -175,6 +254,16 @@
 						>
 							<Trash2 size={12} aria-hidden="true" />
 						</button>
+						{#if oninsert}
+							<button
+								type="button"
+								class="icon-btn absolute -bottom-2 -right-2 size-6 rounded-full border border-line bg-raised opacity-0 shadow-overlay group-hover:opacity-100 focus-visible:opacity-100"
+								aria-label="Insert {a.name} into the description"
+								onclick={() => oninsert?.(a)}
+							>
+								<FileInput size={12} aria-hidden="true" />
+							</button>
+						{/if}
 					{/if}
 				</li>
 			{/each}

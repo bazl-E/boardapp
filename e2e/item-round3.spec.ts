@@ -237,6 +237,25 @@ test.describe('item view round 3', () => {
 		await expect(page.getByRole('menu')).toBeVisible();
 	});
 
+	test('IR-18 attachments: list view, insert into the description, download all as a zip', async ({ page }) => {
+		const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+		await openPage(page, 12);
+		const list = page.getByTestId('attachment-list');
+		await page.getByTestId('attach-input').setInputFiles([{ name: 'shot.png', mimeType: 'image/png', buffer: PNG }]);
+		await expect(list.getByRole('button', { name: 'Open shot.png' })).toBeVisible();
+		await list.getByRole('button', { name: 'List view' }).click();
+		await expect(list.getByRole('table', { name: 'Attachment list' })).toContainText('shot.png');
+		await list.getByRole('button', { name: 'Insert shot.png into the description' }).click();
+		await expect.poll(async () => (await mockItem(page, 'APP-12')).body).toContain('shot.png');
+		const download = page.waitForEvent('download');
+		await list.getByRole('button', { name: 'Download all' }).click();
+		const file = await download;
+		expect(file.suggestedFilename()).toBe('attachments.zip');
+		// The view choice is remembered.
+		await page.reload();
+		await expect(page.getByTestId('attachment-list').getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);
