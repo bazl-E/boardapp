@@ -60,7 +60,10 @@ describe('mock notifications', () => {
 describe('notification links', () => {
 	it('item page, board for sprints, key fallback', () => {
 		expect(notificationLink({ kind: 'commented', issueKey: 'APP-7', spaceKey: 'APP', number: 7 })).toBe('/s/APP/item/7');
-		expect(notificationLink({ kind: 'commented', issueKey: 'APP-web-12' })).toBe('/s/APP/item/12');
+		expect(notificationLink({ kind: 'commented', issueKey: 'APP-web-12' })).toBe('/s/APP/item/web-12');
+		// REV-17: multi-repo keys keep the repo, also when the server sends the number.
+		expect(notificationLink({ kind: 'commented', issueKey: 'APP-api-7', spaceKey: 'APP', number: 7 })).toBe('/s/APP/item/api-7');
+		expect(notificationLink({ kind: 'assigned', issueKey: 'APP-my-repo-3', spaceKey: 'APP', number: 3 })).toBe('/s/APP/item/my-repo-3');
 		expect(notificationLink({ kind: 'sprint_started', issueKey: 'Sprint 4', spaceKey: 'APP' })).toBe('/s/APP/board');
 		expect(notificationLink({ kind: 'sprint_started', issueKey: 'Sprint 4' })).toBeNull();
 	});

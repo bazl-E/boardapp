@@ -15,13 +15,14 @@
 		const m = /^(?:(.+)-)?(\d+)$/.exec(n);
 		return m ? { repo: m[1], number: Number(m[2]) } : null;
 	});
-	const cached = $derived(
-		(ctx.items ?? []).find((i) => {
-			if (String(i.number) === n) return true;
-			const repo = i.repoName.split('/')[1];
-			return `${repo}-${i.number}` === n;
-		})
-	);
+	// With a repo segment, match repo and number; a bare number means the default repo (REV-17).
+	const cached = $derived.by(() => {
+		if (!ref) return undefined;
+		const all = ctx.items ?? [];
+		if (ref.repo) return all.find((i) => i.number === ref.number && i.repoName.split('/')[1]?.toLowerCase() === ref.repo!.toLowerCase());
+		const same = all.filter((i) => i.number === ref.number);
+		return same.length > 1 ? same.find((i) => i.repo === ctx.space?.config.defaultRepo) : same[0];
+	});
 	// A shared link opens without waiting for the whole item list: fetch this one item by number.
 	const byNumber = createQuery(() => ({
 		queryKey: ['item-by-number', ctx.sid, n] as const,
