@@ -1,4 +1,5 @@
-// Download all: every attachment of a work item in one zip, built in the browser (mock files are blob: URLs).
+// Download all: every attachment of a work item in one zip, built in the browser (mock files are blob: URLs, read
+// straight from the mock store, since the CSP does not allow fetching blob: URLs).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
@@ -61,15 +62,10 @@ test.describe('attachments zip', () => {
 		const input = page.getByTestId('attach-input');
 		await input.setInputFiles([`${MEDIA}large.png`, `${MEDIA}sample.mp4`]);
 		await expect(list.getByRole('button', { name: /^Download all 2/ })).toBeVisible();
-		// Make the video's fetch fail.
+		// Make the image unavailable in the mock store (its bytes are gone, so the zip skips it).
 		await page.evaluate(() => {
-			const real = window.fetch;
-			window.fetch = (input, init) => {
-				const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-				return url.startsWith('blob:') && (window as unknown as { __zipFails?: number }).__zipFails !== 1
-					? (((window as unknown as { __zipFails?: number }).__zipFails = 1), Promise.reject(new TypeError('network down')))
-					: real(input, init);
-			};
+			const store = (window as unknown as { __mock: { attachments: { files: Map<string, Blob>; byItem: Map<string, { name: string; url: string }[]> } } }).__mock.attachments;
+			for (const list of store.byItem.values()) for (const a of list) if (a.name.endsWith('large.png')) store.files.delete(a.url);
 		});
 		const download = page.waitForEvent('download');
 		await list.getByRole('button', { name: /^Download all 2/ }).click();

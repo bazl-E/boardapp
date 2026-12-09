@@ -32,6 +32,23 @@ export interface BuiltZip {
 
 export const FAILED_LIST_NAME = 'failed-files.txt';
 
+/**
+ * Mock mode keeps uploads in memory as blob: URLs. The CSP's connect-src does not (and must not) allow blob:, so the
+ * attachment mock hands its files over here and the zip reads them directly instead of fetching the URL.
+ */
+let localFile: ((url: string) => Blob | undefined) | null = null;
+export function setLocalFileReader(fn: ((url: string) => Blob | undefined) | null): void {
+	localFile = fn;
+}
+
+function defaultFetchFile(url: string, signal?: AbortSignal): Promise<Response> {
+	if (localFile && url.startsWith('blob:')) {
+		const b = localFile(url);
+		return b ? Promise.resolve(new Response(b)) : Promise.reject(new Error('the file is no longer available'));
+	}
+	return fetch(url, { credentials: 'include', signal });
+}
+
 function abortError(): Error {
 	return new DOMException('The download was cancelled', 'AbortError');
 }
@@ -59,7 +76,7 @@ async function readChunks(res: Response, signal?: AbortSignal): Promise<Uint8Arr
  */
 export async function buildZip(sources: ZipSource[], opts: BuildZipOptions = {}): Promise<BuiltZip> {
 	const { signal, onProgress } = opts;
-	const fetchFile = opts.fetchFile ?? ((url: string, s?: AbortSignal) => fetch(url, { credentials: 'include', signal: s }));
+	const fetchFile = opts.fetchFile ?? defaultFetchFile;
 	const reserved = sources.length > 0 ? [FAILED_LIST_NAME] : [];
 	const names = uniqueNames([...reserved, ...sources.map((s) => entryName(s.name))]).slice(reserved.length);
 

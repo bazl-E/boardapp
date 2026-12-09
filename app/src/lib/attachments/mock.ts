@@ -1,6 +1,7 @@
 import { blockedReason, limitForName, safeFileName, sniffBlocked, toAttachment, type Attachment } from '@boardapp/shared/attachments';
 import { MockError } from '../mock/server';
 import { setUploadTransport, type UploadTransport } from './upload';
+import { setLocalFileReader } from './zip/build';
 
 /**
  * Attachments in mock mode (`?mock=1`). Wire it up next to the MockServer:
@@ -16,6 +17,8 @@ type Handler = (i: { params: Record<string, string>; query: Record<string, strin
 interface ServerLike {
 	routes: Record<string, Handler>;
 	signedIn?: boolean;
+	/** The attachment store (e2e tests reach it through `window.__mock.attachments`). */
+	attachments?: MockAttachments;
 }
 
 /** MockError, so the mock fetch answers with the right status and code. */
@@ -25,6 +28,8 @@ export class MockAttachments {
 	byItem = new Map<string, Attachment[]>();
 	/** Item ids the mock user may not change (tests of the read-only path). */
 	readOnly = new Set<string>();
+	/** Uploaded bytes by blob: URL, read by the zip download (it may not fetch blob: URLs). */
+	files = new Map<string, Blob>();
 
 	list(itemId: string): Attachment[] {
 		return this.byItem.get(itemId) ?? [];
@@ -44,6 +49,7 @@ export class MockAttachments {
 		const a = list.find((x) => x.id === id);
 		if (!a) return false;
 		if (a.url.startsWith('blob:')) {
+			this.files.delete(a.url);
 			try {
 				URL.revokeObjectURL(a.url);
 			} catch {
@@ -79,6 +85,7 @@ export class MockAttachments {
 			let url: string | undefined;
 			try {
 				url = URL.createObjectURL(req.body);
+				this.files.set(url, req.body);
 			} catch {
 				url = undefined;
 			}
@@ -114,5 +121,7 @@ export function installAttachmentMock(server: ServerLike, store = new MockAttach
 		server.routes[k] = h;
 	}
 	setUploadTransport(store.transport);
+	setLocalFileReader((url) => store.files.get(url));
+	server.attachments = store;
 	return store;
 }
