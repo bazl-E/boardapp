@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { featureOn } from '$lib/settings/tabs';
 	import type { Item } from '@boardapp/shared';
-	import { useQueryClient } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
@@ -64,7 +64,10 @@
 	);
 	// Card layout and colours (inventory 44).
 	const colorQueries = $derived((board.card.colors ?? []).map((c) => ({ color: c.color, match: compileMiniQuery(c.query, space, me, ctx.items ?? []) })));
-	const extrasOf = (it: Item) => cardExtras(it, board.card.fields, space);
+	// Custom fields (Item.custom) can be card fields too; only fetched when the layout names one.
+	const wantsCustom = $derived(board.card.fields.some((f) => f.startsWith('custom:')));
+	const customFieldsQ = createQuery(() => ({ queryKey: ['custom-fields', ctx.sid], queryFn: () => api('GET /spaces/:sid/custom-fields', { params: { sid: ctx.sid! } }), enabled: !!ctx.sid && wantsCustom, staleTime: 300_000 }));
+	const extrasOf = (it: Item) => cardExtras(it, board.card.fields, space, customFieldsQ.data?.fields ?? []);
 	const stripeOf = (it: Item) => cardColor(it, board.card, space, colorQueries);
 	// Collapsed columns (inventory 47), saved per board in this browser.
 	let shutCols = $state.raw<Set<string>>(new Set());

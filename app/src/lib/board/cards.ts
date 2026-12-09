@@ -1,5 +1,16 @@
 // Card layout (inventory 44): extra fields on cards and a colour stripe by type, priority, assignee or query.
-import type { Board, Item, SpaceDetail } from '@boardapp/shared';
+import type { Board, CustomField, Item, SpaceDetail } from '@boardapp/shared';
+
+/** Card field id for a GitHub Project custom field (`Item.custom`). */
+export const customCardId = (fid: string) => `custom:${fid}`;
+
+/** A custom field value as card text: option and iteration ids become their names. */
+export function customValue(f: CustomField | undefined, v: string | number | undefined): string {
+	if (v == null || v === '') return '';
+	if (f?.dataType === 'SINGLE_SELECT') return f.options?.find((o) => o.id === v)?.name ?? '';
+	if (f?.dataType === 'ITERATION') return f.iterations?.find((i) => i.id === v)?.title ?? '';
+	return String(v);
+}
 
 export const CARD_FIELDS: { id: string; label: string }[] = [
 	{ id: 'status', label: 'Status' },
@@ -30,9 +41,20 @@ function hash(s: string): number {
 }
 
 /** Extra field lines for a card, in the order the board lists them; empty values are left out. */
-export function cardExtras(item: Item, fields: string[], space: Pick<SpaceDetail, 'statuses' | 'sprints'>): { id: string; label: string; value: string }[] {
+export function cardExtras(
+	item: Item,
+	fields: string[],
+	space: Pick<SpaceDetail, 'statuses' | 'sprints'>,
+	customFields: CustomField[] = []
+): { id: string; label: string; value: string }[] {
 	const out: { id: string; label: string; value: string }[] = [];
 	for (const id of fields) {
+		if (id.startsWith('custom:')) {
+			const f = customFields.find((c) => c.id === id.slice(7));
+			const value = f ? customValue(f, item.custom?.[f.id]) : '';
+			if (value) out.push({ id, label: f!.name, value });
+			continue;
+		}
 		const label = CARD_FIELDS.find((f) => f.id === id)?.label ?? id;
 		let value = '';
 		if (id === 'status') value = space.statuses.find((s) => s.id === item.statusId)?.name ?? '';

@@ -17,6 +17,15 @@ describe('card layout (44)', () => {
 		]);
 		expect(cardExtras({ ...it0, milestone: null }, ['fixVersion'], space)).toEqual([]);
 	});
+	it('shows custom field values by name (options and iterations by their names)', () => {
+		const fields = [
+			{ id: 'F_team', name: 'Team', dataType: 'SINGLE_SELECT', options: [{ id: 'o1', name: 'Core', color: 'GRAY' }] },
+			{ id: 'F_cost', name: 'Cost', dataType: 'NUMBER' },
+			{ id: 'F_none', name: 'Empty', dataType: 'TEXT' }
+		] as never;
+		const item = { ...it0, custom: { F_team: 'o1', F_cost: 3 } } as Item;
+		expect(cardExtras(item, ['custom:F_team', 'custom:F_cost', 'custom:F_none', 'custom:F_gone'], space, fields).map((x) => `${x.label}=${x.value}`)).toEqual(['Team=Core', 'Cost=3']);
+	});
 	it('colours by type, priority, assignee or the first matching query', () => {
 		expect(cardColor(it0, { colorBy: 'none' }, space)).toBeNull();
 		expect(cardColor(it0, { colorBy: 'type' }, space)).toBe('#e03131');

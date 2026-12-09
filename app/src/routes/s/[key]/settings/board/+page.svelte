@@ -12,7 +12,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 	import { GripVertical, Lock, Plus, Trash2 } from '@lucide/svelte';
-	import { CARD_FIELDS, COLOR_BY } from '$lib/board/cards';
+	import { CARD_FIELDS, COLOR_BY, customCardId } from '$lib/board/cards';
 	import { copyBoardTo } from '$lib/board/copy';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { fetchSpace } from '$lib/queries';
@@ -23,6 +23,9 @@
 	const qc = useQueryClient();
 	const space = $derived(ctx.space!);
 	const admin = $derived(ctx.isAdmin);
+	const customFieldsQ = createQuery(() => ({ queryKey: ['custom-fields', ctx.sid], queryFn: () => api('GET /spaces/:sid/custom-fields', { params: { sid: ctx.sid! } }), enabled: !!ctx.sid, staleTime: 300_000 }));
+	/** Built-in card fields, then the space's custom fields (Start date is ours, shown in Details). */
+	const cardFieldChoices = $derived([...CARD_FIELDS, ...(customFieldsQ.data?.fields ?? []).filter((f) => f.name !== 'Start date').map((f) => ({ id: customCardId(f.id), label: f.name }))]);
 
 	type Chip = { id: string };
 	type Col = { id: string; name: string; min: number | null; max: number | null; chips: Chip[] };
@@ -243,15 +246,12 @@
 
 <svelte:head><title>Board settings · {space.name} · boardapp</title></svelte:head>
 
-<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<div class="flex flex-wrap items-center gap-x-4 text-sm text-muted">
-		<nav aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
-		<nav class="ml-auto flex gap-3" aria-label="Space settings"><span class="font-semibold text-fg" aria-current="page">Board</span><a href={`/s/${ctx.key}/settings/priorities`} class="text-link hover:underline">Priorities</a><a href={`/s/${ctx.key}/settings/labels`} class="text-link hover:underline">Labels</a></nav>
-	</div>
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-xl">Board settings</h1>
+<div class="min-h-0 flex-1 overflow-auto px-6 pb-16 max-sm:px-4">
+	<div class="settings-head">
+		<h1>Board settings</h1>
+		<p class="settings-desc">Columns, statuses, quick filters, cards and swimlanes for the {space.name} board.</p>
 		{#if admin}
-			<span class="ml-auto flex items-center gap-2">
+			<span class="settings-actions">
 				{#if others.length}<button class="btn btn-subtle" onclick={() => { copyTo = others[0]?.id ?? ''; copyOpen = true; }}>Copy to another space</button>{/if}
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span>
 					<button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
@@ -266,32 +266,35 @@
 		<ul class="mb-4 rounded-sm bg-danger-subtle px-3 py-2 text-sm text-danger-text" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
 	{/if}
 
-	<section class="mb-8">
-		<div class="mb-2 flex items-center gap-2">
-			<h2 class="text-md">Columns</h2>
-			<p class="text-sm text-muted">Drag columns to reorder them and statuses to map them. A card dropped on a column gets its first status.</p>
-			{#if admin}<button class="btn btn-secondary btn-sm ml-auto" onclick={addColumn}><Plus size={14} /> Add column</button>{/if}
+	<section class="settings-wide mb-8">
+		<div class="mb-3 flex flex-wrap items-start gap-x-4 gap-y-2">
+			<div class="min-w-0 flex-1">
+				<h2 class="mb-1 text-md">Columns</h2>
+				<p class="max-w-2xl text-sm text-muted">Drag columns to reorder them and statuses to map them. A card dropped on a column gets its first status.</p>
+			</div>
+			{#if admin}<button class="btn btn-secondary btn-sm" onclick={addColumn}><Plus size={14} /> Add column</button>{/if}
 		</div>
-		<div class="flex items-start gap-3 overflow-x-auto pb-2">
+		<div class="flex items-start gap-4 max-lg:flex-col-reverse max-lg:items-stretch">
+		<div class="min-w-0 flex-1 overflow-x-auto pb-3">
 			<div
-				class="flex items-start gap-3"
+				class="flex w-max items-start gap-3"
 				use:dndzone={{ items: cols, type: 'column', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !admin, dropTargetStyle: {} }}
 				onconsider={colsConsider}
 				onfinalize={colsFinalize}
 			>
 				{#each cols as c, ci (c.id)}
-					<div class="w-60 shrink-0 rounded-md border border-line bg-sunken p-2" aria-label={`Column ${c.name}`}>
-						<div class="mb-2 flex items-center gap-1">
-							{#if admin}<GripVertical size={14} class="shrink-0 cursor-grab text-muted" aria-hidden="true" />{/if}
-							<input class="input h-7 font-semibold" aria-label="Column name" value={c.name} disabled={!admin} oninput={(e) => setCol(ci, { name: (e.currentTarget as HTMLInputElement).value })} />
-							{#if admin}<button class="icon-btn size-7 shrink-0" aria-label={`Delete column ${c.name}`} onclick={() => removeColumn(ci)}><Trash2 size={14} /></button>{/if}
+					<div class="w-column shrink-0 rounded-md border border-line bg-sunken p-3" aria-label={`Column ${c.name}`}>
+						<div class="mb-3 flex items-center gap-1">
+							{#if admin}<GripVertical size={16} class="-ml-1 shrink-0 cursor-grab text-muted" aria-hidden="true" />{/if}
+							<input class="input min-w-0 font-semibold" aria-label="Column name" title={c.name} value={c.name} disabled={!admin} oninput={(e) => setCol(ci, { name: (e.currentTarget as HTMLInputElement).value })} />
+							{#if admin}<button class="icon-btn shrink-0" aria-label={`Delete column ${c.name}`} onclick={() => removeColumn(ci)}><Trash2 size={16} /></button>{/if}
 						</div>
-						<div class="mb-2 grid grid-cols-2 gap-2">
-							<label class="text-xs text-muted">Min <input class="input h-7" type="number" min="0" value={c.min ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { min: num((e.currentTarget as HTMLInputElement).value) })} /></label>
-							<label class="text-xs text-muted">Max <input class="input h-7" type="number" min="0" value={c.max ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { max: num((e.currentTarget as HTMLInputElement).value) })} /></label>
+						<div class="mb-3 grid grid-cols-2 gap-3">
+							<label class="block"><span class="field-label">Min</span><input class="input tabular-nums" type="number" min="0" placeholder="None" value={c.min ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { min: num((e.currentTarget as HTMLInputElement).value) })} /></label>
+							<label class="block"><span class="field-label">Max</span><input class="input tabular-nums" type="number" min="0" placeholder="None" value={c.max ?? ''} disabled={!admin} oninput={(e) => setCol(ci, { max: num((e.currentTarget as HTMLInputElement).value) })} /></label>
 						</div>
 						<div
-							class="flex min-h-16 flex-col gap-1 rounded-sm border border-dashed border-line p-1"
+							class="flex min-h-16 flex-col gap-1 rounded-sm border border-dashed border-line-strong p-1"
 							use:dndzone={{ items: c.chips, type: 'status', flipDurationMs: rendered >= 0 ? 120 : 0, dragDisabled: !admin, dropTargetStyle: {}, dropTargetClasses: ['chip-over'] }}
 							onconsider={(e) => chipsEvent(ci, e, false)}
 							onfinalize={(e) => chipsEvent(ci, e, true)}
@@ -307,7 +310,8 @@
 					</div>
 				{/each}
 			</div>
-			<div class="w-60 shrink-0 rounded-md border border-dashed border-line-strong p-2">
+		</div>
+			<div class="w-column shrink-0 rounded-md border border-dashed border-line-strong p-3 max-lg:w-auto lg:sticky lg:top-24">
 				<h3 class="mb-2 text-sm font-semibold">Unmapped statuses</h3>
 				<div
 					class="flex min-h-16 flex-col gap-1 rounded-sm p-1"
@@ -423,7 +427,7 @@
 		<p class="mb-2 text-sm text-muted">Extra fields shown on every card, and how cards are coloured.</p>
 		<fieldset class="mb-3 flex flex-wrap gap-4 text-sm" disabled={!admin}>
 			<legend class="mb-1 text-sm font-semibold">Extra fields</legend>
-			{#each CARD_FIELDS as f (f.id)}
+			{#each cardFieldChoices as f (f.id)}
 				<label class="flex items-center gap-1.5"><input type="checkbox" checked={cardFields.includes(f.id)} onchange={(e) => { cardFields = e.currentTarget.checked ? [...cardFields, f.id] : cardFields.filter((x) => x !== f.id); changed(); }} />{f.label}</label>
 			{/each}
 		</fieldset>
