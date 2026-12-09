@@ -113,6 +113,7 @@
 				<div class="text-sm text-muted">@{ui.me?.user.login}</div>
 			</div>
 			<a role="menuitem" class="menu-item" href="/settings/notifications" onclick={close}>Notification settings</a>
+			<a role="menuitem" class="menu-item" href="/settings/connected-apps" onclick={close}>Connected apps</a>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); ui.shortcutsOpen = true; }}>Keyboard shortcuts</button>
 			<div class="border-t border-line px-3 pt-2 pb-1 text-xs font-semibold text-muted" id="theme-group-label">Theme</div>
 			<div role="group" aria-labelledby="theme-group-label">
