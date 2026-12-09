@@ -274,9 +274,11 @@ async function streamAttachment(c: Context<AppEnv>, session: Session, owner: str
 		throw await errorFromResponse(res);
 	}
 	const type = typeForName(file);
+	// `?download=1` asks for a real download (the media viewer's Download button); every other header stays the same.
+	const download = c.req.query('download') === '1';
 	const out = new Headers({
 		'content-type': type,
-		'content-disposition': contentDisposition(dispositionFor(type), displayName(file)),
+		'content-disposition': contentDisposition(download ? 'attachment' : dispositionFor(type), displayName(file)),
 		'x-content-type-options': 'nosniff',
 		'cache-control': 'private, max-age=300',
 		'accept-ranges': 'bytes'

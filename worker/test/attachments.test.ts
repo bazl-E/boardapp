@@ -277,6 +277,20 @@ describe('attachments', () => {
 		expect(req.path).toContain('/contents/items/7/');
 	});
 
+	it('proxy switches to a download with ?download=1 and keeps the safe headers', async () => {
+		const { cookie } = await signIn('att11b');
+		mockGitHub().on('GET', `/repos/acme/web/contents/items/7/${FILE}?ref=${ATTACHMENTS_BRANCH}`, () => new Response(PNG, { headers: { 'content-length': String(PNG.length) } }));
+		const res = await call(`/api/attachments/acme/web/7/${FILE}?download=1`, { cookie });
+		expect(res.status).toBe(200);
+		expect(res.headers.get('content-type')).toBe('image/png');
+		expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="shot\.png"; filename\*=UTF-8''shot\.png$/);
+		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+		expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+		const other = await call(`/api/attachments/acme/web/7/${FILE}?download=0`, { cookie });
+		expect(other.headers.get('content-disposition')).toMatch(/^inline;/);
+	});
+
 	it('proxy sends other files as downloads and passes Range through (206)', async () => {
 		const { cookie } = await signIn('att12');
 		const zip = '0f8fad5b-d9cb-469f-a165-70867728950e-logs.zip';
