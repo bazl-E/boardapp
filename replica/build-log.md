@@ -130,3 +130,45 @@ worker 55 tests (7 files), shared 32, worker typecheck clean, `pnpm --filter app
 - `test/user.test.ts > versions group milestones by title across repos` failed once in a full run, then passed 3 times. It looks flaky (ordering or timing), not related to these changes.
 - Search right after creating issues can return 0 because GitHub's index lags; smoke step 17 says so.
 - `graphql-features: issue_types,sub_issues` is still sent; both features are GA, so the header is harmless but no longer needed.
+
+## 2026-12-09 12:40, app worker (app/)
+
+Commits `4fad5d7` (vitest dependency, lockfile on its own) and `fbe752b` to `1841f6f` on `main`, plus this section. Note: commit `a4cd895` also picked up the verification worker's then-untracked `app/src/routes/dev/smoke/` files because I staged `app/`; their content is unchanged.
+
+### Mock API
+- `app/src/lib/mock/`: an in-memory implementation of the shared route contract behind a fake `fetch` that plugs into `createApiClient`, so switching to the real API is one flag. Bodies are validated with the shared zod schemas, mutating calls need `X-Boardapp: 1`, errors use the `{error:{code,message,...}}` shape.
+- Seed: space `APP` (one repo), statuses To Do, In Progress, In Review, Ready for Testing, Done, five priorities, three people, 25 items (epic, story, task, bug, subtask, with parents, labels, components, a flagged bug, due dates), sprints 0 (closed), 1 (active), 2 (future), two quick filters.
+- It follows `shared/CHANGES.md`: single-item responses have `position: -1`, `/batch` results carry no items and every third call returns `retryAfter`, `PUT statuses` needs `moves` for removed options, `move_required` otherwise.
+- Turn it on with `VITE_MOCK=1` or `?mock=1` (remembered for the tab; `?mock=0` turns it off, `?mock=reset` reseeds). Data survives reloads in sessionStorage. In the console, `__mock.failNext = 'POST /items/:iid/rank'` makes the next call fail, to see a rollback. A pretend teammate (riya-k) moves a card every 45 seconds to show live updates.
+
+### Screens and flows working on the mock
+- Shell: top bar (space switcher, search, Create, bell placeholder, avatar menu with keyboard shortcuts and sign out), collapsible sidebar (drawer on phones), toasts, `c` create, `/` search, `?` shortcuts, offline banner, read-only banner, live-paused banner.
+- S01 sign in (scopes explained, `next` kept), S02 spaces list with empty and error states, S03/S04 create space (owner, repos with read-only ones disabled, name, key suggested and validated, Scrum or Kanban, step progress, retry with `spaceId`).
+- S05 board: columns from the config, cards (type and priority icons, key, points, assignees, labels, due date, sub-task progress, flagged), drag between and within columns (rank with `statusOptionId`), per-status drop zones in multi-status columns, optimistic with rollback and a toast, WIP over and under colours, active sprint with days left and Complete sprint, empty states (no sprint, no columns), inline create per column, Kanban shows all items.
+- Filters (board and backlog): text, people row with unassigned, Only my items, Recently updated, quick filter buttons (a small query matcher: `type = Bug AND priority in (High, Highest)`, `assignee = currentUser()`), Filter menu (type, priority, status, label, epic, component, version, sprint, flagged, due), Clear, count. All in the URL. On phones they fold behind a "Filters (n)" button.
+- S12 create dialog with More fields (description, assignee, priority, labels with create, sprint, points, due date, parent), Create another; new items appear without a reload.
+- S13 side panel (board, backlog, search) and full page `/s/[key]/item/[n]`: copy link, watch, open on GitHub, title inline edit, Markdown description with Preview through `/api/markdown` (DOMPurify on all `bodyHTML`), status menu, close as done, won't do or duplicate of, flag, details (assignees with Assign to me, reporter, priority, labels with create, sprint, points, due date, parent), child items with progress and Add sub-task, blocked by / blocking with an item search, comments (add, edit and delete own, @mention autocomplete, Ctrl/Cmd+Enter), activity from the timeline, delete.
+- S06 backlog: sprint containers (dates, count, points, Active badge, Start, Complete, menu with Edit and Delete), Create sprint, drag between sprints and the backlog and to rank, cmd/ctrl-click and shift-click selection, bulk bar (move to sprint, priority, assign) through `/batch` with a progress bar that pauses on `retryAfter` and re-sends rate-limited ops. S10 start or edit sprint (1 to 4 weeks or custom, dates, goal). S11 complete sprint (counts, backlog, a future sprint or a new one, progress while items move).
+- S08 board settings: columns (add, rename, delete, drag to reorder, WIP min and max), status chips dragged between columns and an unmapped panel, statuses (create with category, rename, delete with "move items to", repeating while `pendingMoves` > 0), quick filters (name, query, description), rev conflict handling (409 toast with Reload). Read-only notice for non-admins.
+- Search page (`/search?q=`), linked from the top bar.
+- Live: WebSocket to `/api/spaces/:sid/live` with backoff (1 s doubling to 30 s), after 3 failures a banner and a 60-second refetch while the tab is visible; hints invalidate items, item detail and comments, or the space; changed cards and rows flash with "Updated by <login>" when someone else made the change.
+- A 401 from any request re-checks `/me` and sends the person to sign in with `next`.
+
+### Checks
+- `pnpm --filter app typecheck` (svelte-check 0 errors), `pnpm --filter app build`, `pnpm --filter app test`: 35 Vitest tests in `app/test/` for the mock contract (responses parsed with the shared schemas), drop status resolution, filter URL encoding, optimistic rollback, `/batch` pacing and retries, position handling, key suggestion, quick filter queries, reconnect backoff.
+- Click-through on the mock with headless Chrome over CDP (a throwaway script serving `app/build` with `?mock=reset`, real mouse events for drags): F03 (new status mapped to a column, saved), F04 (drag a backlog row into Sprint 2), F05 (start a sprint with a goal), F06 (drag cards, rollback on a failed rank, open the panel, comment, assign, rename), F07 (complete into the next sprint, open items moved), F08 (`c`, More fields, created card shows on the board), plus bulk edit, status-zone drop, search, live flash, read-only, unknown space and item, Kanban, phone layout and sign out. All passed with no console errors. Screenshots checked in light and dark.
+- `pnpm -r typecheck` passes for shared, worker and app (run at 12:41).
+
+### Stubbed or rough
+- Nothing ran against the real Worker or GitHub (no sign-in allowed). Watch, labels create, members, markdown and search go through the same client and contract, so they should work, but are only proven on the mock.
+- Dragging several selected backlog rows at once is not done (use the bulk bar). Swimlanes, card colour rules, the epic and version panels, notifications and saved filters have no UI yet. Quick filter queries use a small matcher in the app, not the shared query language.
+- Workflow transition rules (restricted mode) are not enforced in the status menu or drop zones.
+- The full item page needs the space's item list to find the item by number (see contract request 2).
+
+### Contract requests
+In `app/CONTRACT-REQUESTS.md`: comment hints, item by number, positions in single-item responses, items in batch results, assignable flag on members, server-picked label colours. None blocks the UI.
+
+### How to run
+- Mock, hot reload: `VITE_MOCK=1 pnpm --filter app dev`, open http://localhost:5173.
+- Mock on any build: open the app with `?mock=1` (for example `pnpm dev`, then http://localhost:8787/?mock=1). `?mock=0` goes back to the real API.
+- Real API: `pnpm dev` (or `pnpm dev:api` plus `pnpm dev:ui`) as in the root README.
