@@ -86,6 +86,12 @@ describe('auth', () => {
 		expect((await call('/api/me', { cookie: `session=${secret}` })).status).toBe(401);
 	});
 
+	it('REV-33: cancelling on GitHub goes back to the sign-in screen, not a JSON error', async () => {
+		const res = await call('/api/auth/callback?error=access_denied&error_description=x&state=s');
+		expect(res.status).toBe(302);
+		expect(res.headers.get('location')).toBe('/?error=access_denied');
+	});
+
 	it('callback with a GitHub error does not create a session', async () => {
 		const login = await call('/api/auth/login');
 		const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
@@ -100,6 +106,11 @@ describe('auth', () => {
 		expect(safeNext('//evil.example')).toBe('/spaces');
 		expect(safeNext('/s/APP')).toBe('/s/APP');
 		expect(safeNext(undefined)).toBe('/spaces');
+		// REV-06: tab, newline and backslash tricks that browsers turn into //evil.example
+		expect(safeNext('/\t/evil.example/login')).toBe('/spaces');
+		expect(safeNext('/\n/evil.example')).toBe('/spaces');
+		expect(safeNext('/\\evil.example')).toBe('/spaces');
+		expect(safeNext('/s/APP/board?x=1#top')).toBe('/s/APP/board?x=1#top');
 	});
 
 	it('mutating routes require X-Boardapp: 1', async () => {

@@ -130,7 +130,7 @@ describe('contract requests', () => {
 			.graphql('AddComment', { addComment: { commentEdge: { node } } })
 			.graphql('EditComment', { updateIssueComment: { issueComment: node } })
 			.graphql('DeleteComment', { deleteIssueComment: { clientMutationId: null } });
-		const live = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket' } });
+		const live = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket', origin: 'http://localhost' } });
 		const ws = live.webSocket!;
 		ws.accept();
 		const got: { t: string; itemId?: string }[] = [];

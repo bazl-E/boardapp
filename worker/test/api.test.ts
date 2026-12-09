@@ -37,3 +37,29 @@ describe('api', () => {
 		expect(await decryptString(ct, env.SESSION_KEY)).toBe('gho_secret');
 	});
 });
+
+describe('REV-11: security headers', () => {
+	it('API answers (including errors) carry CSP, frame, referrer, nosniff and permissions headers', async () => {
+		const { call } = await import('./helpers');
+		for (const path of ['/api/health', '/api/me', '/api/nope']) {
+			const res = await call(path);
+			expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+			expect(res.headers.get('x-frame-options')).toBe('DENY');
+			expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+			expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+			expect(res.headers.get('permissions-policy')).toContain('camera=()');
+		}
+	});
+
+	it('pages through the Worker get the app policy with hashes for inline scripts and GitHub image hosts', async () => {
+		const { appCsp, inlineScriptHashes } = await import('../src/headers');
+		const hashes = await inlineScriptHashes('<script>boot()</script><script src="/a.js"></script>');
+		expect(hashes).toHaveLength(1);
+		const csp = appCsp(hashes);
+		expect(csp).toContain(`script-src 'self' '${hashes[0]}'`);
+		expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
+		expect(csp).toContain('https://avatars.githubusercontent.com');
+		expect(csp).toContain('https://private-user-images.githubusercontent.com');
+		expect(csp).toContain("frame-ancestors 'none'");
+	});
+});

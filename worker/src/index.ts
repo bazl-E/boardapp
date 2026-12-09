@@ -6,6 +6,7 @@ import { GitHubError } from './github';
 import './handlers';
 import { registerRoutes } from './routes';
 import { sessionMiddleware } from './session';
+import { securityHeaders } from './headers';
 
 export { SpaceRoom } from './space-room';
 
@@ -27,6 +28,7 @@ api.onError((err, c) => {
 });
 
 export const app = new Hono<AppEnv>();
+app.use('*', securityHeaders);
 app.route('/api', api);
 // Anything outside /api reaching the Worker (only possible without the assets layer) goes to the SPA.
 app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404)));

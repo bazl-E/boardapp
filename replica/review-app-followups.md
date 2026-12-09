@@ -25,3 +25,53 @@ In `app/src/routes/s/[key]/+layout.svelte`:
 ## REV-01: comment notifications no longer carry the comment text
 
 The summary is now `commented on APP-12` (no excerpt), and "created" is `added APP-13 under an item you watch` (no title). Nothing to change unless a test or the mock asserts the old text (`app/src/lib/mock/notifications.ts` line 43 still shows an excerpt; update it so the mock matches).
+
+## REV-06: same `next` check on the sign-in page
+
+`app/src/routes/+page.svelte` line 10 has the same prefix check the Worker had. Replace it with the Worker's rule (`worker/src/handlers/auth.ts`, `safeNext`): refuse any value with a control character (`\u0000` to `\u001f`, `\u007f`) or a backslash, resolve it with `new URL(next, location.origin)`, accept only when the result's `origin` equals `location.origin` and `next` does not start with `//`, and then use `pathname + search + hash`.
+
+## REV-33: show the reason when sign-in was cancelled
+
+The callback now redirects to `/?error=<code>` (for example `access_denied`) instead of answering JSON. On the sign-in page, read `error` from the URL and show "Sign-in was cancelled on GitHub. Try again when you are ready." for `access_denied` and "Sign-in did not finish. Try again." otherwise, as text (not `{@html}`).
+
+## REV-11: the same headers for the app's pages (assets layer)
+
+The Worker now sets the headers on everything it serves, but the SPA's files come from the assets layer, which does not run the Worker (`run_worker_first` is only `/api/*`). Add `app/static/_headers` (copied into `app/build`):
+
+```
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
+```
+
+and set the full script policy through SvelteKit so the inline bootstrap script gets a hash (`app/svelte.config.js`):
+
+```js
+kit: {
+  csp: {
+    mode: 'hash',
+    directives: {
+      'default-src': ['self'],
+      'script-src': ['self'],
+      'style-src': ['self', 'unsafe-inline'],
+      'img-src': ['self', 'data:', 'blob:', 'https://avatars.githubusercontent.com', 'https://private-user-images.githubusercontent.com', 'https://user-images.githubusercontent.com', 'https://*.githubusercontent.com', 'https://github.com'],
+      'font-src': ['self'],
+      'connect-src': ['self'],
+      'worker-src': ['self'],
+      'object-src': ['none'],
+      'base-uri': ['none'],
+      'form-action': ['self', 'https://github.com']
+    }
+  }
+}
+```
+
+(`frame-ancestors` is ignored in a meta tag, which is why it stays in `_headers`.) This is the same list as `worker/src/headers.ts` `appCsp()`; keep the two in step. Check in the browser that the service worker (`sw.js`) still registers and avatars and pasted images still load.
+
+## REV-20: nothing to do
+
+The live socket now needs `Origin` to be the app's origin; browsers send it on their own.

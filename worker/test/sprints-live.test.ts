@@ -151,7 +151,7 @@ describe('live', () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);
 		mockGitHub().graphql('CanRead', { node: { id: 'PVT_p1' } });
-		const res = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket' } });
+		const res = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket', origin: 'http://localhost' } });
 		expect(res.status).toBe(101);
 		const ws = res.webSocket!;
 		ws.accept();
@@ -162,11 +162,24 @@ describe('live', () => {
 		ws.close();
 	});
 
+	it('REV-20: refuses a handshake from another origin (or none)', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const gh = mockGitHub().graphql('CanRead', { node: { id: 'PVT_p1' } });
+		for (const origin of ['https://evil.example', undefined]) {
+			const headers: Record<string, string> = { upgrade: 'websocket' };
+			if (origin) headers.origin = origin;
+			const res = await call(`/api/spaces/${sid}/live`, { cookie, headers });
+			expect(res.status).toBe(403);
+		}
+		expect(gh.gqlCalls('CanRead')).toHaveLength(0);
+	});
+
 	it('refuses users who cannot read the Project', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);
 		mockGitHub().graphql('CanRead', { node: null });
-		const res = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket' } });
+		const res = await call(`/api/spaces/${sid}/live`, { cookie, headers: { upgrade: 'websocket', origin: 'http://localhost' } });
 		expect(res.status).toBe(404);
 	});
 });

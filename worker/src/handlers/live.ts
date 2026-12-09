@@ -15,8 +15,22 @@ import { compileAst, parseQuery, QueryError, toGitHubSearch, type QueryAst } fro
 
 /* ---------- live ---------- */
 
+/** Browsers always send Origin on WebSocket handshakes; it must be this Worker's origin or APP_URL's. */
+export function allowedOrigin(origin: string | undefined, requestUrl: string, appUrl?: string): boolean {
+	if (!origin) return false;
+	const ok = new Set([new URL(requestUrl).origin]);
+	try {
+		if (appUrl) ok.add(new URL(appUrl).origin);
+	} catch {
+		/* bad APP_URL: only the request origin */
+	}
+	return ok.has(origin);
+}
+
 implement('GET /spaces/:sid/live', async (c, { params, session }) => {
 	if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, 'upgrade_required', 'Expected a WebSocket upgrade');
+	// REV-20: the handshake is a GET, so the X-Boardapp check does not apply; require our own Origin.
+	if (!allowedOrigin(c.req.header('origin'), c.req.url, c.env.APP_URL)) throw new HttpError(403, 'bad_origin', 'WebSocket connections are only accepted from the app');
 	const { row } = await getSpaceRow(c, params.sid);
 	const d = await gh(session).graphql<{ node: { id: string } | null }>(DOCS.CanRead, { id: row.project_node_id }, { allowPartial: true });
 	if (!d.node?.id) throw notFound('You cannot open this space');

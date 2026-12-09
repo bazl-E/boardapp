@@ -24,10 +24,23 @@ interface OAuthState {
 	exp: number;
 }
 
-/** Only same-origin paths; anything else falls back to /spaces. */
+/**
+ * Only same-origin paths; anything else falls back to /spaces (REV-06). Control characters and
+ * backslashes are refused outright (browsers drop tab and newline in Location, so `/\t/evil`
+ * would become `//evil`), then the value is resolved against a fixed origin and must stay on it.
+ */
 export function safeNext(next: string | undefined | null): string {
-	if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/spaces';
-	return next;
+	const fallback = '/spaces';
+	if (!next || !next.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(next)) return fallback;
+	const base = 'https://boardapp.invalid';
+	let u: URL;
+	try {
+		u = new URL(next, base);
+	} catch {
+		return fallback;
+	}
+	if (u.origin !== base || next.startsWith('//')) return fallback;
+	return u.pathname + u.search + u.hash;
 }
 
 function redirectUri(c: Context<AppEnv>): string {
@@ -65,6 +78,8 @@ implement('GET /auth/login', async (c, { query }) => {
 implement('GET /auth/callback', async (c, { query }) => {
 	const raw = getCookie(c, oauthCookieName(c));
 	deleteCookie(c, oauthCookieName(c), { path: '/', secure: !isLocalHttp(c) });
+	// Cancel on GitHub's consent screen (REV-33): back to the sign-in screen with the reason.
+	if (query.error || !query.code || !query.state) return c.redirect(`/?error=${encodeURIComponent((query.error ?? 'missing_code').slice(0, 60))}`, 302);
 	if (!raw) throw new HttpError(400, 'oauth_state', 'Sign-in expired; start again');
 	let st: OAuthState;
 	try {
@@ -72,7 +87,7 @@ implement('GET /auth/callback', async (c, { query }) => {
 	} catch {
 		throw new HttpError(400, 'oauth_state', 'Sign-in state is invalid; start again');
 	}
-	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state)) throw new HttpError(400, 'oauth_state', 'Sign-in state does not match; start again');
+	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state!)) throw new HttpError(400, 'oauth_state', 'Sign-in state does not match; start again');
 
 	const res = await fetch(GITHUB_TOKEN_URL, {
 		method: 'POST',

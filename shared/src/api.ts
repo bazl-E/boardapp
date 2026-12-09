@@ -96,7 +96,8 @@ const r = <P extends z.ZodTypeAny, Q extends z.ZodTypeAny, B extends z.ZodTypeAn
 export const routes = {
 	/* ---- auth (5) ---- */
 	'GET /auth/login': r({ query: z.object({ next: z.string().optional() }), response: Redirect }),
-	'GET /auth/callback': r({ query: z.object({ code: z.string(), state: z.string() }), response: Redirect }),
+	// error: GitHub sends `error=access_denied` (no code) when the user cancels (REV-33).
+	'GET /auth/callback': r({ query: z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional() }), response: Redirect }),
 	'POST /auth/logout': r({ response: NoContent }),
 	'GET /me': r({ response: Me }),
 	'DELETE /me': r({ body: z.object({ confirm: z.literal(true) }), response: NoContent }),
