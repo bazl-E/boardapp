@@ -3,15 +3,22 @@
 	import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
 	import { ApiRequestError } from '$lib/api';
 	import { qk } from '$lib/queries';
+	import { errorText, toast } from '$lib/toast.svelte';
 	import Root from '$lib/shell/Root.svelte';
 
 	let { children } = $props();
 
 	// A 401 from any request means the session ended: re-check /me, and Root sends the person to sign in.
+	// A 429 (our API limit or GitHub's) shows one friendly toast, at most every 15 seconds, instead of silent error states.
+	let lastSlowDown = 0;
 	const queryClient: QueryClient = new QueryClient({
 		queryCache: new QueryCache({
 			onError: (e, query) => {
 				if (e instanceof ApiRequestError && e.status === 401 && query.queryKey[0] !== 'me') queryClient.invalidateQueries({ queryKey: qk.me });
+				if (e instanceof ApiRequestError && (e.status === 429 || e.code === 'rate_limited') && Date.now() - lastSlowDown > 15_000) {
+					lastSlowDown = Date.now();
+					toast(errorText(e), 'error');
+				}
 			}
 		}),
 		defaultOptions: {

@@ -151,9 +151,9 @@ export const MAX_WATCHER_CHECKS = 10;
  */
 export async function userCanReadIssue(env: Env, userId: string, issueId: string): Promise<boolean | null> {
 	const row = await env.DB.prepare(
-		'select token_ciphertext from sessions where user_id = ?1 and revoked_at is null and expires_at > ?2 order by last_seen_at desc limit 1'
+		'select token_ciphertext from sessions where user_id = ?1 and revoked_at is null and expires_at > ?2 and created_at > ?3 order by last_seen_at desc limit 1'
 	)
-		.bind(userId, new Date().toISOString())
+		.bind(userId, new Date().toISOString(), new Date(Date.now() - 30 * 86400_000).toISOString())
 		.first<{ token_ciphertext: string }>();
 	if (!row) return null;
 	try {

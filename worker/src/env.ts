@@ -19,6 +19,18 @@ export interface Env {
 	VAPID_PRIVATE_KEY?: string;
 	/** mailto: or https: contact for push services. */
 	VAPID_SUBJECT?: string;
+	/**
+	 * Optional Workers Rate Limiting bindings (free, see replica/security.md). Without them the Worker counts
+	 * requests per isolate in memory (ratelimit.ts).
+	 */
+	RATE_LIMIT_SESSION?: RateLimitBinding;
+	RATE_LIMIT_IP?: RateLimitBinding;
+	RATE_LIMIT_SIGNIN?: RateLimitBinding;
+}
+
+/** The Workers Rate Limiting binding (`ratelimits` in wrangler.jsonc). */
+export interface RateLimitBinding {
+	limit(o: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface SessionUser {
@@ -36,6 +48,8 @@ export interface Session {
 	scopes: string[];
 	expiresAt: string;
 	lastSeenAt: string;
+	/** Sign-in time (30-day absolute limit). */
+	createdAt?: string;
 }
 
 export type AppEnv = {

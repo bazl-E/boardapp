@@ -5,8 +5,17 @@ import type { AppEnv, Env, Session, SessionUser } from './env';
 
 export const SECURE_COOKIE = '__Host-session';
 export const DEV_COOKIE = 'session';
+/** Absolute maximum: a session ends 30 days after sign-in, however active it is. */
 export const SESSION_DAYS = 30;
+/** Idle timeout (sliding): a session ends 7 days after it was last used. */
+export const IDLE_DAYS = 7;
 const LAST_SEEN_EVERY_MS = 3600_000; // write last_seen_at at most hourly (D1 write budget)
+
+/** When a session used at `now` expires: 7 days idle, never past 30 days after `createdAt`. */
+export function slidingExpiry(createdAt: string, now = Date.now()): string {
+	const absolute = Date.parse(createdAt) + SESSION_DAYS * 86400_000;
+	return new Date(Math.min(now + IDLE_DAYS * 86400_000, Number.isFinite(absolute) ? absolute : now)).toISOString();
+}
 
 /** On http://localhost (and DEV_MODE) we cannot use `__Host-` (it needs Secure), so a plain name is used. */
 export function isLocalHttp(c: Context<AppEnv>): boolean {
@@ -28,6 +37,7 @@ interface SessionRow {
 	scopes: string;
 	expires_at: string;
 	last_seen_at: string;
+	created_at: string;
 	token_expires_at: string | null;
 	refresh_ciphertext: string | null;
 	user_id: string;
@@ -103,14 +113,23 @@ async function waitForRefreshedToken(env: Env, id: string, oldCiphertext: string
 
 /** Load the session for a cookie secret, or null. Does not throw on bad or expired sessions. */
 export async function loadSession(env: Env, secret: string): Promise<Session | null> {
-	const id = await sha256Hex(secret);
+	return loadSessionById(env, await sha256Hex(secret));
+}
+
+/**
+ * Load a session by its row id: live only (not revoked, inside both the idle and the absolute limit), the
+ * access token refreshed when it is about to expire. Null otherwise, also when the access token has expired
+ * and there is no refresh token. Used for the cookie and for webhook automation's consenting person.
+ */
+export async function loadSessionById(env: Env, id: string): Promise<Session | null> {
+	const now = new Date();
 	const row = await env.DB.prepare(
-		`select s.id, s.token_ciphertext, s.scopes, s.expires_at, s.last_seen_at, s.token_expires_at, s.refresh_ciphertext,
+		`select s.id, s.token_ciphertext, s.scopes, s.expires_at, s.last_seen_at, s.created_at, s.token_expires_at, s.refresh_ciphertext,
 		        u.id as user_id, u.github_id, u.login, u.name, u.avatar_url
 		   from sessions s join users u on u.id = s.user_id
-		  where s.id = ?1 and s.revoked_at is null and s.expires_at > ?2`
+		  where s.id = ?1 and s.revoked_at is null and s.expires_at > ?2 and s.created_at > ?3`
 	)
-		.bind(id, new Date().toISOString())
+		.bind(id, now.toISOString(), new Date(now.getTime() - SESSION_DAYS * 86400_000).toISOString())
 		.first<SessionRow>();
 	if (!row) return null;
 	let token: string;
@@ -121,6 +140,7 @@ export async function loadSession(env: Env, secret: string): Promise<Session | n
 	} catch {
 		return null; // key rotated or row corrupted: treat as signed out
 	}
+	if (!refreshToken && row.token_expires_at && Date.parse(row.token_expires_at) <= Date.now()) return null; // expired, cannot refresh
 	if (refreshToken && row.token_expires_at && Date.parse(row.token_expires_at) - Date.now() < REFRESH_MARGIN_MS) {
 		const fresh = await refreshAccessToken(env, refreshToken);
 		if (fresh) {
@@ -149,11 +169,12 @@ export async function loadSession(env: Env, secret: string): Promise<Session | n
 		token,
 		scopes: row.scopes ? row.scopes.split(',').map((s) => s.trim()).filter(Boolean) : [],
 		expiresAt: row.expires_at,
-		lastSeenAt: row.last_seen_at
+		lastSeenAt: row.last_seen_at,
+		createdAt: row.created_at
 	};
 }
 
-/** Middleware: sets `c.var.session` (null when signed out). Slides expiry at most hourly. */
+/** Middleware: sets `c.var.session` (null when signed out). Slides the 7-day idle expiry at most hourly, capped at 30 days. */
 export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
 	c.set('session', null);
 	const secret = readCookie(c);
@@ -162,7 +183,7 @@ export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
 		c.set('session', s);
 		if (s && Date.now() - Date.parse(s.lastSeenAt) > LAST_SEEN_EVERY_MS) {
 			const now = new Date();
-			const expires = new Date(now.getTime() + SESSION_DAYS * 86400_000).toISOString();
+			const expires = slidingExpiry(s.createdAt ?? now.toISOString(), now.getTime());
 			c.executionCtx.waitUntil(
 				c.env.DB.prepare('update sessions set last_seen_at = ?1, expires_at = ?2 where id = ?3').bind(now.toISOString(), expires, s.id).run()
 			);
@@ -179,10 +200,11 @@ export async function createSession(
 ): Promise<void> {
 	const secret = randomToken(32);
 	const id = await sha256Hex(secret);
-	const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString();
+	const createdAt = new Date().toISOString();
+	const expires = slidingExpiry(createdAt);
 	await c.env.DB.prepare(
-		`insert into sessions (id, user_id, token_ciphertext, refresh_ciphertext, token_expires_at, scopes, user_agent, expires_at)
-		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+		`insert into sessions (id, user_id, token_ciphertext, refresh_ciphertext, token_expires_at, scopes, user_agent, expires_at, created_at)
+		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
 	)
 		.bind(
 			id,
@@ -192,7 +214,8 @@ export async function createSession(
 			token.expiresAt ?? null,
 			token.scopes.join(','),
 			c.req.header('user-agent')?.slice(0, 300) ?? null,
-			expires
+			expires,
+			createdAt
 		)
 		.run();
 	setCookie(c, cookieName(c), secret, {

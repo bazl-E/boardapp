@@ -184,7 +184,16 @@ export const SpaceConfig = z.object({
 		z.object({ lead: z.string().nullable().optional(), defaultAssignee: z.string().nullable().optional(), description: z.string().nullable().optional() })
 	),
 	sharedFilters: z.array(z.object({ id: z.string(), name: z.string(), query: z.string(), owner: z.string().optional() })),
-	automation: z.object({ prOpened: z.string().nullable(), prMerged: z.string().nullable() }),
+	automation: z.object({
+		prOpened: z.string().nullable(),
+		prMerged: z.string().nullable(),
+		/**
+		 * Who agreed that webhook automation (PR rules from webhooks, smart commits) acts with their GitHub account.
+		 * Display copy only: the Worker trusts its own D1 consent row, and skips when the two disagree.
+		 * Set and cleared only through `PUT/DELETE /spaces/:sid/automation/actor`, never through a config patch.
+		 */
+		actor: z.object({ login: z.string(), consentedAt: z.string() }).nullable().optional()
+	}),
 	/** Priority option id that new items without a priority get (Priorities screen, "Set default"). Optional: older configs have none. */
 	defaultPriority: z.string().nullable().optional(),
 	/** Space details screen (optional, older configs have none). */

@@ -27,6 +27,8 @@ export function errorText(e: unknown): string {
 	if (e instanceof ApiRequestError) {
 		if (e.status === 0 || e.code === 'network') return 'You seem to be offline. Try again when you are back.';
 		if (e.code === 'rate_limited') return `GitHub asked us to slow down. Try again in ${e.retryAfter ?? 60} seconds.`;
+		// Our own API limit (120 requests a minute per session).
+		if (e.status === 429) return `That was a lot of requests in a short time. Please wait ${e.retryAfter ?? 60} seconds and try again.`;
 		return e.message || `Request failed (${e.status})`;
 	}
 	if (e instanceof TypeError) return 'Could not reach the server. Check your connection and try again.';

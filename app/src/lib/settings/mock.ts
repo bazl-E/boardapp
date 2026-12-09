@@ -2,11 +2,35 @@
 import type { CustomField } from '@boardapp/shared';
 import { MockError, type MockServer } from '../mock/server';
 import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from '../item/mock-custom';
+import { ME } from '../mock/seed';
 
 type R = Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
 
 export function installSpaceMock(server: MockServer): void {
 	const r = server.routes as R;
+
+	// Automation consent (webhook automation acts as the admin who turned it on) and the automation log.
+	type AutoSt = { automationLog?: { at: string; event: string; outcome: 'done' | 'skipped'; detail: string }[] };
+	const autoState = (sid: string) => {
+		const s = server.st(sid) as ReturnType<MockServer['st']> & AutoSt;
+		return { actor: structuredClone(s.config.automation.actor ?? null), log: structuredClone(s.automationLog ?? []) };
+	};
+	const setActor = (sid: string, actor: { login: string; consentedAt: string } | null) => {
+		const s = server.st(sid);
+		s.config = { ...s.config, automation: { ...s.config.automation, actor }, rev: s.config.rev + 1 };
+	};
+	r['GET /spaces/:sid/automation'] = ({ params }) => autoState(params.sid!);
+	r['PUT /spaces/:sid/automation/actor'] = ({ params }) => {
+		if (server.st(params.sid!).permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can run automation as themselves');
+		setActor(params.sid!, { login: ME.login, consentedAt: new Date().toISOString() });
+		return autoState(params.sid!);
+	};
+	r['DELETE /spaces/:sid/automation/actor'] = ({ params }) => {
+		const s = server.st(params.sid!);
+		if (s.permission !== 'admin' && s.config.automation.actor?.login !== ME.login) throw new MockError(403, 'forbidden', 'Only space admins can turn this off');
+		setActor(params.sid!, null);
+		return autoState(params.sid!);
+	};
 
 	r['DELETE /spaces/:sid'] = ({ params }) => {
 		const s = server.st(params.sid!);

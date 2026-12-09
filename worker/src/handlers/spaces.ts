@@ -361,7 +361,13 @@ export async function updateConfig(c: Context<AppEnv>, s: SpaceCtx, change: (cfg
 implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
 	if (body.patch.key && body.patch.key.toUpperCase() !== s.row.key.toUpperCase()) await assertKeyFree(c, body.patch.key, s.row.id);
-	const config = await updateConfig(c, s, (cfg) => ({ ...cfg, ...body.patch }), body.rev);
+	// `automation.actor` (webhook automation consent) only changes through /automation/actor, never here.
+	const config = await updateConfig(
+		c,
+		s,
+		(cfg) => ({ ...cfg, ...body.patch, automation: body.patch.automation ? { ...body.patch.automation, actor: cfg.automation.actor ?? null } : cfg.automation }),
+		body.rev
+	);
 	if (body.patch.key && body.patch.key !== s.row.key) await c.env.DB.prepare('update spaces set key = ?1 where id = ?2').bind(body.patch.key, s.row.id).run();
 	return { config };
 });

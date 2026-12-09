@@ -3,6 +3,8 @@ import { routes, type RouteKey } from '@boardapp/shared/api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encryptString, randomToken, sha256Hex } from '../src/crypto';
 import { app } from '../src/index';
+import { memoryLimiter } from '../src/ratelimit';
+import { seedSpace } from './fixtures';
 import { KNOWN_TOKENS, assertNoTokenLeak, call, json, mockGitHub } from './helpers';
 
 /**
@@ -91,6 +93,7 @@ describe('token safety', () => {
 			const { method, path } = pathFor(key);
 			const q = key === 'POST /items/:iid/attachments' ? '?name=a.png' : key.includes('/changes') ? '?since=2026-01-01T00:00:00Z' : '';
 			const headers: Record<string, string> = key === 'POST /items/:iid/attachments' ? { 'content-type': 'image/png' } : {};
+			memoryLimiter.reset(); // the sweep makes more calls than one session may per minute
 			// helpers.call throws on a leak (body or any header); check explicitly too.
 			const res = await call('/api' + path + q, { method, cookie, body: sampleBody(key), headers });
 			const text = (await res.text()) + JSON.stringify([...res.headers]);
@@ -98,6 +101,55 @@ describe('token safety', () => {
 			expect(text, key).not.toContain(REFRESH);
 			expect(res.headers.get('x-echo-auth'), key).toBeNull();
 		}
+	});
+
+	it('routes added in round 3 (custom fields, presence, automation, import, attachments download) never leak, with valid input and a real space', async () => {
+		const { cookie } = await signInWithRefresh('tok-round3');
+		const uid = (await env.DB.prepare("select id from users where login = 'tok-round3'").first<{ id: string }>())!.id;
+		const sid = await seedSpace(uid);
+		await env.DB.prepare('insert into automation_consent (space_id, user_id, login, consented_at) values (?1, ?2, ?3, ?4)').bind(sid, uid, 'tok-round3', new Date().toISOString()).run();
+		echoingGitHub();
+		const file = '0f8fad5b-d9cb-469f-a165-70867728950e-a.png';
+		const cases: [string, string, unknown?][] = [
+			['GET', `/spaces/${sid}/custom-fields`],
+			['POST', `/spaces/${sid}/fields`, { name: 'Team', dataType: 'TEXT' }],
+			['PATCH', `/spaces/${sid}/fields/F_1`, { name: 'Squad' }],
+			['DELETE', `/spaces/${sid}/fields/F_1`],
+			['PUT', `/items/I_1/presence`, { sid }],
+			['PUT', `/items/I_1/presence`, { sid, leave: true }],
+			['GET', `/spaces/${sid}/automation`],
+			['PUT', `/spaces/${sid}/automation/actor`],
+			['DELETE', `/spaces/${sid}/automation/actor`],
+			['POST', `/spaces/${sid}/items`, { repo: 'R_1', title: 'Imported', clientRequestId: crypto.randomUUID(), assignees: ['bob'], labels: ['x'] }],
+			['GET', `/items/I_1/attachments`],
+			['GET', `/attachments/acme/web/1/${file}`],
+			['GET', `/attachments/acme/web/1/${file}?download=1`],
+			['DELETE', `/items/I_1/attachments/${file}`],
+			['PATCH', `/spaces/${sid}/config`, { rev: 1, patch: { automation: { prOpened: null, prMerged: null } } }]
+		];
+		for (const [method, path, body] of cases) {
+			memoryLimiter.reset();
+			const res = await call('/api' + path, { method, cookie, body: body === undefined ? undefined : json(body) });
+			expect(res.status, path).not.toBe(400); // valid input: the handler really ran
+			const text = (await res.text()) + JSON.stringify([...res.headers]);
+			expect(text, path).not.toContain(ACCESS);
+			expect(text, path).not.toContain(REFRESH);
+			expect(res.headers.get('x-echo-auth'), path).toBeNull();
+		}
+		// Webhook automation with a consenting person, GitHub failing loudly: nothing reaches the response or the log.
+		const payload = json({ action: 'closed', repository: { full_name: 'acme/web' }, pull_request: { number: 3, body: 'Fixes #1', merged: true } });
+		const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+		const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+		await call('/api/webhooks/github', {
+			method: 'POST',
+			csrf: false,
+			body: payload,
+			headers: { 'x-github-event': 'pull_request', 'x-github-delivery': crypto.randomUUID(), 'x-hub-signature-256': `sha256=${sig}` }
+		});
+		const log = JSON.stringify((await env.DB.prepare('select * from automation_log where space_id = ?1').bind(sid).all()).results);
+		expect(log).toContain('can no longer open'); // the failure was logged, as our own words
+		expect(log).not.toContain(ACCESS);
+		expect(log).not.toContain(REFRESH);
 	});
 
 	it('the suite-wide leak scanner catches a token in a body or a header', async () => {

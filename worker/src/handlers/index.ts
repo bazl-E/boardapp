@@ -15,3 +15,4 @@ import './items-archive';
 import './items-social';
 import './space-admin';
 import './space-fields';
+import './automation';

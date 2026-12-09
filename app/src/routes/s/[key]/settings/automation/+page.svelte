@@ -1,6 +1,6 @@
 <!-- Space settings: development automation. Pull request rules and smart commits. Admin only. -->
 <script lang="ts">
-	import { useQueryClient } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { qk } from '$lib/queries';
 	import { getSpaceCtx } from '$lib/ui.svelte';
@@ -14,6 +14,29 @@
 	const admin = $derived(ctx.isAdmin);
 	const sid = $derived(space.id);
 	const slug = (n: string) => n.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+	// Webhook automation acts with ONE person's GitHub account, only after they turn it on here.
+	const autoKey = $derived(['automation', sid] as const);
+	const autoQ = createQuery(() => ({ queryKey: autoKey, queryFn: () => api('GET /spaces/:sid/automation', { params: { sid } }) }));
+	const meQ = createQuery(() => ({ queryKey: qk.me, queryFn: () => api('GET /me') }));
+	const actor = $derived(autoQ.data?.actor ?? null);
+	const myLogin = $derived(meQ.data?.user.login ?? '');
+	const actorIsMe = $derived(!!actor && actor.login.toLowerCase() === myLogin.toLowerCase());
+	let consentBusy = $state(false);
+	async function setConsent(on: boolean) {
+		consentBusy = true;
+		try {
+			const next = on ? await api('PUT /spaces/:sid/automation/actor', { params: { sid } }) : await api('DELETE /spaces/:sid/automation/actor', { params: { sid } });
+			qc.setQueryData(autoKey, next);
+			await qc.invalidateQueries({ queryKey: qk.space(sid) });
+			toast(on ? 'Automation from GitHub events now runs as you' : 'Automation from GitHub events is off', 'success');
+		} catch (e) {
+			toastError(e, 'Could not change who automation runs as');
+		} finally {
+			consentBusy = false;
+		}
+	}
+	const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 	let prOpened = $state('');
 	let prMerged = $state('');
@@ -67,6 +90,54 @@
 	{#if !admin}
 		<p class="mb-4 flex items-center gap-2 rounded-sm bg-info-subtle px-3 py-2 text-sm text-info-text" role="status"><Lock size={14} /> Only space admins can change automation.</p>
 	{/if}
+
+	<section class="mb-8 flex max-w-xl flex-col gap-3" aria-labelledby="au-actor">
+		<h2 id="au-actor" class="text-base font-semibold">Automation from GitHub events</h2>
+		<p class="text-sm text-muted">
+			When GitHub tells us a pull request was opened or merged, or commits were pushed, nobody is signed in to make the change. So these rules only run
+			when a space admin agrees that the changes are made with <strong>their</strong> GitHub account. Moved work items and smart commit comments then show
+			that person's name on GitHub, and each move adds a comment such as "Moved by automation (PR #12 merged)". It stops by itself when that person has no
+			active session here or loses write access. Spaces without webhooks still apply pull request rules while someone with write access has the board open,
+			as that person.
+		</p>
+		{#if autoQ.isPending}
+			<p class="text-sm text-muted">Loading…</p>
+		{:else if autoQ.isError}
+			<p class="text-sm text-danger-text">Could not load the automation settings.</p>
+		{:else}
+			<label class="flex items-start gap-2 text-sm">
+				<input
+					type="checkbox"
+					checked={actorIsMe}
+					disabled={!admin || consentBusy || (!!actor && !actorIsMe)}
+					onchange={(e) => setConsent((e.currentTarget as HTMLInputElement).checked)}
+				/>
+				<span>Run automation from GitHub events as me{myLogin ? ` (@${myLogin})` : ''}</span>
+			</label>
+			{#if actor}
+				<p class="text-sm" role="status">
+					Runs as <strong>@{actor.login}</strong> since {when(actor.consentedAt)}.
+					{#if !actorIsMe && admin}
+						<button class="btn btn-subtle ml-1" disabled={consentBusy} onclick={() => setConsent(false)}>Turn off</button>
+						<button class="btn btn-subtle" disabled={consentBusy} onclick={() => setConsent(true)}>Run as me instead</button>
+					{/if}
+				</p>
+			{:else}
+				<p class="text-sm text-muted" role="status">Off. Pull request rules from webhooks and smart commits do nothing.</p>
+			{/if}
+			{#if autoQ.data?.log.length}
+				<h3 class="mt-2 text-sm font-semibold">Recent automation</h3>
+				<ul class="flex flex-col gap-1 text-sm" aria-label="Automation log">
+					{#each autoQ.data.log as e, i (i)}
+						<li>
+							<span class="text-muted">{when(e.at)}</span> · {e.event}:
+							<span class={e.outcome === 'skipped' ? 'text-warning-text' : ''}>{e.outcome === 'skipped' ? 'skipped: ' : ''}{e.detail}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/if}
+	</section>
 
 	<section class="mb-8 flex max-w-xl flex-col gap-3" aria-labelledby="au-pr">
 		<h2 id="au-pr" class="text-base font-semibold">Pull requests</h2>

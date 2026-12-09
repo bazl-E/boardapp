@@ -6,14 +6,18 @@
  * - Smart commits (config.smartCommits) from push webhooks: `APP-12 #comment Looks good`, `APP-12 #done`,
  *   `APP-12 #in-progress` (any status, by its name in lower case with dashes).
  *
- * Webhook deliveries have no signed-in user, so they act with the space creator's most recent live session
- * token (the person who set the space up and its webhooks). Without one the delivery only sends live hints.
+ * Webhook deliveries have no signed-in user. They act ONLY when a space admin turned on "Run automation from
+ * GitHub events as me" (D1 `automation_consent`), and then only with that person's own live session, after
+ * checking they can still write to the repo. Every automated change leaves a comment on the issue, and every
+ * action or skip is written to the automation log shown on the Automation screen. Poll-mode rules run in the
+ * viewer's own session, for viewers with write access.
  */
 import { parseKey } from '@boardapp/shared/keys';
+import type { AutomationState } from '@boardapp/shared/api';
 import type { StatusOption } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
-import { decryptString } from './crypto';
 import type { AppEnv, Env, Session } from './env';
+import { loadSessionById, SESSION_DAYS } from './session';
 import { categoryOf, loadSpace, projectItemOf, statuses, toItem, type SpaceCtx } from './space';
 import { DOCS } from './gql-docs';
 import { settleStatus, writeField } from './handlers/items';
@@ -70,53 +74,110 @@ export function statusForSlug(list: StatusOption[], slug: string): StatusOption 
 	return list.find((o) => statusSlug(o.name) === slug);
 }
 
-/* ---------- acting ---------- */
+/* ---------- consent, actor session and log ---------- */
 
-/** The space creator's most recent live session, for webhook-driven writes. */
-export async function creatorSession(env: Env, spaceId: string): Promise<Session | null> {
-	const row = await env.DB.prepare(
-		`select s.id, s.token_ciphertext, s.scopes, s.expires_at, s.last_seen_at, s.token_expires_at,
-		        u.id as user_id, u.github_id, u.login, u.name, u.avatar_url
-		   from spaces sp join sessions s on s.user_id = sp.created_by join users u on u.id = s.user_id
-		  where sp.id = ?1 and s.revoked_at is null and s.expires_at > ?2
-		    and (s.token_expires_at is null or s.token_expires_at > ?2)
-		  order by s.last_seen_at desc limit 1`
-	)
-		.bind(spaceId, new Date().toISOString())
-		.first<{ id: string; token_ciphertext: string; scopes: string; expires_at: string; last_seen_at: string; user_id: string; github_id: number; login: string; name: string | null; avatar_url: string | null }>();
-	if (!row) return null;
+/** Newest automation log entries kept per space. */
+export const AUTOMATION_LOG_KEEP = 50;
+
+/** Record what automation did or skipped (best effort: the log never breaks automation). */
+export async function logAutomation(env: Env, spaceId: string, event: string, outcome: 'done' | 'skipped', detail: string): Promise<void> {
 	try {
-		const token = await decryptString(row.token_ciphertext, env.SESSION_KEY);
-		return {
-			id: row.id,
-			user: { id: row.user_id, githubId: row.github_id, login: row.login, name: row.name, avatarUrl: row.avatar_url },
-			token,
-			scopes: row.scopes ? row.scopes.split(',').map((x) => x.trim()) : [],
-			expiresAt: row.expires_at,
-			lastSeenAt: row.last_seen_at
-		};
-	} catch {
-		return null;
+		await env.DB.batch([
+			env.DB.prepare('insert into automation_log (space_id, at, event, outcome, detail) values (?1, ?2, ?3, ?4, ?5)').bind(
+				spaceId,
+				new Date().toISOString(),
+				event.slice(0, 120),
+				outcome,
+				detail.slice(0, 300)
+			),
+			env.DB.prepare('delete from automation_log where space_id = ?1 and id not in (select id from automation_log where space_id = ?1 order by id desc limit ?2)').bind(
+				spaceId,
+				AUTOMATION_LOG_KEEP
+			)
+		]);
+	} catch (e) {
+		console.warn('automation log failed', String(e));
 	}
 }
 
+export interface Consent {
+	userId: string;
+	login: string;
+	consentedAt: string;
+}
+
+export async function readConsent(env: Env, spaceId: string): Promise<Consent | null> {
+	const r = await env.DB.prepare('select user_id, login, consented_at from automation_consent where space_id = ?1')
+		.bind(spaceId)
+		.first<{ user_id: string; login: string; consented_at: string }>();
+	return r ? { userId: r.user_id, login: r.login, consentedAt: r.consented_at } : null;
+}
+
+export async function automationState(env: Env, spaceId: string): Promise<AutomationState> {
+	const consent = await readConsent(env, spaceId);
+	const log = await env.DB.prepare('select at, event, outcome, detail from automation_log where space_id = ?1 order by id desc limit 20')
+		.bind(spaceId)
+		.all<{ at: string; event: string; outcome: 'done' | 'skipped'; detail: string }>();
+	return { actor: consent ? { login: consent.login, consentedAt: consent.consentedAt } : null, log: log.results };
+}
+
+export type ActorResult = { off: true } | { skip: string; consent: Consent } | { session: Session; consent: Consent };
+
+/**
+ * The session webhook automation may act with: a live session (not revoked, inside the idle and absolute
+ * limits, token refreshed when needed) of the ONE person who consented on the Automation screen.
+ * `off`: nobody consented (automation from GitHub events does nothing). `skip`: consent exists but no usable
+ * session. Never anyone else's token, whoever created the space.
+ */
+export async function actorSession(env: Env, spaceId: string): Promise<ActorResult> {
+	const consent = await readConsent(env, spaceId);
+	if (!consent) return { off: true };
+	const now = Date.now();
+	const rows = await env.DB.prepare(
+		`select id from sessions where user_id = ?1 and revoked_at is null and expires_at > ?2 and created_at > ?3
+		  order by last_seen_at desc limit 3`
+	)
+		.bind(consent.userId, new Date(now).toISOString(), new Date(now - SESSION_DAYS * 86400_000).toISOString())
+		.all<{ id: string }>();
+	for (const r of rows.results) {
+		const session = await loadSessionById(env, r.id);
+		if (session) return { session, consent };
+	}
+	return { skip: `no active session for ${consent.login}`, consent };
+}
+
+const WRITE_PERMS = new Set(['WRITE', 'MAINTAIN', 'ADMIN']);
+
+/** Does this session (still) have write access to the repo, and can it update the Project? */
+export function canWriteRepo(s: SpaceCtx, repoFullName: string): boolean {
+	if (!s.project.viewerCanUpdate) return false;
+	const r = s.project.repositories.nodes.find((x) => x.nameWithOwner.toLowerCase() === repoFullName.toLowerCase());
+	return !!r && WRITE_PERMS.has(String(r.viewerPermission ?? ''));
+}
+
+/* ---------- acting ---------- */
+
 /**
  * Move issues to a status: skips items already there, items that would move backwards out of done when
- * `forwardOnly`, and moves the workflow does not allow. Returns the issue ids moved.
+ * `forwardOnly`, moves the workflow does not allow, and repos the acting session cannot write to.
+ * With `note`, each moved issue gets a comment saying so ("Moved by automation (PR #12 merged)"), so the
+ * change is visible on GitHub. Returns the issue ids moved.
  */
-export async function moveIssues(s: SpaceCtx, issueIds: string[], statusId: string, forwardOnly = true): Promise<string[]> {
+export async function moveIssues(s: SpaceCtx, issueIds: string[], statusId: string, forwardOnly = true, note?: string): Promise<string[]> {
 	if (!statuses(s).some((o) => o.id === statusId)) return [];
 	const moved: string[] = [];
 	for (const id of issueIds) {
 		const issue = s.issues[id];
 		const pi = issue ? projectItemOf(s, issue) : null;
 		if (!issue || !pi) continue;
+		if (!canWriteRepo(s, issue.repository.nameWithOwner)) continue;
 		const item = toItem(s.config, s.keyRepos, issue, pi);
 		if (item.statusId === statusId) continue;
 		if (forwardOnly && categoryOf(s, item.statusId) === 'done') continue;
 		if (transitionError(s, item.type, item.statusId, statusId)) continue;
 		const change = await writeField(s, issue, pi, { field: 'status', value: statusId });
 		await settleStatus(s, id, statusId, !!change);
+		if (note) await s.github.rest('POST', `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}/comments`, { body: note });
 		moved.push(id);
 	}
 	return moved;
@@ -137,6 +198,36 @@ export async function resolveRefs(s: SpaceCtx, refs: { repo: string; number: num
 	return ids;
 }
 const present = (ids: (string | null)[]) => [...new Set(ids.filter((x): x is string => !!x))];
+const statusName = (s: SpaceCtx, id: string) => statuses(s).find((o) => o.id === id)?.name ?? id;
+const refOf = (s: SpaceCtx, id: string) => {
+	const i = s.issues[id];
+	return i ? `${i.repository.nameWithOwner}#${i.number}` : id;
+};
+
+/**
+ * Load the space as the consenting person and run the shared checks: the Project still opens for them, the
+ * config still names them (someone may have cleared it on github.com), they can still update the Project.
+ * Logs the reason and returns null otherwise.
+ */
+async function loadAsActor(c: Context<AppEnv>, spaceId: string, event: string, actor: { session: Session; consent: Consent }, iids: string[] = []): Promise<SpaceCtx | null> {
+	const { session, consent } = actor;
+	let s: SpaceCtx;
+	try {
+		s = await loadSpace(c, session, spaceId, iids);
+	} catch {
+		await logAutomation(c.env, spaceId, event, 'skipped', `${consent.login} can no longer open the space's Project`);
+		return null;
+	}
+	if (s.config.automation.actor?.login?.toLowerCase() !== consent.login.toLowerCase()) {
+		await logAutomation(c.env, spaceId, event, 'skipped', `the space settings no longer name ${consent.login} as the automation account`);
+		return null;
+	}
+	if (!s.project.viewerCanUpdate) {
+		await logAutomation(c.env, spaceId, event, 'skipped', `${consent.login} no longer has write access to the Project`);
+		return null;
+	}
+	return s;
+}
 
 /* ---------- webhook entry points ---------- */
 
@@ -146,24 +237,46 @@ interface PrPayload {
 	pull_request?: { title?: string; body?: string | null; merged?: boolean; draft?: boolean; html_url?: string; number?: number };
 }
 
-/** `pull_request` delivery: apply the space's PR rules. */
+/** At most this many issues per PR (each is a move of two or three subrequests plus a comment). */
+const PR_REFS = 8;
+
+/** `pull_request` delivery: apply the space's PR rules, as the consenting person only. */
 export async function applyPullRequest(c: Context<AppEnv>, spaceId: string, p: PrPayload): Promise<string[]> {
 	const pr = p.pull_request;
 	const repo = p.repository?.full_name;
 	if (!pr || !repo) return [];
 	const kind = p.action === 'closed' && pr.merged ? 'merged' : ['opened', 'reopened', 'ready_for_review'].includes(p.action ?? '') && !pr.draft ? 'opened' : null;
 	if (!kind) return [];
-	const session = await creatorSession(c.env, spaceId);
-	if (!session) return [];
 	const refs = closingRefs(`${pr.title ?? ''}\n${pr.body ?? ''}`).map((r) => ({ repo: r.repo ?? repo, number: r.number }));
 	if (!refs.length) return [];
-	let s = await loadSpace(c, session, spaceId);
+	const label = `PR #${pr.number ?? '?'} ${kind}`;
+	const event = `${label} in ${repo}`;
+	const actor = await actorSession(c.env, spaceId);
+	if ('off' in actor) return [];
+	if ('skip' in actor) {
+		await logAutomation(c.env, spaceId, event, 'skipped', actor.skip);
+		return [];
+	}
+	let s = await loadAsActor(c, spaceId, event, actor);
+	if (!s) return [];
 	const target = kind === 'merged' ? s.config.automation.prMerged : s.config.automation.prOpened;
 	if (!target) return [];
-	const ids = present(await resolveRefs(s, refs));
+	const ids = present(await resolveRefs(s, refs, PR_REFS));
 	if (!ids.length) return [];
-	s = await loadSpace(c, session, spaceId, ids);
-	return moveIssues(s, ids, target, true);
+	s = await loadAsActor(c, spaceId, event, actor, ids);
+	if (!s) return [];
+	const moved: string[] = [];
+	for (const id of ids) {
+		const issue = s.issues[id];
+		if (issue && !canWriteRepo(s, issue.repository.nameWithOwner)) {
+			await logAutomation(c.env, spaceId, event, 'skipped', `${actor.consent.login} has no write access to ${issue.repository.nameWithOwner}`);
+			continue;
+		}
+		const done = await moveIssues(s, [id], target, true, `Moved by automation (${label})`);
+		if (done.length) await logAutomation(c.env, spaceId, event, 'done', `moved ${refOf(s, id)} to ${statusName(s, target)} as ${actor.consent.login}`);
+		moved.push(...done);
+	}
+	return moved;
 }
 
 interface PushPayload {
@@ -171,83 +284,125 @@ interface PushPayload {
 	commits?: { id: string; message: string; author?: { username?: string; name?: string } }[];
 }
 
-/** `push` delivery: smart commits. At most 20 commands per push (subrequest budget). */
+/** Smart commit commands per push (subrequest budget: each is a comment and/or a move plus its comment). */
+const SMART_COMMANDS = 10;
+
+/** `push` delivery: smart commits, as the consenting person only. */
 export async function applySmartCommits(c: Context<AppEnv>, spaceId: string, p: PushPayload): Promise<{ comments: number; moved: string[] }> {
 	const repo = p.repository?.full_name;
 	const res = { comments: 0, moved: [] as string[] };
 	if (!repo || !p.commits?.length) return res;
 	const keyRow = await c.env.DB.prepare('select key from spaces where id = ?1').bind(spaceId).first<{ key: string }>();
 	if (!keyRow) return res;
-	const cmds = p.commits.flatMap((cm) => parseSmartCommits(cm.message, keyRow.key).map((x) => ({ ...x, sha: cm.id, by: cm.author?.username ?? cm.author?.name ?? 'someone' }))).slice(0, 20);
+	const cmds = p.commits
+		.flatMap((cm) => parseSmartCommits(cm.message, keyRow.key).map((x) => ({ ...x, sha: cm.id, by: cm.author?.username ?? cm.author?.name ?? 'someone' })))
+		.slice(0, SMART_COMMANDS);
 	if (!cmds.length) return res;
-	const session = await creatorSession(c.env, spaceId);
-	if (!session) return res;
-	let s = await loadSpace(c, session, spaceId);
-	if (!s.config.smartCommits) return res;
+	const event = `push to ${repo} (commit ${cmds[0]!.sha.slice(0, 7)})`;
+	const actor = await actorSession(c.env, spaceId);
+	if ('off' in actor) return res;
+	if ('skip' in actor) {
+		await logAutomation(c.env, spaceId, event, 'skipped', actor.skip);
+		return res;
+	}
+	const first = await loadAsActor(c, spaceId, event, actor);
+	if (!first || !first.config.smartCommits) return res;
 	const refs = cmds.map((x) => {
 		const k = parseKey(x.key)!;
-		const r = k.repoName ? s.repos.find((y) => y.repo_full_name.split('/')[1]!.toLowerCase() === k.repoName!.toLowerCase())?.repo_full_name : (s.repos.length === 1 ? s.repos[0]!.repo_full_name : repo);
+		const r = k.repoName
+			? first.repos.find((y) => y.repo_full_name.split('/')[1]!.toLowerCase() === k.repoName!.toLowerCase())?.repo_full_name
+			: first.repos.length === 1
+				? first.repos[0]!.repo_full_name
+				: repo;
 		return { ...x, repo: r ?? repo, number: k.number };
 	});
-	const ids = await resolveRefs(s, refs, 20);
+	const ids = await resolveRefs(first, refs, SMART_COMMANDS);
 	if (!present(ids).length) return res;
-	s = await loadSpace(c, session, spaceId, present(ids));
+	const s = await loadAsActor(c, spaceId, event, actor, present(ids));
+	if (!s) return res;
 	const list = statuses(s);
 	for (const [i, cmd] of refs.entries()) {
 		const id = ids[i];
 		if (!id) continue;
 		const issue = s.issues[id];
 		if (!issue) continue;
+		const ev = `commit ${cmd.sha.slice(0, 7)} by ${cmd.by}`;
+		if (!canWriteRepo(s, issue.repository.nameWithOwner)) {
+			await logAutomation(c.env, spaceId, ev, 'skipped', `${actor.consent.login} has no write access to ${issue.repository.nameWithOwner}`);
+			continue;
+		}
 		if (cmd.comment) {
-			await s.github.rest('POST', `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}/comments`, { body: `${cmd.comment}\n\n_From commit ${cmd.sha.slice(0, 7)} by ${cmd.by}._` });
+			await s.github.rest('POST', `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}/comments`, {
+				body: `${cmd.comment}\n\n_Posted by automation from commit ${cmd.sha.slice(0, 7)} by ${cmd.by}._`
+			});
 			res.comments++;
+			await logAutomation(c.env, spaceId, ev, 'done', `commented on ${refOf(s, id)} as ${actor.consent.login}`);
 		}
 		const st = cmd.statusSlug ? statusForSlug(list, cmd.statusSlug) : undefined;
-		if (st) res.moved.push(...(await moveIssues(s, [id], st.id, false)));
+		if (st) {
+			const done = await moveIssues(s, [id], st.id, false, `Moved by automation (${ev})`);
+			if (done.length) await logAutomation(c.env, spaceId, ev, 'done', `moved ${refOf(s, id)} to ${st.name} as ${actor.consent.login}`);
+			res.moved.push(...done);
+		}
 	}
 	return res;
 }
 
 /* ---------- poll mode ---------- */
 
-/** Most moves one changes poll makes (each move is two or three subrequests). */
+/** Most moves one changes poll makes (each move is two or three subrequests plus a comment). */
 export const POLL_MOVES = 4;
 
-type PrState = { state: 'OPEN' | 'CLOSED' | 'MERGED'; merged: boolean; isDraft: boolean };
+type PrState = { number?: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; merged: boolean; isDraft: boolean };
 
-/** The status a PR rule asks for, from the linked PR states: merged wins over open. */
-export function prRuleTarget(prs: PrState[], rules: { prOpened: string | null; prMerged: string | null }): string | null {
-	if (rules.prMerged && prs.some((p) => p.merged || p.state === 'MERGED')) return rules.prMerged;
-	if (rules.prOpened && prs.some((p) => p.state === 'OPEN' && !p.isDraft)) return rules.prOpened;
+/** The status a PR rule asks for, from the linked PR states (merged wins over open), with the PR and what happened to it. */
+export function prRuleTarget(
+	prs: PrState[],
+	rules: { prOpened: string | null; prMerged: string | null }
+): { statusId: string; pr: number | null; kind: 'opened' | 'merged' } | null {
+	const merged = prs.find((p) => p.merged || p.state === 'MERGED');
+	if (rules.prMerged && merged) return { statusId: rules.prMerged, pr: merged.number ?? null, kind: 'merged' };
+	const open = prs.find((p) => p.state === 'OPEN' && !p.isDraft);
+	if (rules.prOpened && open) return { statusId: rules.prOpened, pr: open.number ?? null, kind: 'opened' };
 	return null;
 }
 
 /**
  * Changes poll for spaces without webhooks: for the changed issues in to-do and in-progress statuses, read the
- * states of the PRs that close them and apply the PR rules. Budget: one load, one PR read, POLL_MOVES moves.
+ * states of the PRs that close them and apply the PR rules. Runs in the viewer's own session, and only for
+ * viewers with write access (the Project and the issue's repo). Budget: one load, one PR read, POLL_MOVES moves.
  */
 export async function applyPrRulesOnPoll(c: Context<AppEnv>, session: Session, spaceId: string, changedIds: string[]): Promise<string[]> {
 	if (!changedIds.length) return [];
 	const s = await loadSpace(c, session, spaceId, changedIds.slice(0, 20));
 	const rules = s.config.automation;
 	if (!rules.prOpened && !rules.prMerged) return [];
+	if (!s.project.viewerCanUpdate) return [];
 	const open = changedIds.filter((id) => {
 		const issue = s.issues[id];
 		const pi = issue ? projectItemOf(s, issue) : null;
-		if (!issue || !pi) return false;
+		if (!issue || !pi || !canWriteRepo(s, issue.repository.nameWithOwner)) return false;
 		const cat = categoryOf(s, toItem(s.config, s.keyRepos, issue, pi).statusId);
 		return cat === 'todo' || cat === 'inprogress';
 	});
 	if (!open.length) return [];
-	const d = await s.github.graphql<{ nodes: ({ id?: string; closedByPullRequestsReferences?: { nodes: (PrState | null)[] } } | null)[] }>(DOCS.LinkedPrStates, { ids: open }, { allowPartial: true });
+	const d = await s.github.graphql<{ nodes: ({ id?: string; closedByPullRequestsReferences?: { nodes: (PrState | null)[] } } | null)[] }>(
+		DOCS.LinkedPrStates,
+		{ ids: open },
+		{ allowPartial: true }
+	);
 	const moved: string[] = [];
 	let budget = POLL_MOVES;
 	for (const n of d.nodes ?? []) {
 		if (!n?.id || budget <= 0) continue;
-		const target = prRuleTarget((n.closedByPullRequestsReferences?.nodes ?? []).filter((x): x is PrState => !!x), rules);
-		if (!target) continue;
-		const done = await moveIssues(s, [n.id], target, true);
-		if (done.length) budget--;
+		const t = prRuleTarget((n.closedByPullRequestsReferences?.nodes ?? []).filter((x): x is PrState => !!x), rules);
+		if (!t) continue;
+		const label = `PR #${t.pr ?? '?'} ${t.kind}`;
+		const done = await moveIssues(s, [n.id], t.statusId, true, `Moved by automation (${label})`);
+		if (done.length) {
+			budget--;
+			await logAutomation(c.env, spaceId, label, 'done', `moved ${refOf(s, n.id)} to ${statusName(s, t.statusId)} as ${session.user.login} (while their board was open)`);
+		}
 		moved.push(...done);
 	}
 	return moved;

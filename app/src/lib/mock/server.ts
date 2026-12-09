@@ -332,7 +332,10 @@ export class MockServer {
 			const s = this.st(params.sid!);
 			if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change settings');
 			if (body.rev !== s.config.rev) throw new MockError(409, 'conflict', 'Settings changed since you opened them. Reload and try again.');
-			s.config = { ...s.config, ...clone(body.patch), rev: s.config.rev + 1 };
+			const patch = clone(body.patch);
+			// Like the Worker: automation.actor only changes through /automation/actor.
+			if (patch.automation) patch.automation = { ...patch.automation, actor: s.config.automation.actor ?? null };
+			s.config = { ...s.config, ...patch, rev: s.config.rev + 1 };
 			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
 			return { config: clone(s.config) };
 		},

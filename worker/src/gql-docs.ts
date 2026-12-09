@@ -108,7 +108,7 @@ ${ISSUE_F}${VALUES_F}`,
     ... on UnlabeledEvent { createdAt actor { login } label { name } }
     ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login } previousStatus status } } } } } }`,
 	/** PR automation in poll mode (automation.ts): states of the PRs that close each issue. */
-	LinkedPrStates: `query LinkedPrStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { state merged isDraft } } } } }`,
+	LinkedPrStates: `query LinkedPrStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number state merged isDraft } } } } }`,
 	DeleteField: `mutation DeleteField($input: DeleteProjectV2FieldInput!) { deleteProjectV2Field(input: $input) { projectV2Field { ... on ProjectV2FieldCommon { id } } } }`,
 	Projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`,
 	IssueTypes: `query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission owner { __typename id login } issueTypes(first: 25) { nodes { id name color description isEnabled } } } }`,
