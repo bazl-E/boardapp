@@ -1,4 +1,5 @@
 import type { BoardColumn, Item, Priority, SpaceDetail, Sprint, StatusOption } from '@boardapp/shared';
+import { compileQuery } from '@boardapp/shared';
 
 /**
  * Which status a drop sets.
@@ -113,38 +114,18 @@ export function suggestKey(name: string): string {
 export const KEY_RE = /^[A-Z][A-Z0-9]{1,9}$/;
 
 /** A tiny matcher for custom filter queries like `type = Bug AND priority in (High, Highest)`. */
-export function compileMiniQuery(query: string, space: Pick<SpaceDetail, 'statuses' | 'priorities'>, me?: string): (item: Item) => boolean {
-	const clauses = query.split(/\s+AND\s+/i).map((c) => c.trim()).filter(Boolean);
-	const tests = clauses.map((c) => {
-		const m = /^(\w+)\s*(=|!=|in|not in)\s*(.+)$/i.exec(c);
-		if (!m) return () => true;
-		const field = m[1]!.toLowerCase();
-		const op = m[2]!.toLowerCase();
-		const raw = m[3]!.trim().replace(/^\(|\)$/g, '');
-		const vals = raw.split(',').map((v) => v.trim().replace(/^"|"$/g, '').toLowerCase());
-		const get = (it: Item): string[] => {
-			switch (field) {
-				case 'type':
-					return [it.type?.toLowerCase() ?? 'none'];
-				case 'priority':
-					return [space.priorities.find((p) => p.id === it.priorityId)?.name.toLowerCase() ?? 'none'];
-				case 'status':
-					return [space.statuses.find((p) => p.id === it.statusId)?.name.toLowerCase() ?? 'none'];
-				case 'assignee':
-					return it.assignees.length ? it.assignees.map((a) => a.login.toLowerCase()) : ['none'];
-				case 'label':
-				case 'labels':
-					return it.labels.map((l) => l.name.toLowerCase());
-				default:
-					return [];
-			}
-		};
-		const want = vals.map((v) => (v === 'currentuser()' && me ? me.toLowerCase() : v));
-		const neg = op.startsWith('not') || op === '!=';
-		return (it: Item) => {
-			const has = get(it).some((v) => want.includes(v));
-			return neg ? !has : has;
-		};
-	});
-	return (it) => tests.every((t) => t(it));
+/**
+ * Board custom filters, swimlane and quick queries: the shared query language (`shared/src/query`).
+ * A query that does not parse matches nothing (the board settings page shows the error).
+ */
+export function compileMiniQuery(
+	query: string,
+	space: Pick<SpaceDetail, 'statuses' | 'priorities'> & Partial<Pick<SpaceDetail, 'sprints' | 'id' | 'name'>>,
+	me?: string,
+	items?: Item[]
+): (item: Item) => boolean {
+	if (!query.trim()) return () => true;
+	const full = { id: '', name: '', sprints: [], ...space } as unknown as SpaceDetail;
+	const r = compileQuery(query, { space: full, me, itemsById: items ? new Map(items.map((i) => [i.id, i])) : undefined });
+	return r.ok ? r.filter : () => false;
 }

@@ -8,7 +8,7 @@ export function applyFilter(items: Item[], f: UrlFilter, space: SpaceDetail, me?
 	const board = space.config.boards[0];
 	for (const id of f.custom ?? []) {
 		const cf = board?.customFilters.find((c) => c.id === id);
-		if (cf) out = out.filter(compileMiniQuery(cf.query, space, me));
+		if (cf) out = out.filter(compileMiniQuery(cf.query, space, me, items));
 	}
 	return out;
 }

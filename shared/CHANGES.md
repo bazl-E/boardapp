@@ -57,3 +57,17 @@ All additive; old clients keep working.
   `spaceId` to resume.
 - Webhook hints are sent only for deliveries that name an issue (issues, comments, sub-issues, dependencies,
   project items). Label and milestone events send nothing.
+
+## 2026-12-09, feature worker: query language
+
+- New `shared/src/query/` (exported from `@boardapp/shared`; the Worker imports `@boardapp/shared/query/index`):
+  `parseQuery`, `compileQuery` (filter plus ORDER BY comparator), `runQuery`, `complete` (autocomplete),
+  `formatQueryError` (two-line caret display), `toGitHubSearch` (pushes the top-level AND parts GitHub search can
+  express; `postFilter` says whether the evaluator must run on the results). Fields, operators and functions as in
+  architecture.md. Dates and day boundaries are UTC. WAS/CHANGED parse but cannot run over `Item[]` (no history).
+- `GET /search`: input with query syntax (operators or keywords) is split into GitHub issue search plus
+  post-filtering; plain words are searched as before. A bad query is a 400 `invalid_query` with
+  `details: { start, end }`. In cross-space search `statusCategory`, `openSprints()` and friends match nothing
+  (the search reply has option names, not the space config).
+- The search fragment now also asks for single-select option `name` and iteration `title`.
+- App board custom filters (quick filters) use the shared engine instead of the small matcher.

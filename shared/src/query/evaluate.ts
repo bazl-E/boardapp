@@ -1,0 +1,407 @@
+import type { Item, SpaceDetail } from '../domain';
+import { componentsOf, isFlagged } from '../filters';
+import { QueryError } from './errors';
+import { fieldDef, findFunction, type QueryFieldName } from './fields';
+import { ISO_DATE, REL_DATE } from './lexer';
+import type { Expr, FieldRef, OrderTerm, QueryAst, ValueNode } from './parser';
+
+export interface QueryContext {
+	/** Signed-in login, for currentUser(). */
+	me?: string;
+	now?: Date;
+	/** Space(s) the items belong to: resolves status, priority and sprint names and checks values. */
+	space?: SpaceDetail | SpaceDetail[];
+	/** Logins watching an item. */
+	watchers?: (itemId: string) => string[] | Set<string>;
+	/** Extra searchable text for `text ~` (description, comments). */
+	texts?: (item: Item) => string;
+	/** Space key of an item; defaults to the part of its key before the first '-'. */
+	spaceKeyOf?: (item: Item) => string;
+	/** Team members for membersOf(). */
+	teams?: Record<string, string[]>;
+	/** Lets `parent = APP-3` match by key or title. */
+	itemsById?: Map<string, Item> | Record<string, Item>;
+}
+
+export interface CompiledQuery {
+	ast: QueryAst;
+	filter: (item: Item) => boolean;
+	/** Comparator from ORDER BY, or null when the query has none. */
+	compare: ((a: Item, b: Item) => number) | null;
+	orderBy: { field: QueryFieldName; dir: 'asc' | 'desc' }[];
+}
+
+const lc = (s: string) => s.toLowerCase();
+const DAY = 86400000;
+const UNIT: Record<string, number> = { m: 60000, h: 3600000, d: DAY, w: 7 * DAY };
+const normCat = (s: string) => {
+	const n = lc(s).replace(/[^a-z]/g, '');
+	return n === 'new' || n === 'open' ? 'todo' : n === 'indeterminate' ? 'inprogress' : n === 'complete' || n === 'closed' ? 'done' : n;
+};
+const RES: Record<string, string[]> = {
+	COMPLETED: ['done', 'completed', 'fixed'],
+	NOT_PLANNED: ["won't do", 'wont do', 'not planned', 'not_planned', 'wontdo'],
+	DUPLICATE: ['duplicate']
+};
+
+function startOfUtcDay(ms: number): number {
+	return Math.floor(ms / DAY) * DAY;
+}
+
+/** Monday 00:00 UTC of the week containing `ms`. */
+function startOfUtcWeek(ms: number): number {
+	const d = startOfUtcDay(ms);
+	const dow = new Date(d).getUTCDay();
+	return d - ((dow + 6) % 7) * DAY;
+}
+
+function relMs(text: string, defUnit: string): number {
+	const m = /^([-+]?\d+)([mhdw])?$/i.exec(text.trim());
+	if (!m) return NaN;
+	return Number(m[1]) * UNIT[lc(m[2] ?? defUnit)]!;
+}
+
+export interface DateValue {
+	ms: number;
+	/** Set for a plain YYYY-MM-DD, so `=` compares whole days. */
+	day?: string;
+}
+
+/** Turn a date value node into a moment. Throws QueryError for something that is not a date. */
+export function resolveDate(v: ValueNode, now: Date): DateValue {
+	const t = now.getTime();
+	if (v.kind === 'func') {
+		const arg = v.args[0];
+		const off = (unit: string) => {
+			if (!arg) return 0;
+			const ms = arg.kind === 'value' ? relMs(arg.text, unit) : NaN;
+			if (Number.isNaN(ms)) throw new QueryError(`Expected an offset like -1d or 2w`, arg.start, arg.end);
+			return ms;
+		};
+		switch (v.name) {
+			case 'now':
+				return { ms: t };
+			case 'startOfDay':
+				return { ms: startOfUtcDay(t) + off('d') };
+			case 'endOfDay':
+				return { ms: startOfUtcDay(t) + DAY - 1 + off('d') };
+			case 'startOfWeek':
+				return { ms: startOfUtcWeek(t) + off('w') };
+			case 'endOfWeek':
+				return { ms: startOfUtcWeek(t) + 7 * DAY - 1 + off('w') };
+		}
+		throw new QueryError(`${v.name}() is not a date`, v.start, v.end);
+	}
+	if (v.token === 'rel' || REL_DATE.test(v.text)) return { ms: t + relMs(v.text, 'd') };
+	if (ISO_DATE.test(v.text)) {
+		const day = /^\d{4}-\d{2}-\d{2}$/.test(v.text) ? v.text : undefined;
+		const ms = Date.parse(day ? v.text + 'T00:00:00Z' : v.text);
+		if (!Number.isNaN(ms)) return { ms, day };
+	}
+	throw new QueryError(`Expected a date like 2026-12-01, -7d or startOfDay(), found '${v.text}'`, v.start, v.end);
+}
+
+function dayOf(ms: number): string {
+	return new Date(ms).toISOString().slice(0, 10);
+}
+
+export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery {
+	const now = ctx.now ?? new Date();
+	const spaces = !ctx.space ? [] : Array.isArray(ctx.space) ? ctx.space : [ctx.space];
+	const statuses = spaces.flatMap((s) => s.statuses);
+	const priorities = spaces.flatMap((s) => s.priorities);
+	const sprints = spaces.flatMap((s) => s.sprints);
+	const statusById = new Map(statuses.map((s) => [s.id, s]));
+	const priorityById = new Map(priorities.map((p) => [p.id, p]));
+	const sprintById = new Map(sprints.map((s) => [s.id, s]));
+	const statusIndex = new Map<string, number>();
+	for (const s of spaces) s.statuses.forEach((o, i) => statusIndex.set(o.id, i));
+	const priorityIndex = new Map<string, number>();
+	for (const s of spaces) s.priorities.forEach((o, i) => priorityIndex.set(o.id, s.priorities.length - i));
+	const me = ctx.me ? lc(ctx.me) : '';
+	const itemById = (id: string): Item | undefined =>
+		ctx.itemsById instanceof Map ? ctx.itemsById.get(id) : ctx.itemsById ? ctx.itemsById[id] : undefined;
+	const spaceKey = ctx.spaceKeyOf ?? ((it: Item) => it.key.split('-')[0] ?? '');
+	const extra = (it: Item) => it as Item & { createdAt?: string; author?: { login: string } | null };
+
+	/** Lowercased values of an item for equality fields. */
+	function tokens(f: QueryFieldName, it: Item): string[] {
+		switch (f) {
+			case 'space': {
+				const out = [lc(spaceKey(it))];
+				if (spaces.length === 1) out.push(lc(spaces[0]!.id), lc(spaces[0]!.name));
+				return out;
+			}
+			case 'type':
+				return it.type ? [lc(it.type)] : [];
+			case 'status': {
+				if (!it.statusId) return [];
+				const s = statusById.get(it.statusId);
+				return s ? [lc(s.id), lc(s.name)] : [lc(it.statusId)];
+			}
+			case 'statusCategory': {
+				const s = it.statusId ? statusById.get(it.statusId) : undefined;
+				return s ? [s.category] : [];
+			}
+			case 'priority': {
+				if (!it.priorityId) return [];
+				const p = priorityById.get(it.priorityId);
+				return p ? [lc(p.id), lc(p.name)] : [lc(it.priorityId)];
+			}
+			case 'sprint': {
+				if (!it.sprintId) return [];
+				const s = sprintById.get(it.sprintId);
+				return s ? [lc(s.id), lc(s.title)] : [lc(it.sprintId)];
+			}
+			case 'assignee':
+				return it.assignees.map((a) => lc(a.login));
+			case 'reporter': {
+				const a = extra(it).author;
+				return a ? [lc(a.login)] : [];
+			}
+			case 'watcher':
+				return ctx.watchers ? [...ctx.watchers(it.id)].map(lc) : [];
+			case 'labels':
+				return it.labels.map((l) => lc(l.name));
+			case 'component':
+				return componentsOf(it).map(lc);
+			case 'fixVersion':
+				return it.milestone ? [lc(it.milestone)] : [];
+			case 'parent': {
+				if (!it.parentId) return [];
+				const p = itemById(it.parentId);
+				return p ? [lc(it.parentId), lc(p.key), lc(p.title)] : [lc(it.parentId)];
+			}
+			case 'resolution':
+				return it.state === 'CLOSED' && it.stateReason ? (RES[it.stateReason] ?? []) : it.state === 'CLOSED' ? RES.COMPLETED! : [];
+			case 'key':
+				return [lc(it.key)];
+			default:
+				return [];
+		}
+	}
+
+	function dateOf(f: QueryFieldName, it: Item): number | null {
+		const s = f === 'updated' ? it.updatedAt : f === 'due' ? it.dueDate : extra(it).createdAt;
+		if (!s) return null;
+		const ms = Date.parse(s.length === 10 ? s + 'T00:00:00Z' : s);
+		return Number.isNaN(ms) ? null : ms;
+	}
+
+	function numberOf(f: QueryFieldName, it: Item): number | null {
+		return f === 'number' ? it.number : it.points;
+	}
+
+	function checkName(v: ValueNode & { kind: 'value' }, list: { id: string; name: string }[], what: string, plural: string): void {
+		if (!list.length) return;
+		const t = lc(v.text);
+		if (list.some((o) => lc(o.name) === t || lc(o.id) === t)) return;
+		const names = [...new Set(list.map((o) => o.name))].join(', ');
+		throw new QueryError(`Unknown ${what} '${v.text}'. ${plural}: ${names}`, v.start, v.end);
+	}
+
+	/** Lowercased tokens a value stands for, for equality fields. */
+	function valueTokens(field: FieldRef, v: ValueNode): string[] {
+		const def = fieldDef(field.name);
+		if (v.kind === 'func') {
+			const fn = findFunction(v.name)!;
+			if (!fn.kinds.includes(def.kind)) throw new QueryError(`${fn.name}() cannot be used with ${def.name}`, v.start, v.end);
+			switch (fn.name) {
+				case 'currentUser':
+					return me ? [me] : [];
+				case 'membersOf': {
+					const a = v.args[0];
+					const team = a && a.kind === 'value' ? a.text : '';
+					const entry = Object.entries(ctx.teams ?? {}).find(([k]) => lc(k) === lc(team));
+					return (entry?.[1] ?? []).map(lc);
+				}
+				case 'openSprints':
+					return sprints.filter((s) => s.state === 'active').map((s) => lc(s.id));
+				case 'futureSprints':
+					return sprints.filter((s) => s.state === 'future').map((s) => lc(s.id));
+				case 'closedSprints':
+					return sprints.filter((s) => s.state === 'closed').map((s) => lc(s.id));
+			}
+			throw new QueryError(`${fn.name}() cannot be used with ${def.name}`, v.start, v.end);
+		}
+		if (field.name === 'status') checkName(v, statuses, 'status', 'Statuses');
+		if (field.name === 'priority') checkName(v, priorities, 'priority', 'Priorities');
+		if (field.name === 'sprint') checkName(v, sprints.map((s) => ({ id: s.id, name: s.title })), 'sprint', 'Sprints');
+		if (field.name === 'statusCategory') {
+			const c = normCat(v.text);
+			if (!['todo', 'inprogress', 'done'].includes(c))
+				throw new QueryError(`Unknown status category '${v.text}'. Use "To Do", "In Progress" or Done`, v.start, v.end);
+			return [c];
+		}
+		if (field.name === 'resolution') {
+			const t = lc(v.text);
+			const hit = Object.values(RES).find((names) => names.includes(t));
+			if (!hit) throw new QueryError(`Unknown resolution '${v.text}'. Use Done, "Won't do" or Duplicate`, v.start, v.end);
+			return hit;
+		}
+		return [lc(v.text)];
+	}
+
+	function numberValue(v: ValueNode): number {
+		if (v.kind === 'value' && v.token === 'number') return Number(v.text);
+		throw new QueryError(`Expected a number, found '${v.kind === 'func' ? v.name + '()' : v.text}'`, v.start, v.end);
+	}
+
+	function boolValue(v: ValueNode): boolean {
+		const t = v.kind === 'value' ? lc(v.text) : '';
+		if (['true', 'yes', '1'].includes(t)) return true;
+		if (['false', 'no', '0'].includes(t)) return false;
+		throw new QueryError(`Expected true or false`, v.start, v.end);
+	}
+
+	type Pred = (it: Item) => boolean;
+
+	function eqPred(field: FieldRef, values: ValueNode[], negated: boolean): Pred {
+		const def = fieldDef(field.name);
+		if (def.kind === 'date') {
+			const ds = values.map((v) => resolveDate(v, now));
+			return (it) => {
+				const ms = dateOf(field.name, it);
+				if (ms === null) return false;
+				const hit = ds.some((d) => (d.day ? dayOf(ms) === d.day : ms === d.ms));
+				return negated ? !hit : hit;
+			};
+		}
+		if (def.kind === 'number') {
+			const ns = values.map(numberValue);
+			return (it) => {
+				const n = numberOf(field.name, it);
+				if (n === null) return false;
+				return ns.includes(n) !== negated;
+			};
+		}
+		if (def.kind === 'bool') {
+			const b = boolValue(values[0]!);
+			return (it) => (isFlagged(it) === b) !== negated;
+		}
+		const set = new Set(values.flatMap((v) => valueTokens(field, v)));
+		return (it) => {
+			const t = tokens(field.name, it);
+			if (negated) return t.length > 0 && !t.some((x) => set.has(x));
+			return t.some((x) => set.has(x));
+		};
+	}
+
+	function compile(e: Expr): Pred {
+		switch (e.type) {
+			case 'and': {
+				const l = compile(e.left);
+				const r = compile(e.right);
+				return (it) => l(it) && r(it);
+			}
+			case 'or': {
+				const l = compile(e.left);
+				const r = compile(e.right);
+				return (it) => l(it) || r(it);
+			}
+			case 'not': {
+				const p = compile(e.expr);
+				return (it) => !p(it);
+			}
+			case 'history':
+				throw new QueryError(`${e.op.toUpperCase()} needs the item history; use it in search, not on a board`, e.start, e.end);
+			case 'empty': {
+				const def = fieldDef(e.field.name);
+				const isEmpty: Pred =
+					def.kind === 'date'
+						? (it) => dateOf(e.field.name, it) === null
+						: def.kind === 'number'
+							? (it) => numberOf(e.field.name, it) === null
+							: (it) => tokens(e.field.name, it).length === 0;
+				return e.negated ? (it) => !isEmpty(it) : isEmpty;
+			}
+			case 'in':
+				return eqPred(e.field, e.values, e.negated);
+			case 'cmp': {
+				const { field, op, value } = e;
+				const def = fieldDef(field.name);
+				if (op === '=' || op === '!=') return eqPred(field, [value], op === '!=');
+				if (op === '~' || op === '!~') {
+					if (value.kind === 'func') throw new QueryError(`Expected text, found ${value.name}()`, value.start, value.end);
+					const terms = lc(value.text)
+						.replace(/\*/g, ' ')
+						.split(/\s+/)
+						.filter(Boolean);
+					const hay = (it: Item) =>
+						field.name === 'summary' ? lc(it.title) : lc(`${it.title} ${it.key} ${ctx.texts ? ctx.texts(it) : ''}`);
+					const p: Pred = (it) => {
+						const h = hay(it);
+						return terms.every((t) => h.includes(t));
+					};
+					return op === '~' ? p : (it) => !p(it);
+				}
+				let get: (it: Item) => number | null;
+				let target: number;
+				if (def.kind === 'date') {
+					const d = resolveDate(value, now);
+					target = d.ms;
+					get = (it) => dateOf(field.name, it);
+					// For a whole day, `> 2026-12-01` means after that day.
+					if (d.day && (op === '>' || op === '<=')) target = d.ms + DAY - 1;
+				} else {
+					target = numberValue(value);
+					get = (it) => numberOf(field.name, it);
+				}
+				return (it) => {
+					const v = get(it);
+					if (v === null) return false;
+					return op === '>' ? v > target : op === '>=' ? v >= target : op === '<' ? v < target : v <= target;
+				};
+			}
+		}
+	}
+
+	function sortKey(f: QueryFieldName, it: Item): string | number | null {
+		switch (f) {
+			case 'rank':
+				return it.position;
+			case 'key':
+				return it.number;
+			case 'number':
+				return it.number;
+			case 'priority':
+				return it.priorityId ? (priorityIndex.get(it.priorityId) ?? null) : null;
+			case 'status':
+				return it.statusId ? (statusIndex.get(it.statusId) ?? null) : null;
+			case 'created':
+			case 'updated':
+			case 'due':
+				return dateOf(f, it);
+			case 'storyPoints':
+				return it.points;
+			case 'flagged':
+				return isFlagged(it) ? 1 : 0;
+			case 'summary':
+				return lc(it.title);
+			case 'sprint': {
+				const s = it.sprintId ? sprintById.get(it.sprintId) : undefined;
+				return s ? s.startDate : null;
+			}
+			default:
+				return tokens(f, it).at(-1) ?? null;
+		}
+	}
+
+	const where = ast.where ? compile(ast.where) : () => true;
+	const terms: OrderTerm[] = ast.orderBy;
+	const compare = terms.length
+		? (a: Item, b: Item) => {
+				for (const t of terms) {
+					const x = sortKey(t.field.name, a);
+					const y = sortKey(t.field.name, b);
+					if (x === y) continue;
+					if (x === null) return 1; // empty values last either way
+					if (y === null) return -1;
+					const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+					if (c !== 0) return t.dir === 'desc' ? -c : c;
+				}
+				return 0;
+			}
+		: null;
+	return { ast, filter: where, compare, orderBy: terms.map((t) => ({ field: t.field.name, dir: t.dir })) };
+}

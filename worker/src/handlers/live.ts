@@ -7,6 +7,8 @@ import { implement } from '../routes';
 import { sendHint } from '../space-room';
 import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
+import type { Item } from '@boardapp/shared/domain';
+import { compileAst, parseQuery, QueryError, toGitHubSearch, type QueryAst } from '@boardapp/shared/query/index';
 
 /* ---------- live ---------- */
 
@@ -81,7 +83,26 @@ implement('POST /webhooks/github', async (c) => {
 
 const SEARCH_Q = DOCS.Search;
 
-type SearchValues = GhValues & { project: { id: string }; fieldValues: { nodes: { field?: { id?: string; name?: string } }[] } };
+type SearchValues = GhValues & {
+	project: { id: string };
+	fieldValues: { nodes: { optionId?: string; name?: string; iterationId?: string; title?: string; field?: { id?: string; name?: string } }[] };
+};
+
+/** Input that uses query syntax (operators or keywords); anything else is plain text, searched as before. */
+export function looksLikeQuery(q: string): boolean {
+	return /[=~<>]|!=|\b(AND|OR|NOT|IN|IS|ORDER\s+BY)\b/.test(q);
+}
+
+/**
+ * Parse `q` for search: `{ ast }` for query syntax, `{ text }` for plain words.
+ * A query with a syntax error is a 400 with the error position in `details`.
+ */
+export function parseSearch(q: string): { ast: QueryAst } | { text: string } {
+	if (!looksLikeQuery(q)) return { text: q };
+	const r = parseQuery(q);
+	if (!r.ok) throw new HttpError(400, 'invalid_query', r.error.message, undefined, { start: r.error.start, end: r.error.end });
+	return { ast: r.ast };
+}
 const FIELD_NAMES = { status: 'status', priority: 'priority', sprint: 'sprint', points: 'story points', due: 'due date' } as const;
 
 implement('GET /search', async (c, { query, session }) => {
@@ -97,15 +118,18 @@ implement('GET /search', async (c, { query, session }) => {
 	const byProject = new Map(rows.map((r, i) => [r.project_node_id, { row: r, repos: repoRows[i]! }]));
 	const repoNames = [...new Set(repoRows.flat().map((r) => r.repo_full_name))];
 	const partial = repoNames.length > 20;
-	const q = `${query.q} is:issue ${repoNames
-		.slice(0, 20)
-		.map((n) => `repo:${n}`)
-		.join(' ')}`;
+	// Query syntax: push what GitHub search can express, filter the rest after fetching.
+	const parsed = parseSearch(query.q);
+	const repoQ = repoNames.slice(0, 20);
+	const split = 'ast' in parsed ? toGitHubSearch(parsed.ast, { repos: repoQ }) : null;
+	const q = split ? split.q : `${'text' in parsed ? parsed.text : query.q} is:issue ${repoQ.map((n) => `repo:${n}`).join(' ')}`;
 	const d = await gh(session).graphql<{ search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (GhIssue & { __typename: string; projectItems: { nodes: SearchValues[] } })[] } }>(
 		SEARCH_Q,
 		{ q, after: query.cursor ?? null }
 	);
-	const results = [];
+	const results: { spaceId: string; spaceKey: string; item: Item }[] = [];
+	/** Same item with option and iteration names in place of ids, so the evaluator can match names without a space. */
+	const named: Item[] = [];
 	for (const n of d.search.nodes) {
 		if (n.__typename !== 'Issue') continue;
 		for (const pi of n.projectItems.nodes) {
@@ -117,8 +141,30 @@ implement('GET /search', async (c, { query, session }) => {
 				const name = v.field?.name?.toLowerCase();
 				for (const [k, fname] of Object.entries(FIELD_NAMES)) if (name === fname && v.field?.id) cfg.fields[k as keyof typeof FIELD_NAMES] = v.field.id;
 			}
-			results.push({ spaceId: sp.row.id, spaceKey: sp.row.key, item: toItem(cfg, toKeyRepos(sp.repos), n, pi) });
+			const item = toItem(cfg, toKeyRepos(sp.repos), n, pi);
+			results.push({ spaceId: sp.row.id, spaceKey: sp.row.key, item });
+			type NamedValue = { optionId?: string; name?: string; iterationId?: string; title?: string };
+			const nameOf = (id: string | null): NamedValue | null =>
+				id ? ((pi.fieldValues.nodes as NamedValue[]).find((v) => v.optionId === id || v.iterationId === id) ?? null) : null;
+			named.push({
+				...item,
+				statusId: nameOf(item.statusId)?.name ?? item.statusId,
+				priorityId: nameOf(item.priorityId)?.name ?? item.priorityId,
+				sprintId: nameOf(item.sprintId)?.title ?? item.sprintId
+			});
 		}
 	}
-	return { results, cursor: d.search.pageInfo.hasNextPage ? d.search.pageInfo.endCursor : null, partial };
+	let out = results;
+	if (split && 'ast' in parsed) {
+		try {
+			const cq = compileAst(parsed.ast, { me: session.user.login });
+			const keep = results.map((r, i) => ({ r, n: named[i]! })).filter((x) => !split.postFilter || cq.filter(x.n));
+			if (cq.compare) keep.sort((a, b) => cq.compare!(a.n, b.n));
+			out = keep.map((x) => x.r);
+		} catch (e) {
+			if (e instanceof QueryError) throw new HttpError(400, 'invalid_query', e.message, undefined, { start: e.start, end: e.end });
+			throw e;
+		}
+	}
+	return { results: out, cursor: d.search.pageInfo.hasNextPage ? d.search.pageInfo.endCursor : null, partial };
 });
