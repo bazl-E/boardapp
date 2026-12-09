@@ -1,11 +1,15 @@
 // Inventory 32: o (open the selected item), e (edit its estimate), n and p (first item of the next or previous
 // column on the board, or sprint on the backlog).
-import { isTyping } from '$lib/ui.svelte';
-
 export type ViewKey = 'o' | 'e' | 'n' | 'p';
 
+/** Same rule as `isTyping` in ui.svelte (kept here so this module has no rune state and unit tests can load it). */
+function typing(e: KeyboardEvent): boolean {
+	const t = e.target as HTMLElement | null;
+	return !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+}
+
 export function viewKey(e: KeyboardEvent): ViewKey | null {
-	if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return null;
+	if (e.metaKey || e.ctrlKey || e.altKey || typing(e)) return null;
 	if (e.key !== 'o' && e.key !== 'e' && e.key !== 'n' && e.key !== 'p') return null;
 	if (document.querySelector('[role="dialog"][aria-modal="true"]')) return null;
 	return e.key;
