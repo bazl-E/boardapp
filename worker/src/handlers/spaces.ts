@@ -1,6 +1,6 @@
 import { DOCS } from '../gql-docs';
 import { decodeConfig, defaultConfig, hasConfigBlock, assertRev, ConfigError } from '@boardapp/shared/config';
-import type { Label, SpaceConfig, StatusCategory, WorkType } from '@boardapp/shared/domain';
+import type { Label, SpaceConfig, StatusCategory } from '@boardapp/shared/domain';
 import { buildSelectOptions, FieldOptionsError, type DesiredOption, type OptionColor, type SelectOption } from '@boardapp/shared/fieldOptions';
 import type { Context } from 'hono';
 import { hint, itemsHint, mapLimit, today } from '../ctx';
@@ -11,6 +11,7 @@ import { gh } from '../ctx';
 import { addClose, addFieldWrite, addReopen, MutationBuilder } from '../gql';
 import { stateChangeFor } from './items';
 import { implement } from '../routes';
+import { resolveWorkTypes } from '../workTypes';
 import {
 	fieldById,
 	fieldByName,
@@ -550,53 +551,8 @@ implement('PUT /spaces/:sid/labels', async (c, { params, body, session }) => {
 	return { labels: labels.map((l) => ({ name: l.name, color: l.color, description: l.description })) };
 });
 
-const TYPE_LABELS = [
-	{ name: 'Epic', color: '904ee2' },
-	{ name: 'Story', color: '63ba3c' },
-	{ name: 'Task', color: '4bade8' },
-	{ name: 'Bug', color: 'e5493a' },
-	{ name: 'Subtask', color: '4bade8' }
-];
-
-implement('GET /spaces/:sid/work-types', async (c, { params, session }) => {
-	const s = await loadSpace(c, session, params.sid);
-	const def = s.repos.find((r) => r.repo_node_id === s.config.defaultRepo) ?? s.repos[0];
-	if (!def) return { workTypes: [], mode: 'label' as const };
-	const { owner, name } = repoParts(def.repo_full_name);
-	const levels = s.config.workTypes.levels;
-	let native: { id: string; name: string; color: string | null; description: string | null }[] = [];
-	try {
-		const d = await s.github.graphql<{ repository: { issueTypes: { nodes: typeof native } | null } | null }>(
-			DOCS.IssueTypes,
-			{ owner, name }
-		);
-		native = d.repository?.issueTypes?.nodes ?? [];
-	} catch (e) {
-		if (e instanceof GitHubError && (e.status === 401 || e.status === 429)) throw e;
-	}
-	if (native.length) {
-		const workTypes: WorkType[] = native.map((t) => ({
-			id: t.id,
-			name: t.name,
-			color: t.color,
-			description: t.description,
-			level: levels[t.name] ?? (/epic/i.test(t.name) ? 1 : /sub-?task/i.test(t.name) ? -1 : 0),
-			source: 'native'
-		}));
-		return { workTypes, mode: 'native' as const };
-	}
-	// Label fallback: type:<name> labels. This GET never writes to GitHub (REV-10): readers get the
-	// list too, and GitHub creates a missing label the first time an issue is given it by name.
-	const workTypes: WorkType[] = TYPE_LABELS.map((t) => ({
-		id: `label:type:${t.name.toLowerCase()}`,
-		name: t.name,
-		color: '#' + t.color,
-		description: null,
-		level: levels[t.name] ?? 0,
-		source: 'label'
-	}));
-	return { workTypes, mode: 'label' as const };
-});
+// Hybrid work types (native issue types where the owner has them, `type:` labels otherwise): see workTypes.ts.
+implement('GET /spaces/:sid/work-types', async (c, { params, session }) => resolveWorkTypes(await loadSpace(c, session, params.sid)));
 
 implement('GET /spaces/:sid/members', async (c, { params, query, session }) => {
 	const { repos } = await getSpaceRow(c, params.sid);

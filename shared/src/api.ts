@@ -148,7 +148,7 @@ export const routes = {
 		}),
 		response: z.object({ labels: z.array(Label) })
 	}),
-	'GET /spaces/:sid/work-types': r({ params: Sid, response: z.object({ workTypes: z.array(WorkType), mode: z.enum(['native', 'label']) }) }),
+	'GET /spaces/:sid/work-types': r({ params: Sid, response: z.object({ workTypes: z.array(WorkType), mode: z.enum(['native', 'label', 'hybrid']) }) }),
 	'GET /spaces/:sid/components': r({ params: Sid, response: z.object({ components: z.array(Component) }) }),
 	'POST /spaces/:sid/components': r({ params: Sid, body: Component, response: Component }),
 	'PATCH /spaces/:sid/components': r({ params: Sid, body: Component.partial().extend({ name: z.string(), newName: z.string().optional() }), response: Component }),

@@ -1,5 +1,13 @@
 # shared/ changes (for the app worker)
 
+## 2026-12-09, work-types worker: hybrid work types
+
+- `GET /spaces/:sid/work-types` `mode` may now be `'hybrid'` (besides `'native'` and `'label'`). Each of the five
+  standard types (Epic, Story, Task, Bug, Subtask) is always listed, with `source: 'native'` when the owner has an
+  issue type of that name and `source: 'label'` (`type:<name>`) otherwise; extra native types (for example Feature)
+  follow with level 0. Clients should read `source` per type rather than `mode`. Backward compatible.
+- Items: a `type:` label now wins over the native type, and an item with neither reads as `'Task'` (was `null`).
+
 ## 2026-12-09, API worker
 
 - `LiveHint` `sprints` variant: added optional `id` (the sprint that changed). Backward compatible.

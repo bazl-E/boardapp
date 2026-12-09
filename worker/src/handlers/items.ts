@@ -26,6 +26,7 @@ import {
 } from '../space';
 import { scanPages } from './items-scan';
 import { importRepoIssues } from '../import';
+import { isTypeLabel, typeWrite } from '../workTypes';
 import { notifyAssignees, notifyBatch, notifyComment, notifyCreated, notifyDescription, notifyField } from '../notify-hooks';
 
 // 1,000 items per request: under the 50-subrequest limit, and keeps JSON parsing within the free plan's CPU budget.
@@ -180,8 +181,11 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 		const labels = [...(body.labels ?? [])];
 		const payload: Record<string, unknown> = { title: body.title, body: `${body.body}\n\n${marker}`.trimStart(), assignees: body.assignees, labels };
 		if (body.type) {
-			if (s.config.workTypes.mode === 'native') payload.type = body.type;
-			else labels.push(`type:${body.type.toLowerCase()}`);
+			// Hybrid work types: the native type when the owner has it, else the `type:` label (workTypes.ts).
+			const w = await typeWrite(s, repo.repo_full_name, body.type, null);
+			labels.splice(0, labels.length, ...labels.filter((l) => !isTypeLabel(l)));
+			if (w.native) payload.type = w.native;
+			if (w.addLabel) labels.push(w.addLabel);
 		}
 		let created: RestIssue;
 		try {
@@ -334,14 +338,14 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	/** Label-mode type change without a full label list: add and remove only `type:` labels (REV-27). */
 	let typeLabels: { add: string | null; remove: string[] } | null = null;
 	if (body.type !== undefined) {
-		if (s.config.workTypes.mode === 'native') patch.type = body.type;
-		else if (labels !== undefined) {
-			labels = labels.filter((l) => !/^type:/i.test(l));
-			if (body.type) labels.push(`type:${body.type.toLowerCase()}`);
-		} else {
-			const add = body.type ? `type:${body.type.toLowerCase()}` : null;
-			typeLabels = { add, remove: issue.labels.nodes.map((l) => l.name).filter((l) => /^type:/i.test(l) && l.toLowerCase() !== add) };
-		}
+		// Hybrid work types: set the native type or swap the `type:` label, keeping other labels.
+		const w = await typeWrite(s, issue.repository.nameWithOwner, body.type, issue.issueType?.name ?? null);
+		if (w.native !== undefined) patch.type = w.native;
+		const add = w.addLabel;
+		if (labels !== undefined) {
+			labels = labels.filter((l) => !isTypeLabel(l));
+			if (add) labels.push(add);
+		} else typeLabels = { add, remove: issue.labels.nodes.map((l) => l.name).filter((l) => isTypeLabel(l) && l.toLowerCase() !== add) };
 	}
 	if (labels !== undefined) patch.labels = labels;
 	if (typeLabels) {

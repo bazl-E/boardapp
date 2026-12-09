@@ -260,10 +260,11 @@ export function toRepo(r: GhRepo): Repo {
 const TYPE_LABEL = /^type:(.+)$/i;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Hybrid work types: a `type:` label wins over the native issue type; an issue with neither is a Task. */
 export function typeOf(issue: GhIssue): string | null {
-	if (issue.issueType?.name) return issue.issueType.name;
 	const l = issue.labels.nodes.find((x) => TYPE_LABEL.test(x.name));
-	return l ? cap(TYPE_LABEL.exec(l.name)![1]!) : null;
+	if (l) return cap(TYPE_LABEL.exec(l.name)![1]!);
+	return issue.issueType?.name ?? 'Task';
 }
 
 /** Build an Item from GraphQL data (minimal processing). `position` is -1 when unknown. */
