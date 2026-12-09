@@ -34,6 +34,11 @@ export function implement<K extends RouteKey>(key: K, handler: Handler<K>): void
 	handlers.set(key, handler as unknown as Handler<RouteKey>);
 }
 
+/** Keys of the routes that have a handler (tests check none is left at 501). */
+export function implementedRoutes(): RouteKey[] {
+	return [...handlers.keys()];
+}
+
 /** Routes that work without a session. */
 export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /auth/login', 'GET /auth/callback', 'POST /webhooks/github']);
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */

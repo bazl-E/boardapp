@@ -6,3 +6,5 @@ import './spaces';
 import './items';
 import './sprints';
 import './live';
+import './user';
+import './extras';
