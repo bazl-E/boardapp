@@ -10,7 +10,8 @@
     "build": "pnpm --filter @boardapp/shared build && pnpm --filter app build && pnpm --filter @boardapp/worker build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "db:migrate:local": "wrangler d1 migrations apply boardapp --local"
+    "db:migrate:local": "wrangler d1 migrations apply boardapp --local",
+    "deploy": "scripts/deploy.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

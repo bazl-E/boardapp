@@ -44,6 +44,13 @@ pnpm test        # vitest: shared unit tests, worker tests in workerd (@cloudfla
 pnpm build       # app to app/build, worker dry-run bundle to worker/dist
 ```
 
+## Deploy
+
+Production runs on Cloudflare's free plan as `wrangler.jsonc`'s `env.production` (the top level stays the
+local dev config). Follow [replica/deploy.md](replica/deploy.md): sign in with `npx wrangler login`, create the
+D1 database, a production GitHub OAuth app and the secrets, then run `scripts/deploy.sh` (checks, tests, build,
+remote migrations, deploy, health check). Never set `DEV_MODE` in production.
+
 ## Contracts for contributors
 
 - Every API route is in `shared/src/api.ts` (`routes`). The Worker registers all of them; a route without a
