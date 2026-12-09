@@ -18,7 +18,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, Copy, ExternalLink, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, Copy, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -166,6 +166,19 @@
 		}
 	}
 
+	async function toggleWatch() {
+		if (!d) return;
+		const next = !d.watching;
+		qc.setQueryData<ItemDetail>(qk.item(iid), (old) => old && { ...old, watching: next });
+		try {
+			if (next) await api('PUT /items/:iid/watch', { params: { iid }, body: { sid } });
+			else await api('DELETE /items/:iid/watch', { params: { iid } });
+		} catch (e) {
+			qc.setQueryData<ItemDetail>(qk.item(iid), (old) => old && { ...old, watching: !next });
+			toastError(e, 'Could not change watching');
+		}
+	}
+
 	async function copyLink() {
 		try {
 			await navigator.clipboard.writeText(location.origin + fullHref);
@@ -243,6 +256,11 @@
 		<span class="font-mono text-sm text-muted {it.state === 'CLOSED' ? 'line-through' : ''}">{it.key}</span>
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
 		<span class="flex-1"></span>
+		{#if d}
+			<button class="btn btn-subtle btn-sm" aria-pressed={d.watching} onclick={toggleWatch} title={d.watching ? 'You get notified about changes. Click to stop.' : 'Get notified about changes'}>
+				{#if d.watching}<Eye size={14} /> Watching{:else}<EyeOff size={14} /> Watch{/if}
+			</button>
+		{/if}
 		{#if d?.url}<a class="icon-btn size-7" href={d.url} target="_blank" rel="noopener noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><ExternalLink size={16} /></a>{/if}
 		{#if mode === 'panel'}<a class="icon-btn size-7" href={fullHref} aria-label="Open full page" title="Open full page"><Maximize2 size={16} /></a>{/if}
 		{#if onclose}<button class="icon-btn size-7" aria-label="Close" onclick={onclose}><X size={18} /></button>{/if}

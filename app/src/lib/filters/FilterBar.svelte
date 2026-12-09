@@ -22,6 +22,9 @@
 	const custom = $derived(space.config.boards[0]?.customFilters ?? []);
 	const count = $derived(menuFilterCount(f));
 	const empty = $derived(isFilterEmpty(f) && !(f.custom?.length ?? 0));
+	// Phones: the toggles fold behind a "Filters (n)" button.
+	let expanded = $state(false);
+	const active = $derived(count + (f.assignees?.length ?? 0) + (f.custom?.length ?? 0) + (f.recentlyUpdated ? 1 : 0));
 	let text = $state('');
 	$effect(() => {
 		text = f.text ?? '';
@@ -54,6 +57,11 @@
 		<Search size={14} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
 		<input class="input h-7 pl-7 text-sm" placeholder="Search this board" aria-label="Search this board" bind:value={text} oninput={onText} />
 	</div>
+
+	<button class="btn btn-sm sm:hidden {active ? 'bg-selected text-link' : 'btn-secondary'}" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+		<ListFilter size={14} /> Filters{active ? ` (${active})` : ''}
+	</button>
+	<div class="flex flex-wrap items-center gap-2 max-sm:w-full {expanded ? '' : 'max-sm:hidden'}">
 
 	{#if fx.people.length > 0}
 		<div class="flex items-center -space-x-1 hover:space-x-0.5" role="group" aria-label="Filter by assignee">
@@ -138,6 +146,7 @@
 			<div class="h-1"></div>
 		{/snippet}
 	</Menu>
+	</div>
 
 	{#if !empty}
 		<button class="btn btn-sm btn-subtle" onclick={() => set({})}><X size={14} /> Clear filters</button>
