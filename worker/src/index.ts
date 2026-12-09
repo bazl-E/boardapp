@@ -8,6 +8,8 @@ import { registerRoutes } from './routes';
 import { sessionMiddleware } from './session';
 import { securityHeaders } from './headers';
 import { rateLimit } from './ratelimit';
+import { isMcpPath, mcpFetch } from './mcp/oauth';
+import { registerMcpRoutes } from './mcp/routes';
 
 export { SpaceRoom } from './space-room';
 
@@ -18,6 +20,7 @@ api.get('/health', (c) => c.json({ ok: true, service: 'boardapp', time: new Date
 api.use('*', sessionMiddleware);
 api.use('*', rateLimit);
 registerRoutes(api);
+registerMcpRoutes(api);
 
 api.all('*', (c) => errorJson(c, 404, 'not_found', `No route ${c.req.method} ${new URL(c.req.url).pathname}`));
 
@@ -44,12 +47,14 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 		// Idle (7 days, kept in expires_at), absolute (30 days after sign-in) and revoked sessions.
 		env.DB.prepare('delete from sessions where expires_at < ?1 or created_at < ?2 or revoked_at is not null').bind(now.toISOString(), days(30)),
 		env.DB.prepare('delete from automation_log where at < ?1').bind(days(30)),
-		env.DB.prepare('delete from push_subscriptions where failure_count >= 3')
+		env.DB.prepare('delete from push_subscriptions where failure_count >= 3'),
+		env.DB.prepare('delete from mcp_audit where at < ?1').bind(days(90))
 	]);
 }
 
 export default {
-	fetch: app.fetch,
+	// MCP endpoint and its OAuth server (worker/src/mcp, replica/mcp.md); everything else is the app.
+	fetch: (request, env, ctx) => (isMcpPath(new URL(request.url).pathname) ? mcpFetch(request, env, ctx) : app.fetch(request, env, ctx)),
 	async scheduled(_controller, env, ctx) {
 		ctx.waitUntil(cleanup(env));
 	}

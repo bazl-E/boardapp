@@ -9,7 +9,7 @@
     "directory": "app/build",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/*", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/*"]
   },
   "d1_databases": [
     {
@@ -20,6 +20,8 @@
       "migrations_dir": "worker/migrations"
     }
   ],
+  // MCP OAuth server storage (worker/src/mcp, replica/mcp.md). Local: any id works with wrangler dev.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "durable_objects": {
     "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
   },
@@ -50,6 +52,8 @@
           "migrations_dir": "worker/migrations"
         }
       ],
+      // REPLACE: the id printed by `npx wrangler kv namespace create OAUTH_KV` (replica/deploy.md).
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-WITH-PRODUCTION-KV-ID" }],
       "durable_objects": {
         "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
       },

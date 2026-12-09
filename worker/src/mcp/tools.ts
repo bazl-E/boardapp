@@ -1,0 +1,142 @@
+import { routes, type RouteKey } from '@boardapp/shared/api';
+import type { McpScope } from '@boardapp/shared/mcp/types';
+
+/**
+ * The MCP tool catalogue. Every tool is a thin wrapper around one route of the shared API contract,
+ * so the route's own zod validation, permission checks and business rules run unchanged (nothing is
+ * duplicated here). A few tools (attachments, report summary) have a custom runner in server.ts.
+ *
+ * - `scope`: the grant scope the tool needs (read < write < admin).
+ * - `space`: 'required' when the tool acts inside a space (checked against the grant's allow-list).
+ * - `destructive`: needs `confirm: true`; without it the tool only says what would happen.
+ */
+export interface ToolDef {
+	name: string;
+	route: RouteKey;
+	scope: McpScope;
+	title: string;
+	description: string;
+	space: 'required' | 'none';
+	/** Accepts a `query` object (pagination cursors, filters). */
+	query?: boolean;
+	/** Accepts a `body` object (validated by the route's own schema). */
+	body?: boolean;
+	destructive?: boolean;
+	/** Custom runner name in server.ts instead of the plain route call. */
+	custom?: 'upload' | 'download' | 'summary';
+}
+
+const t = (name: string, route: RouteKey, scope: McpScope, title: string, description: string, o: Partial<ToolDef> = {}): ToolDef => ({
+	name,
+	route,
+	scope,
+	title,
+	description,
+	space: route.includes(':sid') || route.includes(':iid') || route.includes('/comments/') ? 'required' : 'none',
+	...o
+});
+
+const W = { body: true } as const;
+const D = { body: true, destructive: true } as const;
+
+export const TOOLS: ToolDef[] = [
+	// ---- spaces and boards (read)
+	t('list_spaces', 'GET /spaces', 'read', 'List spaces', 'Spaces (boards) the user can open.'),
+	t('get_space', 'GET /spaces/:sid', 'read', 'Get a space', 'A space with its board columns (statuses), sprints, priorities and settings.'),
+	t('list_items', 'GET /spaces/:sid/items', 'read', 'List board and backlog items', 'Items of a space (board and backlog), paged: pass query.cursor from the previous page.', { query: true }),
+	t('get_item_by_number', 'GET /spaces/:sid/items/by-number/:n', 'read', 'Get an item by number', 'Find an item by its issue number in the space.'),
+	t('list_archived_items', 'GET /spaces/:sid/archived', 'read', 'List archived items', 'Archived items of a space.'),
+	t('list_members', 'GET /spaces/:sid/members', 'read', 'List space members', 'People who can be assigned. query.q filters by login.', { query: true }),
+	t('list_labels', 'GET /spaces/:sid/labels', 'read', 'List labels', 'Labels of the space.'),
+	t('list_work_types', 'GET /spaces/:sid/work-types', 'read', 'List work types', 'Work types (story, bug, task...) of the space.'),
+	t('list_components', 'GET /spaces/:sid/components', 'read', 'List components', 'Components of the space.'),
+	t('list_versions', 'GET /spaces/:sid/versions', 'read', 'List versions', 'Fix versions (milestones) of the space.'),
+	t('list_custom_fields', 'GET /spaces/:sid/custom-fields', 'read', 'List custom fields', 'Custom fields of the space.'),
+	t('get_automation', 'GET /spaces/:sid/automation', 'read', 'Get automation state', 'Automation consent and recent log of the space.'),
+	t('search_items', 'GET /search', 'read', 'Search items', 'Search with the query language. query.q is the query, query.spaces a comma-separated list of space ids.', { query: true }),
+	// ---- items (read)
+	t('get_item', 'GET /items/:iid', 'read', 'Get an item', 'An item with its fields, links, sub-tasks and history summary.'),
+	t('list_comments', 'GET /items/:iid/comments', 'read', 'List comments', 'Comments of an item, paged with query.cursor.', { query: true }),
+	t('get_item_social', 'GET /items/:iid/social', 'read', 'Get votes and watchers', 'Votes and watchers of an item.', { query: true }),
+	t('list_attachments', 'GET /items/:iid/attachments', 'read', 'List attachments', 'Attachments of an item.'),
+	t('get_attachment', 'GET /attachments/:owner/:repo/:n/:file', 'read', 'Get an attachment', 'Download one attachment as base64 (5 MB at most). Use owner, repo, n and file from list_attachments.', {
+		custom: 'download',
+		space: 'required'
+	}),
+	t('get_development', 'GET /items/:iid/development', 'read', 'Get linked pull requests and branches', 'Pull requests, branches and commits linked to an item.'),
+	// ---- reports, notifications, filters (read)
+	t('report_summary', 'GET /spaces/:sid/items', 'read', 'Report summary', 'Counts by status, priority and assignee, open versus done, and story points, over the first 500 items.', { custom: 'summary' }),
+	...('GET /spaces/:sid/reports/history' in routes
+		? [t('report_history', 'GET /spaces/:sid/reports/history' as RouteKey, 'read', 'Report history', 'Status, close, reopen and assignment events, paged with query.cursor.', { query: true })]
+		: []),
+	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
+	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters. Run one with search_items using its query.'),
+
+	// ---- items (write)
+	t('create_item', 'POST /spaces/:sid/items', 'write', 'Create an item', 'Create an item in the space. body: the create-item fields (title, type, status, assignees...).', W),
+	t('update_item', 'PATCH /items/:iid', 'write', 'Update an item', 'Change title, description, status, assignees, labels, priority, sprint, points, due date, components, fix version, flag. body: the fields to change.', W),
+	t('set_item_fields', 'PATCH /items/:iid/fields', 'write', 'Set board fields', 'Set project fields (status, priority, sprint, points, due date) of an item.', W),
+	t('set_start_date', 'PUT /items/:iid/start-date', 'write', 'Set start date', 'body.date: YYYY-MM-DD or null.', W),
+	t('set_custom_field', 'PUT /items/:iid/custom/:fid', 'write', 'Set a custom field', 'Set a custom field value of an item.', W),
+	t('rank_item', 'POST /items/:iid/rank', 'write', 'Rank an item', 'Move an item before or after another one.', W),
+	t('add_child', 'POST /items/:iid/children', 'write', 'Add a sub-task', 'Make body.childId a sub-task (child) of the item.', W),
+	t('add_blocked_by', 'POST /items/:iid/blocked-by', 'write', 'Add a blocking link', 'Mark the item as blocked by body.issueId.', W),
+	t('add_relates', 'POST /items/:iid/relates', 'write', 'Add a relates link', 'Link the item to body.issueId as related.', W),
+	t('close_item', 'POST /items/:iid/close', 'write', 'Close or reopen an item', 'Close with a resolution, or reopen. body: the close fields.', W),
+	t('restore_item', 'DELETE /items/:iid/archive', 'write', 'Restore an archived item', 'Bring an archived item back.'),
+	t('vote_item', 'PUT /items/:iid/vote', 'write', 'Vote', 'Add your vote to an item.'),
+	t('unvote_item', 'DELETE /items/:iid/vote', 'write', 'Remove vote', 'Remove your vote from an item.'),
+	t('watch_item', 'PUT /items/:iid/watch', 'write', 'Watch an item', 'Get notifications for an item.', W),
+	t('unwatch_item', 'DELETE /items/:iid/watch', 'write', 'Stop watching', 'Stop notifications for an item.'),
+	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),
+	t('create_branch', 'POST /items/:iid/branch', 'write', 'Create a branch', 'Create a development branch for an item.', W),
+	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app).', W),
+	t('upload_attachment', 'POST /items/:iid/attachments', 'write', 'Upload an attachment', 'Attach a file: name, contentType and base64 content (10 MB at most; executables and scripts are refused).', { custom: 'upload' }),
+	// ---- comments (write)
+	t('add_comment', 'POST /items/:iid/comments', 'write', 'Add a comment', 'body.body: the comment text (markdown).', W),
+	t('edit_comment', 'PATCH /comments/:cid', 'write', 'Edit a comment', 'body.body: the new text.', W),
+	t('react_comment', 'POST /comments/:cid/reactions', 'write', 'React to a comment', 'Add an emoji reaction.', W),
+	t('unreact_comment', 'DELETE /comments/:cid/reactions', 'write', 'Remove a reaction', 'Remove your emoji reaction.', W),
+	// ---- sprints, versions, components (write)
+	t('create_sprint', 'POST /spaces/:sid/sprints', 'write', 'Create a sprint', 'Create a sprint.', W),
+	t('edit_sprint', 'PATCH /spaces/:sid/sprints/:spid', 'write', 'Edit a sprint', 'Rename or change the dates or goal of a sprint.', W),
+	t('start_sprint', 'POST /spaces/:sid/sprints/:spid/start', 'write', 'Start a sprint', 'Start a sprint.', W),
+	t('create_version', 'POST /spaces/:sid/versions', 'write', 'Create a version', 'Create a fix version.', W),
+	t('edit_version', 'PATCH /spaces/:sid/versions', 'write', 'Edit a version', 'Edit or release a fix version.', W),
+	t('create_component', 'POST /spaces/:sid/components', 'write', 'Create a component', 'Create a component.', W),
+	t('edit_component', 'PATCH /spaces/:sid/components', 'write', 'Edit a component', 'Edit a component.', W),
+	t('mark_notifications_read', 'POST /notifications/read', 'write', 'Mark notifications read', 'body.ids or body.all: true.', W),
+
+	// ---- destructive (write scope, confirm required)
+	t('complete_sprint', 'POST /spaces/:sid/sprints/:spid/complete', 'write', 'Complete a sprint', 'Complete a sprint; open items go to body.destination (backlog, new, or a sprint id).', D),
+	t('archive_item', 'POST /items/:iid/archive', 'write', 'Archive an item', 'Archive an item (it can be restored).', D),
+	t('remove_child', 'DELETE /items/:iid/children/:cid', 'write', 'Remove a sub-task link', 'Detach a sub-task from its parent.', { destructive: true }),
+	t('remove_blocked_by', 'DELETE /items/:iid/blocked-by', 'write', 'Remove a blocking link', 'Remove a blocked-by link.', D),
+	t('remove_watcher', 'DELETE /items/:iid/watchers', 'write', 'Remove a watcher', 'body.login: who stops watching.', D),
+	t('delete_comment', 'DELETE /comments/:cid', 'write', 'Delete a comment', 'Delete a comment.', { destructive: true }),
+	t('delete_attachment', 'DELETE /items/:iid/attachments/:id', 'write', 'Delete an attachment', 'Delete an attachment.', { destructive: true }),
+
+	// ---- admin
+	t('update_space_config', 'PATCH /spaces/:sid/config', 'admin', 'Change space settings', 'Change space and board settings (columns, workflow, card layout...). body: { rev, patch }.', W),
+	t('set_statuses', 'PUT /spaces/:sid/statuses', 'admin', 'Set workflow statuses', 'Replace the status list (board columns).', W),
+	t('set_priorities', 'PUT /spaces/:sid/priorities', 'admin', 'Set priorities', 'Replace the priority list.', W),
+	t('set_labels', 'PUT /spaces/:sid/labels', 'admin', 'Set labels', 'Create, rename or recolor labels.', W),
+	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space.', W),
+	t('create_custom_field', 'POST /spaces/:sid/fields', 'admin', 'Create a custom field', 'Create a custom field.', W),
+	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options.', W),
+	t('enable_automation', 'PUT /spaces/:sid/automation/actor', 'admin', 'Run automation as me', 'Turn on webhook automation, acting as you.'),
+	t('disable_automation', 'DELETE /spaces/:sid/automation/actor', 'admin', 'Turn automation off', 'Turn off webhook automation.', { destructive: true }),
+	t('transfer_item', 'POST /items/:iid/transfer', 'admin', 'Transfer an item', 'Move an item to another repository (body.repoId).', D),
+	t('delete_item', 'DELETE /items/:iid', 'admin', 'Delete an item', 'Delete an item for good.', { destructive: true }),
+	t('delete_sprint', 'DELETE /spaces/:sid/sprints/:spid', 'admin', 'Delete a sprint', 'Delete a sprint.', { destructive: true }),
+	t('delete_version', 'DELETE /spaces/:sid/versions', 'admin', 'Delete a version', 'Delete a fix version (body.title).', D),
+	t('delete_component', 'DELETE /spaces/:sid/components', 'admin', 'Delete a component', 'Delete a component (body.name).', D),
+	t('delete_custom_field', 'DELETE /spaces/:sid/fields/:fid', 'admin', 'Delete a custom field', 'Delete a custom field and its values.', { destructive: true })
+];
+
+/** Path parameters of a route key, in order (`:sid`, `:iid`...). */
+export function pathParams(route: RouteKey): string[] {
+	return [...route.matchAll(/:(\w+)/g)].map((m) => m[1]!);
+}
+
+export const TOOL_BY_NAME = new Map(TOOLS.map((d) => [d.name, d]));
