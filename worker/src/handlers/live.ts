@@ -8,6 +8,7 @@ import type { Context } from 'hono';
 import type { AppEnv, Session } from '../env';
 import { implement } from '../routes';
 import { sendHint } from '../space-room';
+import { applyPrRulesOnPoll, applyPullRequest, applySmartCommits } from '../automation';
 import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
 import type { Item } from '@boardapp/shared/domain';
@@ -58,6 +59,14 @@ implement('GET /spaces/:sid/changes', async (c, { params, query, session }) => {
 	const ids = (d.search?.nodes ?? []).filter((n) => n.__typename === 'Issue' && n.id).map((n) => n.id!);
 	const projectChanged = !!d.project.updatedAt && Date.parse(d.project.updatedAt) >= Date.parse(query.since);
 	const full = projectChanged || !d.search || d.search.issueCount > ids.length || names.length > 20;
+	// PR automation for spaces without webhooks (best effort: a failure never breaks the poll).
+	if (row.sync_mode === 'poll' && ids.length) {
+		try {
+			for (const id of await applyPrRulesOnPoll(c, session, row.id, ids)) if (!ids.includes(id)) ids.push(id);
+		} catch (e) {
+			console.warn('poll automation failed', String(e));
+		}
+	}
 	return { ids, full, now };
 });
 
@@ -118,6 +127,16 @@ implement('POST /webhooks/github', async (c) => {
 			c.executionCtx.waitUntil(work);
 		} catch {
 			await work;
+		}
+	}
+	// Development automation: PR rules and smart commits (automation.ts), after the response.
+	if (spaceIds.size && (event === 'pull_request' || event === 'push')) {
+		const run = (sid: string) => (event === 'pull_request' ? applyPullRequest(c, sid, p as never) : applySmartCommits(c, sid, p as never));
+		const auto = Promise.all([...spaceIds].map((sid) => run(sid).catch((e) => console.warn('automation failed', String(e)))));
+		try {
+			c.executionCtx.waitUntil(auto);
+		} catch {
+			await auto;
 		}
 	}
 	return c.json({ accepted: true }, 202);

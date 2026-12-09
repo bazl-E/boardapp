@@ -100,6 +100,8 @@ ${ISSUE_F}${VALUES_F}`,
 	UnlinkRepo: `mutation UnlinkRepo($pid: ID!, $rid: ID!) { unlinkProjectV2FromRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
 	UpdateField: `mutation UpdateField($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
 	CreateField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	/** PR automation in poll mode (automation.ts): states of the PRs that close each issue. */
+	LinkedPrStates: `query LinkedPrStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { state merged isDraft } } } } }`,
 	DeleteField: `mutation DeleteField($input: DeleteProjectV2FieldInput!) { deleteProjectV2Field(input: $input) { projectV2Field { ... on ProjectV2FieldCommon { id } } } }`,
 	Projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`,
 	IssueTypes: `query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission owner { __typename id login } issueTypes(first: 25) { nodes { id name color description isEnabled } } } }`,

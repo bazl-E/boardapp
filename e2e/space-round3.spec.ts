@@ -125,6 +125,22 @@ test.describe('SP3 workflow', () => {
 	});
 });
 
+test.describe('SP3 automation', () => {
+	test('SP3-A1 PR rules and smart commits are saved in the space config', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/automation`);
+		await expect(page.getByRole('heading', { level: 1, name: 'Automation' })).toBeVisible();
+		await page.getByLabel('When a pull request is opened, move to').selectOption({ label: 'In Review' });
+		await page.getByLabel('When a pull request is merged, move to').selectOption({ label: 'Done' });
+		await page.getByRole('checkbox', { name: /Act on commit messages/ }).check();
+		await expect(page.getByText(`${SPACE}-12 #in-progress`)).toBeVisible();
+		await saveButton(page).click();
+		await expect(page.getByText('Automation saved')).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.automation).toEqual({ prOpened: 'st_review', prMerged: 'st_done' });
+		expect(config.smartCommits).toBe(true);
+	});
+});
+
 test.describe('SP3 shell', () => {
 	test('SP3-S1 the command palette jumps to an item key and runs Create', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/board`);
