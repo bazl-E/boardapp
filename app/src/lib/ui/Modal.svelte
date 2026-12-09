@@ -21,7 +21,10 @@
 	$effect(() => {
 		if (open && box) {
 			prev = document.activeElement;
-			const f = box.querySelector<HTMLElement>('[autofocus], input, textarea, select, button:not([data-close])');
+			// A field marked autofocus wins; otherwise the first field in document order.
+			const f =
+				box.querySelector<HTMLElement>('[autofocus]') ??
+				box.querySelector<HTMLElement>('input, textarea, select, button:not([data-close])');
 			f?.focus();
 			return () => (prev as HTMLElement | null)?.focus?.();
 		}

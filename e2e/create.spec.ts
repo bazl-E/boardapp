@@ -62,7 +62,6 @@ test.describe('F08 create a work item', () => {
 	});
 
 	test('F08-E3 the title field has focus when the dialog opens', async ({ page }) => {
-		test.fail(true, 'BUG-02: the Space select gets focus instead of the autofocus title field');
 		await gotoBoard(page);
 		await page.keyboard.press('c');
 		await expect(dialog(page)).toBeVisible();
