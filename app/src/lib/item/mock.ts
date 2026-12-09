@@ -3,6 +3,7 @@ import { MockError, type MockServer } from '../mock/server';
 import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from './mock-custom';
 import { installArchiveMock } from './mock-archive';
 import { installSocialMock } from './mock-social';
+import { installRulesMock } from './mock-rules';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
@@ -89,6 +90,7 @@ export function installItemMock(server: MockServer): void {
 	installCustomFieldMock(server, () => MOCK_CUSTOM_FIELDS);
 	installArchiveMock(server);
 	installSocialMock(server);
+	installRulesMock(server);
 
 	const relates = r['POST /items/:iid/relates'];
 	r['POST /items/:iid/relates'] = (i) => {

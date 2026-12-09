@@ -1,4 +1,8 @@
 import type { FieldWrite, Item, ItemDetail, SpaceDetail, User } from '@boardapp/shared';
+import type { TransitionInput } from '@boardapp/shared/workflow';
+import { toast } from '$lib/toast.svelte';
+import { ui } from '$lib/ui.svelte';
+import { membersFor, prepareMove } from './transition';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { api } from '$lib/api';
 import { optimisticItem } from '$lib/optimistic';
@@ -29,6 +33,17 @@ export async function moveItem(
 	to: { statusId: string | null; afterItemId: string | null; position: number }
 ) {
 	const statusChanged = to.statusId !== item.statusId;
+	// Workflow rules (who may move, required fields): the space detail is cached by the space layout.
+	let transition: TransitionInput | undefined;
+	const space = qc.getQueryData<SpaceDetail>(qk.space(sid));
+	if (statusChanged && to.statusId && space?.config.workflow.rules?.length) {
+		const prep = await prepareMove(space, item, to.statusId, ui.me?.user.login ?? '', await membersFor(qc, sid));
+		if (!prep.ok) {
+			if (prep.reason === 'forbidden') toast(prep.message ?? 'The workflow does not allow this move', 'error');
+			return undefined;
+		}
+		transition = prep.transition;
+	}
 	return optimisticItem<Item, Item>(
 		qc,
 		qk.items(sid),
@@ -37,7 +52,7 @@ export async function moveItem(
 		() =>
 			api('POST /items/:iid/rank', {
 				params: { iid: item.id },
-				body: { sid, afterItemId: to.afterItemId, ...(statusChanged && to.statusId ? { statusOptionId: to.statusId } : {}) }
+				body: { sid, afterItemId: to.afterItemId, ...(statusChanged && to.statusId ? { statusOptionId: to.statusId } : {}), ...(transition ? { transition } : {}) }
 			}),
 		{
 			// The response has no global position (-1): keep the optimistic one.
@@ -47,7 +62,7 @@ export async function moveItem(
 	);
 }
 
-export async function setField(qc: QueryClient, sid: string, item: Pick<Item, 'id' | 'key'>, write: FieldWrite) {
+export async function setField(qc: QueryClient, sid: string, item: Pick<Item, 'id' | 'key'>, write: FieldWrite, transition?: TransitionInput) {
 	const k = fieldKey[write.field];
 	const prevDetail = qc.getQueryData<ItemDetail>(qk.item(item.id));
 	patchDetail(qc, item.id, { [k]: write.value } as Partial<ItemDetail>);
@@ -56,7 +71,7 @@ export async function setField(qc: QueryClient, sid: string, item: Pick<Item, 'i
 		qk.items(sid),
 		item.id,
 		(x) => ({ ...x, [k]: write.value }),
-		() => api('PATCH /items/:iid/fields', { params: { iid: item.id }, body: { sid, ...write } }),
+		() => api('PATCH /items/:iid/fields', { params: { iid: item.id }, body: { sid, ...write, ...(transition ? { transition } : {}) } }),
 		{
 			onSuccess: (r) => afterSuccess(qc, sid, r),
 			onError: (e) => {

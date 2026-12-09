@@ -10,6 +10,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import { Lock } from '@lucide/svelte';
+	import WorkflowRulesSection from '$lib/item/WorkflowRulesSection.svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -83,7 +84,7 @@
 	async function save() {
 		saving = true;
 		try {
-			const workflow: SpaceConfig['workflow'] = { ...base, ...(Object.keys(byType).length ? { byType } : {}) };
+			const workflow: SpaceConfig['workflow'] = { ...base, ...(Object.keys(byType).length ? { byType } : {}), ...(space.config.workflow.rules ? { rules: space.config.workflow.rules } : {}) };
 			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { workflow } } });
 			dirty = false;
 			await qc.invalidateQueries({ queryKey: qk.space(sid) });
@@ -195,4 +196,5 @@
 			</div>
 		{/if}
 	{/if}
+	<WorkflowRulesSection {space} {admin} {typeNames} />
 </div>

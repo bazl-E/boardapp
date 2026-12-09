@@ -29,7 +29,7 @@ import {
 import { scanPages } from './items-scan';
 import { importRepoIssues } from '../import';
 import { isTypeLabel, typeWrite } from '../workTypes';
-import { assertTransition } from '../workflowGuard';
+import { applyMovePlan, assertTransition } from '../workflowGuard';
 import { notifyAssignees, notifyBatch, notifyComment, notifyCreated, notifyDescription, notifyField } from '../notify-hooks';
 
 // 1,000 items per request: under the 50-subrequest limit, and keeps JSON parsing within the free plan's CPU budget.
@@ -221,10 +221,11 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, body.sid, [params.iid]);
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
-	const { sid: _sid, ...w } = body;
+	const { sid: _sid, transition, ...w } = body;
 	const fw = w as FieldWrite;
-	if (fw.field === 'status') assertTransition(s, issue, pi, fw.value as string | null);
+	const plan = fw.field === 'status' ? assertTransition(s, issue, pi, fw.value as string | null, { login: session.user.login, input: transition }) : null;
 	const change = await writeField(s, issue, pi, fw);
+	await applyMovePlan(s, issue, plan);
 	const item = fw.field === 'status' && fw.value ? await settleStatus(s, params.iid, fw.value as string, !!change) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	notifyField(c, s, params.iid, w as FieldWrite);
@@ -479,8 +480,9 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 	const pi = requireProjectItem(s, issue);
 	let afterId: string | null = null;
 	if (after) afterId = isProjectItemId(after) ? after : requireProjectItem(s, requireIssue(s, after)).id;
-	assertTransition(s, issue, pi, body.statusOptionId);
+	const plan = assertTransition(s, issue, pi, body.statusOptionId, { login: session.user.login, input: body.transition });
 	const change = body.statusOptionId ? await writeField(s, issue, pi, { field: 'status', value: body.statusOptionId }) : null;
+	await applyMovePlan(s, issue, plan);
 	const mb = new MutationBuilder();
 	addPosition(mb, 'pos', s.project.id, pi.id, afterId, true);
 	const d = await s.github.graphql<{ pos?: unknown }>(mb.build('Rank'), mb.vars);
@@ -676,7 +678,14 @@ implement('POST /batch', async (c, { body, session }) => {
 			const issue = requireIssue(s, op.itemId);
 			if (op.op === 'field') {
 				const pi = requireProjectItem(s, issue);
-				if (op.write.field === 'status') assertTransition(s, issue, pi, op.write.value as string | null);
+				if (op.write.field === 'status') {
+					// Batch moves have no transition screen: a rule that needs fields refuses the op; assign on move runs below.
+					const plan = assertTransition(s, issue, pi, op.write.value as string | null, { login: session.user.login });
+					if (plan?.assign) {
+						const who = plan.assign;
+						rest.push({ i, cost: 1, run: async () => results[i]!.ok && s.github.rest('POST', `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}/assignees`, { assignees: [who] }) });
+					}
+				}
 				const change = stateChangeFor(s, issue, op.write);
 				if (change === 'close') addClose(mb, `c${i}`, issue.id);
 				if (change === 'reopen') addReopen(mb, `c${i}`, issue.id);

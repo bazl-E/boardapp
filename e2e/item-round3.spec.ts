@@ -146,7 +146,7 @@ test.describe('item view round 3', () => {
 			 Object.assign(s.items.find((x) => x.key === 'APP-2'), { parentId: p.id, state: 'CLOSED', statusId: 'st_done' });`
 		);
 		await openPage(page, 9);
-		const row = page.locator('li[data-done="true"]').filter({ hasText: 'APP-2' });
+		const row = page.getByRole('table', { name: 'Child work items' }).locator('tr[data-done="true"]').filter({ hasText: 'APP-2' });
 		await expect(row).toBeVisible();
 		await expect(row.locator('span.line-through')).toBeVisible();
 	});

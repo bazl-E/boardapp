@@ -153,6 +153,17 @@ export type Board = z.infer<typeof Board>;
 
 export const WorkflowTransition = z.object({ from: z.string(), to: z.string(), name: z.string().optional() });
 
+/** One transition rule (shared/src/workflow.ts `TransitionRule`). */
+export const TransitionRuleSchema = z.object({
+	id: z.string().max(40),
+	from: z.string(),
+	to: z.string(),
+	types: z.array(z.string().max(60)).max(20).optional(),
+	require: z.array(z.enum(['resolution', 'assignee', 'comment'])).optional(),
+	assign: z.object({ kind: z.enum(['mover', 'reporter', 'user']), login: z.string().max(39).optional() }).nullable().optional(),
+	allow: z.object({ roles: z.array(z.enum(['admin', 'maintain', 'write'])), users: z.array(z.string().max(39)).max(50) }).nullable().optional()
+});
+
 /** Working weekdays (0 = Sunday, by UTC day) and dates that never count (holidays). Used by reports and sprint day counts. */
 export const WorkingDays = z.object({
 	weekdays: z.array(z.number().int().min(0).max(6)).max(7),
@@ -210,7 +221,9 @@ export const SpaceConfig = z.object({
 		/** Optional per-work-type workflows (key: work type name). A type without an entry uses the space workflow. */
 		byType: z
 			.record(z.string(), z.object({ mode: z.enum(['free', 'restricted']), transitions: z.array(WorkflowTransition), global: z.array(z.string()) }))
-			.optional()
+			.optional(),
+		/** Transition rules (optional): who may move, fields the transition screen asks for, assign on move (workflow.ts). */
+		rules: z.array(TransitionRuleSchema).max(100).optional()
 	}),
 	workTypes: z.object({
 		mode: z.enum(['native', 'label']),

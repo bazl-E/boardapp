@@ -5,7 +5,6 @@
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
-	import { allowedTargets } from '@boardapp/shared/workflow';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { fmtDate, timeAgo } from '$lib/board';
@@ -35,6 +34,8 @@
 	import ArchivedDialog from './ArchivedDialog.svelte';
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
+	import ChildTable from './ChildTable.svelte';
+	import { changeStatus, moveTargets as statusMoveTargets } from './transition';
 	import { parseWebLinks, stripWebLinks, withWebLinks } from './webLinks';
 	import type { SmartRef } from './smartLinks';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -140,11 +141,11 @@
 	}
 
 	/* fields */
-	const setStatus = (v: string) => it && setField(qc, sid, it, { field: 'status', value: v });
-	/** Statuses the status menu offers: all others in a free workflow, only allowed moves in a restricted one. */
+	const setStatus = (v: string) => it && changeStatus(qc, sid, space, { ...it, author: d?.author ?? null }, v, me);
+	/** Statuses the status menu offers: all others in a free workflow, only allowed moves in a restricted one, minus moves a rule keeps from me. */
 	const statusTargets = $derived.by(() => {
 		if (!it) return [];
-		const allowed = allowedTargets(space.config, it.type, it.statusId);
+		const allowed = statusMoveTargets(space, it, me);
 		return space.statuses.filter((s) => s.id !== it!.statusId && (allowed === 'all' || allowed.has(s.id)));
 	});
 	function setAssignees(logins: string[]) {
@@ -586,7 +587,6 @@
 	const statusFor = (v: string | null) =>
 		v ? (space.statuses.find((s) => s.id === v) ?? space.statuses.find((s) => s.name === v) ?? { id: v, name: v, color: 'GRAY', category: 'todo' as const }) : undefined;
 	const statusName = (v: string | null) => statusFor(v)?.name ?? 'No status';
-	const childDone = $derived(d ? d.children.filter((c) => c.state === 'CLOSED').length : 0);
 	const tabs: ['all' | 'comments' | 'history', string][] = [
 		['all', 'All'],
 		['comments', 'Comments'],
@@ -867,17 +867,8 @@
 
 				{#if d}
 					{#if d.children.length || addingChild}
-						<section class="order-3">
-							<div class="mb-1 flex items-center gap-2">
-								<h2 class="text-sm font-semibold">Child work items</h2>
-								{#if d.children.length}<span class="ml-auto text-xs text-muted">{childDone} of {d.children.length} done</span>{/if}
-							</div>
-							{#if d.children.length}
-								<div class="mb-1 h-1.5 overflow-hidden rounded-pill bg-sunken" role="progressbar" aria-valuemin="0" aria-valuemax={d.children.length} aria-valuenow={childDone} aria-label="Child items done">
-									<div class="h-full bg-success" style="width:{(childDone / d.children.length) * 100}%"></div>
-								</div>
-								<ul>{#each d.children as c (c.id)}{@render refRow(c)}{/each}</ul>
-							{/if}
+						<section class="order-3" aria-label="Child work items">
+							<ChildTable {sid} parentId={it.id} kids={d.children} {all} {space} spaceKey={ctx.key} {canEdit} {me} />
 							{#if addingChild}
 								<form class="mt-1 flex gap-2" onsubmit={addChild}>
 									<!-- svelte-ignore a11y_autofocus -->

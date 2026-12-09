@@ -6,6 +6,7 @@
 	import { errorText, toast } from '$lib/toast.svelte';
 	import Root from '$lib/shell/Root.svelte';
 	import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
+	import TransitionDialog from '$lib/item/TransitionDialog.svelte';
 
 	let { children } = $props();
 
@@ -36,3 +37,4 @@
 	<Root>{@render children()}</Root>
 </QueryClientProvider>
 <ConfirmDialog />
+<TransitionDialog />

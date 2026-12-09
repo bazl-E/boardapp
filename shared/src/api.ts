@@ -84,6 +84,13 @@ export const FieldWrite = z.discriminatedUnion('field', [
 ]);
 export type FieldWrite = z.infer<typeof FieldWrite>;
 
+/** What the transition screen collected for a move with required fields (workflow rules, shared/src/workflow.ts). */
+export const TransitionInputSchema = z.object({
+	resolution: z.enum(['completed', 'not_planned']).optional(),
+	comment: z.string().max(65536).optional(),
+	assignee: z.string().max(39).optional()
+});
+
 export const StepLog = z.array(
 	z.object({ step: z.string(), status: z.enum(['done', 'skipped', 'failed', 'pending']), detail: z.string().optional() })
 );
@@ -261,10 +268,10 @@ export const routes = {
 		}),
 		response: Item
 	}),
-	'PATCH /items/:iid/fields': r({ params: Iid, body: z.object({ sid: z.string() }).and(FieldWrite), response: Item }),
+	'PATCH /items/:iid/fields': r({ params: Iid, body: z.object({ sid: z.string(), transition: TransitionInputSchema.optional() }).and(FieldWrite), response: Item }),
 	'POST /items/:iid/rank': r({
 		params: Iid,
-		body: z.object({ sid: z.string(), afterItemId: z.string().nullable(), statusOptionId: z.string().optional() }),
+		body: z.object({ sid: z.string(), afterItemId: z.string().nullable(), statusOptionId: z.string().optional(), transition: TransitionInputSchema.optional() }),
 		response: Item
 	}),
 	'POST /items/:iid/children': r({ params: Iid, body: z.object({ sid: z.string(), childId: z.string() }), response: Ok }),
