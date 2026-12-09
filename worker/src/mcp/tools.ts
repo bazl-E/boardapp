@@ -90,7 +90,7 @@ export const TOOLS: ToolDef[] = [
 	t('unwatch_item', 'DELETE /items/:iid/watch', 'write', 'Stop watching', 'Stop notifications for an item.'),
 	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),
 	t('create_branch', 'POST /items/:iid/branch', 'write', 'Create a branch', 'Create a development branch for an item.', W),
-	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app).', W),
+	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app).', { body: true, space: 'required' }),
 	t('upload_attachment', 'POST /items/:iid/attachments', 'write', 'Upload an attachment', 'Attach a file: name, contentType and base64 content (10 MB at most; executables and scripts are refused).', { custom: 'upload' }),
 	// ---- comments (write)
 	t('add_comment', 'POST /items/:iid/comments', 'write', 'Add a comment', 'body.body: the comment text (markdown).', W),

@@ -140,6 +140,7 @@ export function inputShape(d: ToolDef) {
 	const shape: Record<string, z.ZodType> = {};
 	for (const p of pathParams(d.route)) shape[p] = p === 'n' ? z.union([z.number().int().positive(), z.string().regex(/^\d{1,9}$/)]) : Id;
 	if (d.space === 'required' && !shape.sid) shape.sid = Id.describe('Space id (from list_spaces). Must be a space this connection may use.');
+	if (d.route.includes('/comments/:cid')) shape.iid = Id.optional().describe('The item the comment is on (required for connections limited to chosen spaces).');
 	if (d.query) shape.query = QueryObj.optional();
 	if (d.body) shape.body = BodyObj.optional().describe("Fields for the action, checked by the app's own rules.");
 	if (d.destructive) shape.confirm = z.boolean().optional().describe('Must be true to really do it. Without it the tool only describes what would happen.');
@@ -224,9 +225,18 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 		return fail('github_unauthorized', 'GitHub access for this connection has ended. Connect the app again.');
 	}
 
+	// A grant limited to chosen spaces: every item, comment or file the call names must belong to the allowed space.
+	if (allowed && sid) {
+		const why = await outsideSpace(cc, d, args, session, sid);
+		if (why) {
+			await audit(env, grant, d.name, summary, 'space_not_allowed');
+			return fail('space_not_allowed', why);
+		}
+	}
+
 	let result: CallToolResult;
 	try {
-		result = redact(await dispatch(cc, d, args, session, sid), [session.token]);
+		result = redact(await dispatch(cc, d, args, session, sid, allowed), [session.token]);
 	} catch (e) {
 		result = fail('internal', 'Something went wrong');
 		console.error('mcp tool', d.name, e instanceof Error ? e.name : 'error');
@@ -240,7 +250,76 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	return result;
 }
 
-async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string | undefined): Promise<CallToolResult> {
+const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId'];
+
+/** Item ids a call names: the path item, sub-task and link targets in the body, and bulk ops. */
+export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[] {
+	const ids = new Set<string>();
+	if (pathParams(d.route).includes('iid') || d.route.includes('/comments/')) if (typeof args.iid === 'string') ids.add(args.iid);
+	if (d.route === 'DELETE /items/:iid/children/:cid' && typeof args.cid === 'string') ids.add(args.cid);
+	const collect = (o: unknown) => {
+		if (!o || typeof o !== 'object') return;
+		for (const k of ITEM_ID_KEYS) {
+			const v = (o as Record<string, unknown>)[k];
+			if (typeof v === 'string' && v) ids.add(v);
+		}
+	};
+	collect(args.body);
+	const ops = (args.body as { ops?: unknown } | undefined)?.ops;
+	if (Array.isArray(ops)) for (const op of ops.slice(0, 20)) collect(op);
+	return [...ids];
+}
+
+/** Null when everything the call names is inside space `sid`; otherwise the reason. */
+async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string): Promise<string | null> {
+	const { env, ctx } = cc;
+	if (d.custom === 'download') {
+		const full = `${String(args.owner)}/${String(args.repo)}`.toLowerCase();
+		const r = await env.DB.prepare('select 1 as ok from space_repos where space_id = ?1 and lower(repo_full_name) = ?2').bind(sid, full).first();
+		return r ? null : 'That file is not in a repository of this space.';
+	}
+	if (d.route.includes('/comments/') && typeof args.iid !== 'string') return 'Pass iid (the item the comment is on) for a connection limited to chosen spaces.';
+	const ids = namedItemIds(d, args);
+	if (ids.length) {
+		if (ids.length > 50) return 'Too many items in one call for a connection limited to chosen spaces.';
+		const res = await callRoute(env, ctx, session, 'GET /spaces/:sid/items', { sid }, { ids: ids.join(',') }, undefined);
+		if (!res.ok) return 'Could not check that the items are in this space.';
+		const found = new Set(((await res.json()) as { items: { id: string }[] }).items.map((i) => i.id));
+		let missing = ids.filter((i) => !found.has(i));
+		if (missing.length && d.route === 'DELETE /items/:iid/archive') {
+			const ar = await callRoute(env, ctx, session, 'GET /spaces/:sid/archived', { sid }, {}, undefined);
+			const archived = ar.ok ? new Set(((await ar.json()) as { items: { id: string }[] }).items.map((i) => i.id)) : new Set<string>();
+			missing = missing.filter((i) => !archived.has(i));
+		}
+		if (missing.length) return 'That item is not in a space this connection may use.';
+	}
+	if (d.route.includes('/comments/:cid')) {
+		let cursor: string | null | undefined;
+		for (let page = 0; page < 5; page++) {
+			const res = await callRoute(env, ctx, session, 'GET /items/:iid/comments', { iid: String(args.iid) }, cursor ? { cursor } : {}, undefined);
+			if (!res.ok) return 'Could not check the comment.';
+			const j = (await res.json()) as { items: { id: string }[]; cursor: string | null };
+			if (j.items.some((x) => x.id === args.cid)) return null;
+			cursor = j.cursor;
+			if (!cursor) break;
+		}
+		return 'That comment is not on that item.';
+	}
+	return null;
+}
+
+/** Restricted grants: drop spaces, notifications and saved filters of other spaces from list results. */
+export function limitToSpaces(d: ToolDef, data: unknown, allowed: string[]): unknown {
+	if (!data || typeof data !== 'object') return data;
+	const o = { ...(data as Record<string, unknown>) };
+	const keep = <T>(list: unknown, ok: (x: T) => boolean) => (Array.isArray(list) ? (list as T[]).filter(ok) : list);
+	if (d.name === 'list_spaces') o.spaces = keep<{ id: string }>(o.spaces, (x) => allowed.includes(x.id));
+	if (d.name === 'list_notifications') o.items = keep<{ spaceId: string | null }>(o.items, (x) => !!x.spaceId && allowed.includes(x.spaceId));
+	if (d.name === 'list_saved_filters') o.filters = keep<{ spaceId: string | null }>(o.filters, (x) => x.spaceId === null || allowed.includes(x.spaceId));
+	return o;
+}
+
+async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string | undefined, allowed: string[] | null): Promise<CallToolResult> {
 	const { env, ctx } = cc;
 	const params: Record<string, string> = {};
 	for (const p of pathParams(d.route)) params[p] = String(args[p]);
@@ -278,9 +357,18 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 		return fromResponse(res, d.title);
 	}
 
-	const q0 = (args.query as Record<string, string> | undefined) ?? {};
+	let q0 = (args.query as Record<string, string> | undefined) ?? {};
+	if (allowed && d.name === 'search_items') {
+		// Search only inside the allowed spaces; naming another space is refused.
+		const asked = (q0.spaces ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+		if (asked.some((x) => !allowed.includes(x))) return fail('space_not_allowed', 'This connection may not use that space.');
+		q0 = { ...q0, spaces: (asked.length ? asked : allowed).join(',') };
+	}
 	const { query, body } = placeSid(d.route, sid, q0, args.body);
 	const res = await callRoute(env, ctx, session, d.route, params, query, body);
+	if (allowed && res.ok && res.status === 200 && ['list_spaces', 'list_notifications', 'list_saved_filters'].includes(d.name)) {
+		return ok(`${d.title}: done.`, limitToSpaces(d, await res.json(), allowed));
+	}
 	return fromResponse(res, d.title);
 }
 
