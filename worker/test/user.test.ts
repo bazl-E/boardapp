@@ -56,11 +56,24 @@ describe('user data (D1)', () => {
 		const prefs = { pushEnabled: false, events: ['assigned'], mutedSpaces: ['s1'], onlyMyItems: true };
 		await call('/api/me/notification-prefs', { method: 'PUT', cookie, body: json(prefs) });
 		expect(await (await call('/api/me/notification-prefs', { cookie })).json()).toEqual(prefs);
-		const sub = { endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } };
+		const sub = { endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`, keys: { p256dh: 'k', auth: 'a' } };
 		await call('/api/push/subscriptions', { method: 'POST', cookie, body: json(sub) });
 		await call('/api/push/subscriptions', { method: 'POST', cookie, body: json({ ...sub, keys: { p256dh: 'k2', auth: 'a' } }) });
 		const n = await env.DB.prepare('select count(*) as n, max(p256dh) as k from push_subscriptions where user_id = ?1').bind(userId).first<{ n: number; k: string }>();
 		expect(n).toEqual({ n: 1, k: 'k2' });
+	});
+
+	it('REV-22: a push endpoint is never taken over by another account, and only push services are accepted', async () => {
+		const a = await signIn('pa');
+		const b = await signIn('pb');
+		const endpoint = `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`;
+		const body = (k: string) => json({ endpoint, keys: { p256dh: k, auth: 'x' } });
+		expect((await call('/api/push/subscriptions', { method: 'POST', cookie: a.cookie, body: body('ka') })).status).toBe(200);
+		expect((await call('/api/push/subscriptions', { method: 'POST', cookie: b.cookie, body: body('kb') })).status).toBe(409);
+		const row = await env.DB.prepare('select user_id, p256dh from push_subscriptions where endpoint = ?1').bind(endpoint).first<{ user_id: string; p256dh: string }>();
+		expect(row).toEqual({ user_id: a.userId, p256dh: 'ka' });
+		const evil = await call('/api/push/subscriptions', { method: 'POST', cookie: a.cookie, body: json({ endpoint: 'https://internal.example/hook', keys: { p256dh: 'k', auth: 'a' } }) });
+		expect(evil.status).toBe(400);
 	});
 
 	it('REV-17: notifications carry the route segment of multi-repo keys', async () => {

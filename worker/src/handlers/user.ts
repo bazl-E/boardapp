@@ -187,14 +187,30 @@ implement('PUT /me/notification-prefs', async (c, { body, session }) => {
 
 implement('GET /push/vapid-key', async (c) => ({ publicKey: c.env.VAPID_PUBLIC_KEY ?? null }));
 
+/** Push services browsers hand out endpoints for (REV-22): the Worker only ever POSTs to these. */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^[a-z0-9.-]+\.push\.services\.mozilla\.com$/, /^[a-z0-9.-]+\.notify\.windows\.com$/, /^web\.push\.apple\.com$/, /^[a-z0-9.-]+\.push\.apple\.com$/];
+
+export function isPushEndpoint(endpoint: string): boolean {
+	try {
+		const u = new URL(endpoint);
+		return u.protocol === 'https:' && !u.port && PUSH_HOSTS.some((re) => re.test(u.hostname));
+	} catch {
+		return false;
+	}
+}
+
 implement('POST /push/subscriptions', async (c, { body, session }) => {
-	await c.env.DB.prepare(
+	if (!isPushEndpoint(body.endpoint)) throw new HttpError(400, 'invalid', 'Not a browser push service endpoint');
+	// An endpoint already registered by someone else is never taken over (REV-22).
+	const r = await c.env.DB.prepare(
 		`insert into push_subscriptions (id, user_id, endpoint, p256dh, auth, device_label) values (?1, ?2, ?3, ?4, ?5, ?6)
-		 on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-		   device_label = excluded.device_label, failure_count = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`
+		 on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth,
+		   device_label = excluded.device_label, failure_count = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+		 where push_subscriptions.user_id = excluded.user_id`
 	)
 		.bind(crypto.randomUUID(), session.user.id, body.endpoint, body.keys.p256dh, body.keys.auth, body.deviceLabel ?? null)
 		.run();
+	if (!r.meta.changes) throw new HttpError(409, 'conflict', 'This push endpoint belongs to another account');
 	return { ok: true as const };
 });
 

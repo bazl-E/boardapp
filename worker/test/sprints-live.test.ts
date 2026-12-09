@@ -161,6 +161,14 @@ describe('webhooks', () => {
 		expect(row!.n).toBe(0);
 	});
 
+	it('REV-29: a delivery that fails half way is not recorded, so its redelivery is processed', async () => {
+		const bad = '{not json';
+		const headers = { 'x-hub-signature-256': await sign(bad), 'x-github-delivery': 'd-half', 'x-github-event': 'issues' };
+		expect((await call('/api/webhooks/github', { method: 'POST', csrf: false, body: bad, headers })).status).toBe(400);
+		const row = await env.DB.prepare("select count(*) as n from webhook_deliveries where delivery_id = 'd-half'").first<{ n: number }>();
+		expect(row!.n).toBe(0);
+	});
+
 	it('accepts a signed delivery once and dedupes repeats', async () => {
 		const { userId } = await signIn();
 		await seedSpace(userId);

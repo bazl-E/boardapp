@@ -88,8 +88,10 @@ implement('POST /webhooks/github', async (c) => {
 	const delivery = c.req.header('x-github-delivery');
 	const event = c.req.header('x-github-event') ?? 'unknown';
 	if (!delivery) throw new HttpError(400, 'invalid', 'Missing X-GitHub-Delivery');
-	const ins = await c.env.DB.prepare('insert or ignore into webhook_deliveries (delivery_id, event) values (?1, ?2)').bind(delivery, event).run();
-	if (!ins.meta.changes) return c.json({ accepted: false }, 200); // duplicate delivery
+	const seen = await c.env.DB.prepare('select 1 as x from webhook_deliveries where delivery_id = ?1').bind(delivery).first();
+	if (seen) return c.json({ accepted: false }, 200); // duplicate delivery
+	// The delivery is recorded only after routing worked (REV-29), so a redelivery of one that
+	// failed half way (bad JSON, D1 error) is processed again instead of being dropped as a duplicate.
 
 	let p: WebhookPayload;
 	try {
@@ -107,6 +109,8 @@ implement('POST /webhooks/github', async (c) => {
 		const r = await c.env.DB.prepare('select id from spaces where project_node_id = ?1').bind(p.projects_v2_item.project_node_id).all<{ id: string }>();
 		for (const x of r.results) spaceIds.add(x.id);
 	}
+	const ins = await c.env.DB.prepare('insert or ignore into webhook_deliveries (delivery_id, event) values (?1, ?2)').bind(delivery, event).run();
+	if (!ins.meta.changes) return c.json({ accepted: false }, 200); // a parallel redelivery got here first
 	if (ids.length && spaceIds.size) {
 		const h: LiveHint = { t: 'items', ids, by: p.sender?.login ?? 'github', at: new Date().toISOString() };
 		const work = Promise.all([...spaceIds].map((sid) => sendHint(c.env, sid, h))).catch((e) => console.warn('webhook hint failed', String(e)));

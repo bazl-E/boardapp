@@ -70,6 +70,9 @@ function mockCreate(p = newProject()) {
 }
 
 const createBody = { name: 'Mobile', key: 'MOB', owner: 'acme', repoIds: [REPO.id], template: 'scrum' };
+/** Keys are unique per install (REV-23) and the D1 data is shared within this file. */
+let keyN = 0;
+const freshKey = () => `K${String(++keyN).padStart(3, '0')}X`;
 
 describe('spaces', () => {
 	it('POST /spaces runs the steps in order and writes the config', async () => {
@@ -91,6 +94,11 @@ describe('spaces', () => {
 			'spaceRepos:done'
 		]);
 		expect(out.space.key).toBe('MOB');
+		// REV-23: a second space with the same key (any case) is refused before anything is created.
+		const gh3 = mockCreate();
+		const dup = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, key: 'MOB' }) });
+		expect(dup.status).toBe(409);
+		expect(gh3.ops()).not.toContain('CreateProject');
 		expect(gh.ops()).toEqual(['Owner', 'CreateProject', 'ProjectRead', 'LinkRepo', 'UpdateField', 'CreateField', 'CreateField', 'CreateField', 'CreateField', 'UpdateReadme']);
 		// No second Status field is created.
 		expect(gh.gqlCalls('CreateField').map((c) => (c.variables.input as { name: string }).name)).toEqual(['Priority', 'Sprint', 'Story points', 'Due date']);
@@ -117,7 +125,7 @@ describe('spaces', () => {
 		const p = newProject();
 		const gh = mockCreate(p);
 		gh.graphql('CreateField', new Response(JSON.stringify({ errors: [{ type: 'FORBIDDEN', message: 'nope' }] }), { status: 200 }));
-		const res = await call('/api/spaces', { method: 'POST', cookie, body: json(createBody) });
+		const res = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, key: freshKey() }) });
 		const out = (await res.json()) as { space: null; steps: { step: string; status: string }[]; spaceId: string };
 		expect(out.space).toBeNull();
 		expect(out.steps.at(-1)).toMatchObject({ step: 'priority', status: 'failed' });
@@ -143,7 +151,7 @@ describe('spaces', () => {
 	it('the Status update sent to GitHub carries the old ids', async () => {
 		const { cookie } = await signIn();
 		const gh = mockCreate();
-		await call('/api/spaces', { method: 'POST', cookie, body: json(createBody) });
+		await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, key: freshKey() }) });
 		const input = gh.gqlCalls('UpdateField')[0]!.variables.input as { fieldId: string; singleSelectOptions: { id?: string; name: string }[] };
 		expect(input.fieldId).toBe('F_status');
 		expect(input.singleSelectOptions.map((o) => o.id)).toEqual(['o_todo', 'o_prog', undefined, undefined, 'o_done']);
@@ -353,6 +361,35 @@ describe('spaces', () => {
 		expect(d.mode).toBe('label');
 		expect(d.workTypes.map((t) => t.name)).toContain('Bug');
 		expect(gh.calls.filter((c) => c.kind === 'rest' && c.method !== 'GET')).toEqual([]);
+	});
+
+	it('REV-28: an existing label is left alone; creates count double in the call guard', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const gh = mockGitHub()
+			.on('POST', '/repos/acme/web/labels', new Response('{"message":"Validation Failed"}', { status: 422 }))
+			.on('GET', /^\/repos\/acme\/web\/labels/, [{ name: 'bug', color: 'd73a4a', description: 'team colour' }]);
+		const res = await call(`/api/spaces/${sid}/labels`, { method: 'PUT', cookie, body: json({ ops: [{ op: 'create', name: 'bug', color: '00ff00' }] }) });
+		expect(res.status).toBe(200);
+		expect(gh.calls.filter((c) => c.kind === 'rest' && c.method === 'PATCH')).toEqual([]);
+		const ops = Array.from({ length: 21 }, (_, i) => ({ op: 'create', name: `l${i}`, color: '00ff00' }));
+		expect((await call(`/api/spaces/${sid}/labels`, { method: 'PUT', cookie, body: json({ ops }) })).status).toBe(400);
+	});
+
+	it('REV-31: GET /repos with a search pages through the repo list', async () => {
+		const { cookie } = await signIn();
+		const repo = (i: number) => ({ node_id: `R${i}`, name: `r${i}`, full_name: `acme/r${i}`, private: false, owner: { login: 'acme' }, permissions: { push: true } });
+		const gh = mockGitHub().on(
+			'GET',
+			/^\/user\/repos/,
+			(c) => {
+				const page = Number(new URL('https://x' + (c as { path: string }).path).searchParams.get('page'));
+				return page === 1 ? Array.from({ length: 100 }, (_, i) => repo(i)) : [repo(150)];
+			}
+		);
+		const d = (await (await call('/api/repos?q=r150', { cookie })).json()) as { repos: { fullName: string }[] };
+		expect(d.repos.map((r) => r.fullName)).toEqual(['acme/r150']);
+		expect(gh.calls).toHaveLength(2);
 	});
 
 	it('REV-24: POST /spaces refuses more than 10 repos', async () => {

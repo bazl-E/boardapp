@@ -173,6 +173,12 @@ function initialConfig(project: GhProject, fields: SpaceConfig['fields'], input:
 	return cfg;
 }
 
+/** Space keys are unique across the install, ignoring case (REV-23): links are /s/<KEY>/... */
+async function assertKeyFree(c: Context<AppEnv>, key: string, exceptId?: string): Promise<void> {
+	const r = await c.env.DB.prepare('select id from spaces where upper(key) = upper(?1) and id != ?2 limit 1').bind(key, exceptId ?? '').first<{ id: string }>();
+	if (r) throw conflict(`The key ${key.toUpperCase()} is already used by another space`, { key });
+}
+
 async function insertSpaceRepos(c: Context<AppEnv>, sid: string, repos: { id: string; nameWithOwner: string }[]): Promise<void> {
 	if (!repos.length) return;
 	await c.env.DB.batch(
@@ -201,6 +207,7 @@ implement('POST /spaces', async (c, { body, session }) => {
 		row = (await getSpaceRow(c, body.spaceId)).row;
 		steps.push({ step: 'createProject', status: 'skipped' });
 	} else {
+		await assertKeyFree(c, body.key);
 		const d = await github.graphql<{ createProjectV2: { projectV2: { id: string; number: number; url: string } } }>(Q.createProject, { owner: o.owner.id, title: body.name });
 		const p = d.createProjectV2.projectV2;
 		url = p.url;
@@ -252,6 +259,8 @@ implement('POST /spaces/adopt', async (c, { body, session }) => {
 	const project = await readProject(github, body.projectId);
 	if (!project.viewerCanUpdate) throw new HttpError(403, 'forbidden', 'You need admin access to the Project');
 	const steps: Step[] = [];
+	const existing = await c.env.DB.prepare('select id from spaces where project_node_id = ?1').bind(project.id).first<{ id: string }>();
+	await assertKeyFree(c, hasConfigBlock(project.readme) ? decodeConfig(project.readme).key : body.key, existing?.id);
 	const fields = await ensureFields(github, project, steps, { replaceStatus: false });
 	const repos = project.repositories.nodes;
 	let cfg: SpaceConfig;
@@ -348,6 +357,7 @@ export async function updateConfig(c: Context<AppEnv>, s: SpaceCtx, change: (cfg
 
 implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
+	if (body.patch.key && body.patch.key.toUpperCase() !== s.row.key.toUpperCase()) await assertKeyFree(c, body.patch.key, s.row.id);
 	const config = await updateConfig(c, s, (cfg) => ({ ...cfg, ...body.patch }), body.rev);
 	if (body.patch.key && body.patch.key !== s.row.key) await c.env.DB.prepare('update spaces set key = ?1 where id = ?2').bind(body.patch.key, s.row.id).run();
 	return { config };
@@ -505,7 +515,9 @@ export function pickLabelColor(name: string, used: Set<string>): string {
 
 implement('PUT /spaces/:sid/labels', async (c, { params, body, session }) => {
 	const { repos } = await getSpaceRow(c, params.sid);
-	if (repos.length * body.ops.length > 40) throw invalid('Too many label changes at once; send fewer operations');
+	// A create can cost two calls (the create, then a 404/422 check); count it twice (REV-28).
+	const cost = body.ops.reduce((n, op) => n + (op.op === 'create' ? 2 : 1), 0);
+	if (repos.length * cost > 40) throw invalid('Too many label changes at once; send fewer operations');
 	const github = gh(session);
 	// Labels created without a colour get one the space does not use yet.
 	if (body.ops.some((op) => op.op === 'create' && !op.color)) {
@@ -520,8 +532,8 @@ implement('PUT /spaces/:sid/labels', async (c, { params, body, session }) => {
 					try {
 						await github.rest('POST', base, { name: op.name, color: (op.color ?? 'ededed').replace(/^#/, ''), description: op.description });
 					} catch (e) {
+						// 422: the repo already has the label. Leave the team's colour and description alone (REV-28).
 						if (!(e instanceof GitHubError && e.status === 422)) throw e;
-						await github.rest('PATCH', `${base}/${enc(op.name)}`, { color: (op.color ?? 'ededed').replace(/^#/, ''), description: op.description });
 					}
 				} else if (op.op === 'rename') {
 					await github.rest('PATCH', `${base}/${enc(op.name)}`, { new_name: op.newName, ...(op.color ? { color: op.color.replace(/^#/, '') } : {}) });
@@ -617,8 +629,18 @@ interface RestRepo {
 	permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
 }
 
+/** Pages of /user/repos read when the user filters (REV-31); one page otherwise. */
+const REPO_PAGES_WHEN_FILTERING = 5;
+
 implement('GET /repos', async (_c, { query, session }) => {
-	const list = await gh(session).rest<RestRepo[]>('GET', '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member');
+	const github = gh(session);
+	const pages = query.q || query.owner ? REPO_PAGES_WHEN_FILTERING : 1;
+	const list: RestRepo[] = [];
+	for (let page = 1; page <= pages; page++) {
+		const batch = await github.rest<RestRepo[]>('GET', `/user/repos?per_page=100&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`);
+		list.push(...batch);
+		if (batch.length < 100) break;
+	}
 	const q = query.q?.toLowerCase();
 	const repos = list
 		.filter((r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain)
