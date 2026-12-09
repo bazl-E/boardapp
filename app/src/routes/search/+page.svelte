@@ -22,6 +22,24 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Download } from '@lucide/svelte';
 	import { ui } from '$lib/ui.svelte';
+	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
+
+	// Inventory 77: list view (one row per result) or detail view (results on the left, the picked item open on the right).
+	const view = $derived(page.url.searchParams.get('view') === 'detail' ? 'detail' : 'list');
+	const pickedKey = $derived(page.url.searchParams.get('sel'));
+	function setView(v: 'list' | 'detail') {
+		const sp = new URLSearchParams(page.url.search);
+		if (v === 'detail') sp.set('view', 'detail');
+		else (sp.delete('view'), sp.delete('sel'));
+		goto(`/search?${sp}`, { keepFocus: true, noScroll: true, replaceState: true });
+	}
+	function pick(key: string, e: MouseEvent) {
+		if (view !== 'detail' || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		e.preventDefault();
+		const sp = new URLSearchParams(page.url.search);
+		sp.set('sel', key);
+		goto(`/search?${sp}`, { keepFocus: true, noScroll: true, replaceState: true });
+	}
 
 	const q = $derived(page.url.searchParams.get('q') ?? '');
 	const mode = $derived(page.url.searchParams.get('mode') === 'query' ? 'query' : 'basic');
@@ -162,7 +180,7 @@
 
 <svelte:head><title>{q ? `${q} · ` : ''}Search · boardapp</title></svelte:head>
 
-<main class="mx-auto w-full max-w-3xl overflow-auto p-6 max-sm:p-4">
+<main class="mx-auto w-full {view === 'detail' ? 'max-w-6xl' : 'max-w-3xl'} overflow-auto p-6 max-sm:p-4">
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="text-xl">Search</h1>
 		<div class="ml-auto flex rounded-md border border-line p-0.5 text-sm" role="group" aria-label="Search mode">
@@ -193,9 +211,13 @@
 		</form>
 	{/if}
 	{#if q.trim()}
-		<div class="mb-2 flex items-center">
+		<div class="mb-2 flex flex-wrap items-center gap-1">
 			{#if res.data}<p class="text-sm text-muted" aria-live="polite">{results.length} results{res.data.partial ? ' (some spaces could not be searched)' : ''}</p>{/if}
-			<button class="btn btn-subtle btn-sm ml-auto" onclick={exportCsv} disabled={!results.length}><Download size={14} /> Export CSV</button>
+			<div class="ml-auto flex rounded-md border border-line p-0.5 text-sm" role="group" aria-label="Results view">
+				<button class="rounded-sm px-2 py-0.5 {view === 'list' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={view === 'list'} onclick={() => setView('list')}>List view</button>
+				<button class="rounded-sm px-2 py-0.5 {view === 'detail' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={view === 'detail'} onclick={() => setView('detail')}>Detail view</button>
+			</div>
+			<button class="btn btn-subtle btn-sm" onclick={exportCsv} disabled={!results.length}><Download size={14} /> Export CSV</button>
 			<button class="btn btn-subtle btn-sm" onclick={() => (saveOpen = true)} disabled={mode === 'query' && !!serverProblem}><Bookmark size={14} /> Save as filter</button>
 		</div>
 	{/if}
@@ -211,24 +233,48 @@
 	{:else if results.length === 0}
 		<p class="text-muted">Nothing matches “{q}”.</p>
 	{:else}
+		{@const picked = view === 'detail' ? (results.find((x) => x.item.key === pickedKey) ?? results[0]) : undefined}
+		{@const pickedSpace = picked ? loaded.find((d) => d.key === picked.spaceKey) : undefined}
+		<div class={view === 'detail' ? 'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-4 max-md:grid-cols-1' : ''}>
 		<ul class="divide-y divide-line rounded-md border border-line">
 			{#each results as r (r.item.id)}
 				<li class="flex items-center {selected.has(r.item.id) ? 'bg-selected' : ''}">
 					<input type="checkbox" class="ml-3" aria-label={`Select ${r.item.key}`} checked={selected.has(r.item.id)} onchange={() => toggleSel(r)} />
-					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 hover:bg-hover">
+					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 hover:bg-hover {view === 'detail' && pickedKey === r.item.key ? 'bg-hover' : ''}" aria-current={view === 'detail' && pickedKey === r.item.key ? 'true' : undefined} onclick={(e) => pick(r.item.key, e)}>
 						<TypeIcon type={r.item.type} />
 						<span class="w-20 shrink-0 font-mono text-xs text-muted {r.item.state === 'CLOSED' ? 'line-through' : ''}">{r.item.key}</span>
 						<span class="min-w-0 flex-1 truncate">{r.item.title}</span>
+						{#if view === 'list'}<span class="max-md:hidden"><StatusLozenge status={loaded.find((d) => d.key === r.spaceKey)?.statuses.find((x) => x.id === r.item.statusId)} /></span>{/if}
 						<span class="text-xs text-muted max-sm:hidden">{timeAgo(r.item.updatedAt)}</span>
 						{#if r.item.assignees[0]}<Avatar user={r.item.assignees[0]} size={22} />{/if}
 					</a>
 				</li>
 			{/each}
 		</ul>
+		{#if picked}
+			<section class="sticky top-0 rounded-md border border-line bg-raised p-4" aria-label={`${picked.item.key} details`}>
+				<div class="mb-1 flex items-center gap-2 text-sm text-muted"><TypeIcon type={picked.item.type} /><span class="font-mono">{picked.item.key}</span><span>{picked.item.type ?? ''}</span></div>
+				<h2 class="mb-3 text-lg">{picked.item.title}</h2>
+				<dl class="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
+					<dt class="text-muted">Status</dt><dd><StatusLozenge status={pickedSpace?.statuses.find((x) => x.id === picked.item.statusId)} /></dd>
+					<dt class="text-muted">Assignee</dt><dd class="flex items-center gap-1.5">{#if picked.item.assignees[0]}<Avatar user={picked.item.assignees[0]} size={20} />{picked.item.assignees.map((a) => a.name ?? a.login).join(', ')}{:else}<span class="text-muted">Unassigned</span>{/if}</dd>
+					<dt class="text-muted">Priority</dt><dd>{pickedSpace?.priorities.find((x) => x.id === picked.item.priorityId)?.name ?? 'None'}</dd>
+					<dt class="text-muted">Sprint</dt><dd>{pickedSpace?.sprints.find((x) => x.id === picked.item.sprintId)?.title ?? 'Backlog'}</dd>
+					<dt class="text-muted">Story points</dt><dd>{picked.item.points ?? 'None'}</dd>
+					<dt class="text-muted">Labels</dt><dd>{picked.item.labels.map((l) => l.name).join(', ') || 'None'}</dd>
+					<dt class="text-muted">Space</dt><dd>{pickedSpace?.name ?? picked.spaceKey}</dd>
+					<dt class="text-muted">Updated</dt><dd>{timeAgo(picked.item.updatedAt)}</dd>
+				</dl>
+				<a class="btn btn-secondary btn-sm mt-4" href={`/s/${picked.spaceKey}/item/${picked.item.number}`}>Open {picked.item.key}</a>
+			</section>
+		{/if}
+		</div>
 	{/if}
 </main>
 
 <SaveFilterDialog bind:open={saveOpen} query={q} />
+
+
 
 {#if selSpace}
 	<BulkBar

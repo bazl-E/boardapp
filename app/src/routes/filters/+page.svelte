@@ -1,13 +1,15 @@
-<!-- S18 saved filters: your personal filters, with star, rename and delete. -->
+<!-- S18 saved filters: your personal filters, with star, rename, copy, share and delete; filters shared in your spaces. -->
 <script lang="ts">
-	import { ApiRequestError, type SavedFilter } from '@boardapp/shared';
-	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { ApiRequestError, type SavedFilter, type SpaceDetail } from '@boardapp/shared';
+	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
+	import { fetchSpace, qk } from '$lib/queries';
+	import { addShared, copyName, removeShared, shareable, type SharedFilter } from '$lib/filters/shared';
+	import { ui } from '$lib/ui.svelte';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
-	import { Pencil, Search, Star, Trash2 } from '@lucide/svelte';
+	import { Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
 
 	const qc = useQueryClient();
 	const filters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters') }));
@@ -17,6 +19,57 @@
 		sortFilters(filters.data?.filters ?? []).filter((f) => !find.trim() || f.name.toLowerCase().includes(find.trim().toLowerCase()) || f.query.toLowerCase().includes(find.trim().toLowerCase()))
 	);
 	const spaceKey = (id: string | null) => spaces.data?.spaces.find((s) => s.id === id)?.key;
+	const details = createQueries(() => ({
+		queries: (spaces.data?.spaces ?? []).slice(0, 12).map((s) => ({ queryKey: qk.space(s.id), queryFn: () => fetchSpace(s.id), staleTime: 60_000 }))
+	}));
+	const loaded = $derived(details.map((d) => d.data).filter((d): d is SpaceDetail => !!d));
+	const shared = $derived(loaded.flatMap((sp) => sp.config.sharedFilters.map((f) => ({ sp, f }))));
+
+	/* copy a filter (inventory 78) */
+	async function copyFilter(f: SavedFilter) {
+		const name = copyName(f.name, (filters.data?.filters ?? []).map((x) => x.name));
+		try {
+			const made = await api('POST /filters', { body: { name, query: f.query, spaceId: f.spaceId, starred: false } });
+			qc.setQueryData<{ filters: SavedFilter[] }>(savedFiltersKey, (d) => d && { filters: [...d.filters, made] });
+			toast(`Copied as "${name}"`, 'success');
+		} catch (e) {
+			toastError(e, 'Could not copy the filter');
+		}
+	}
+	async function copyShared(f: SharedFilter) {
+		const name = copyName(f.name, (filters.data?.filters ?? []).map((x) => x.name));
+		try {
+			const made = await api('POST /filters', { body: { name, query: f.query, spaceId: null, starred: false } });
+			qc.setQueryData<{ filters: SavedFilter[] }>(savedFiltersKey, (d) => d && { filters: [...d.filters, made] });
+			toast(`Saved to your filters as "${name}"`, 'success');
+		} catch (e) {
+			toastError(e, 'Could not copy the filter');
+		}
+	}
+
+	/* share with a space: stored in the space config, so everyone in the space sees it */
+	let sharing = $state<SavedFilter | null>(null);
+	let shareOpen = $state(false);
+	let shareTo = $state('');
+	async function writeShared(sp: SpaceDetail, next: SharedFilter[], done: string) {
+		try {
+			await api('PATCH /spaces/:sid/config', { params: { sid: sp.id }, body: { rev: sp.config.rev, patch: { sharedFilters: next } } });
+			await qc.invalidateQueries({ queryKey: qk.space(sp.id) });
+			toast(done, 'success');
+			return true;
+		} catch (e) {
+			if (e instanceof ApiRequestError && e.status === 403) toast(`Only admins of ${sp.name} can change its shared filters.`, 'error');
+			else toastError(e, 'Could not change the shared filters');
+			return false;
+		}
+	}
+	async function share() {
+		const f = sharing;
+		const sp = loaded.find((x) => x.id === shareTo);
+		if (!f || !sp) return;
+		if (await writeShared(sp, addShared(sp.config.sharedFilters, f, ui.me?.user.login, `sf_${Date.now().toString(36)}`), `"${f.name}" is shared with ${sp.name}`)) shareOpen = false;
+	}
+	const unshare = (sp: SpaceDetail, f: SharedFilter) => writeShared(sp, removeShared(sp.config.sharedFilters, f.id), `"${f.name}" is no longer shared`);
 
 	function patchCache(id: string, patch: Partial<SavedFilter>) {
 		qc.setQueryData<{ filters: SavedFilter[] }>(savedFiltersKey, (d) => d && { filters: d.filters.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
@@ -123,6 +176,8 @@
 							<td class="px-3 py-2">
 								<div class="flex justify-end gap-1">
 									<button class="icon-btn" aria-label={`Rename ${f.name}`} onclick={() => startRename(f)}><Pencil size={15} /></button>
+									<button class="icon-btn" aria-label={`Copy ${f.name}`} onclick={() => copyFilter(f)}><Copy size={15} /></button>
+									{#if shareable(f.query)}<button class="icon-btn" aria-label={`Share ${f.name}`} onclick={() => { sharing = f; shareTo = loaded[0]?.id ?? ''; shareOpen = true; }}><Share2 size={15} /></button>{/if}
 									<button class="icon-btn" aria-label={`Delete ${f.name}`} onclick={() => { deleting = f; confirmOpen = true; }}><Trash2 size={15} /></button>
 								</div>
 							</td>
@@ -132,7 +187,40 @@
 			</table>
 		</div>
 	{/if}
+
+	<section class="mt-8" aria-labelledby="shared-h">
+		<h2 id="shared-h" class="mb-1 text-md">Shared in your spaces</h2>
+		<p class="mb-3 text-sm text-muted">Filters someone shared with a space. Everyone in that space sees them here.</p>
+		{#if shared.length}
+			<ul class="divide-y divide-line rounded-md border border-line">
+				{#each shared as { sp, f } (sp.id + f.id)}
+					<li class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
+						<a class="font-semibold text-link hover:underline" href={`/search?mode=query&q=${encodeURIComponent(f.query)}`}>{f.name}</a>
+						<span class="text-muted">{sp.name}{f.owner ? ` · shared by ${f.owner}` : ''}</span>
+						<span class="max-w-72 truncate font-mono text-xs text-muted" title={f.query}>{f.query}</span>
+						<span class="ml-auto flex gap-1">
+							<button class="icon-btn" aria-label={`Copy shared ${f.name}`} onclick={() => copyShared(f)}><Copy size={15} /></button>
+							{#if sp.viewerPermission === 'admin' || f.owner === ui.me?.user.login}<button class="icon-btn" aria-label={`Stop sharing ${f.name}`} onclick={() => unshare(sp, f)}><Trash2 size={15} /></button>{/if}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-sm text-muted">Nothing shared yet. Use the share button on one of your search filters.</p>
+		{/if}
+	</section>
 </main>
+
+<Modal bind:open={shareOpen} title="Share filter">
+	<p class="mb-3">Share "{sharing?.name}" with everyone in a space. It is stored in the space settings.</p>
+	<label class="flex flex-col gap-1 text-sm">Space
+		<select class="input" bind:value={shareTo}>{#each loaded as sp (sp.id)}<option value={sp.id}>{sp.name}</option>{/each}</select>
+	</label>
+	{#snippet footer()}
+		<button class="btn btn-secondary" onclick={() => (shareOpen = false)}>Cancel</button>
+		<button class="btn btn-primary" disabled={!shareTo} onclick={share}>Share</button>
+	{/snippet}
+</Modal>
 
 <Modal bind:open={confirmOpen} title="Delete filter?">
 	<p>"{deleting?.name}" will be removed from your filters. This does not change any work items.</p>
