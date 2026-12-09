@@ -1,0 +1,38 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * End-to-end tests against the app in mock mode (in-memory API, seed data, no GitHub).
+ * Default: a mock build of a snapshot of app/ served by `vite preview` on 4174 (see e2e/serve-mock.sh).
+ * E2E_DEV=1: the Vite dev server on 5174 instead (faster start, but reloads when app/ files change).
+ * Both ports keep clear of the other workers (5173 for the app dev server, 8787 to 8789 for wrangler).
+ * Every test gets a fresh browser context, so a fresh sessionStorage, so a fresh copy of the seed.
+ */
+const DEV = process.env.E2E_DEV === '1';
+const PORT = DEV ? 5174 : 4174;
+
+export default defineConfig({
+	testDir: './e2e',
+	testMatch: '*.spec.ts',
+	testIgnore: 'artifacts/**',
+	outputDir: './e2e/artifacts/results',
+	timeout: 30_000,
+	expect: { timeout: 5_000 },
+	fullyParallel: true,
+	workers: 2,
+	retries: 0,
+	reporter: [['list'], ['html', { outputFolder: 'e2e/artifacts/report', open: 'never' }]],
+	use: {
+		baseURL: `http://localhost:${PORT}`,
+		trace: 'retain-on-failure',
+		screenshot: 'only-on-failure',
+		viewport: { width: 1440, height: 900 }
+	},
+	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
+	webServer: {
+		command: DEV ? `pnpm --filter app exec vite dev --port ${PORT} --strictPort` : 'sh e2e/serve-mock.sh',
+		env: { VITE_MOCK: '1' },
+		url: `http://localhost:${PORT}`,
+		reuseExistingServer: false,
+		timeout: 120_000
+	}
+});

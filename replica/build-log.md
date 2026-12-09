@@ -172,3 +172,24 @@ In `app/CONTRACT-REQUESTS.md`: comment hints, item by number, positions in singl
 - Mock, hot reload: `VITE_MOCK=1 pnpm --filter app dev`, open http://localhost:5173.
 - Mock on any build: open the app with `?mock=1` (for example `pnpm dev`, then http://localhost:8787/?mock=1). `?mock=0` goes back to the real API.
 - Real API: `pnpm dev` (or `pnpm dev:api` plus `pnpm dev:ui`) as in the root README.
+
+## 2026-12-09 13:15, test worker (e2e/, playwright.config.ts, replica/test-plan.md, replica/bugs.md)
+
+### What was added
+- `@playwright/test` 1.65.2 as a root dev dependency (its own commit, lockfile only), Chromium headless shell installed in the user cache.
+- `playwright.config.ts`: Chromium only, 2 workers, traces and screenshots on failure, reports and artifacts in `e2e/artifacts/` (gitignored by `e2e/.gitignore`).
+- `e2e/serve-mock.sh`: copies `app/` (without node_modules, .svelte-kit, build) to `e2e/artifacts/app`, links node_modules, builds with `VITE_MOCK=1` and serves it with `vite preview` on **4174**. A snapshot because a mock build in place would overwrite `app/build` (which `wrangler dev` serves) and the dev server reloads mid-test whenever `app/` files change. `E2E_DEV=1` uses `vite dev` on **5174** instead.
+- `e2e/fixtures.ts`: every test fails on console errors, page errors and 5xx; helpers for columns, cards, rows, mouse drag (svelte-dnd-action needs real mouse moves), reading `window.__mock`, and `seedWith()` to change the seed before the app starts.
+- Specs: `board`, `filters`, `create`, `item`, `backlog`, `settings`, `states`, `a11y` (76 tests). Selectors are roles, labels and accessible names only.
+
+### Results
+- `npx playwright test --workers=2`: 76 passed in about 1.5 minutes (build included), of which 5 are known app bugs kept as `test.fail()`: BUG-01 to BUG-05 in `replica/bugs.md` (two S2, three S3). When a bug is fixed its test reports an unexpected pass: delete its `test.fail()` line.
+- `replica/test-plan.md`: every flow F01 to F15 with happy, edge and negative cases, marked e2e, real (needs GitHub), manual or later.
+
+### Notes for the other workers
+- Tests depend on the seed in `app/src/lib/mock/seed.ts` (keys, sprints, assignees, counts). Changing seed items or their order will break assertions; add new items at the end (APP-26 is the next key the tests create).
+- Labels the tests use: "Search this board", "Filter by assignee", "Only my items", "Filter", "Clear filters", "Create work item", "Title (required)", "Add a label", "Add sub-task", "Add a link", "New comment", "Close with a resolution", "Bulk actions", "Move to sprint", "Set priority", "Column name", "New status", "Add quick filter", "Filter query", "Open space menu", the card `aria-label` (starts with the key) and column `h2` names. Renaming these breaks tests.
+- `F03-H5` uses the query `assignee = riya-k` for a quick filter.
+
+### Not testable on the mock
+GitHub sign-in and consent, org approval, token expiry, space creation against real Projects, webhooks and live hints from other users, GitHub rate limits and throttled batches, the built-in Project workflows, Web Push, real permissions (read-only and second-user isolation). They are listed as `real` in the test plan; the `/dev/smoke` page covers part of them by hand.
