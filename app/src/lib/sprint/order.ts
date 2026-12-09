@@ -33,3 +33,22 @@ export function moveFuture(sorted: Sprint[], id: string, dir: -1 | 1, meta: Meta
 	[next[i], next[j]] = [next[j]!, next[i]!];
 	return next.map((s, order) => ({ id: s.id, order })).filter((x) => meta[x.id]?.order !== x.order);
 }
+
+/**
+ * Inventory 57: the warning shown when work is added to a sprint that is already running (its scope changes).
+ * `null` when the target is not an active sprint or nothing new joins it.
+ */
+export function scopeChangeWarning(
+	sprints: Sprint[],
+	items: { id: string; key: string; sprintId: string | null; points: number | null }[],
+	ids: string[],
+	target: string | null
+): string | null {
+	const sp = target ? sprints.find((s) => s.id === target && s.state === 'active') : undefined;
+	if (!sp) return null;
+	const joining = items.filter((i) => ids.includes(i.id) && i.sprintId !== target);
+	if (!joining.length) return null;
+	const pts = joining.reduce((n, i) => n + (i.points ?? 0), 0);
+	const what = joining.length === 1 ? joining[0]!.key : `${joining.length} items`;
+	return `Scope change: ${what}${pts ? ` (${pts} pts)` : ''} added to ${sp.title}, which has already started.`;
+}

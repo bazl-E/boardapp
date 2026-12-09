@@ -30,7 +30,7 @@
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import { afterSprintChange } from '$lib/sprint/refresh';
-	import { completedSprints, moveFuture, sortOpenSprints } from '$lib/sprint/order';
+	import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { positionBetween } from '$lib/item/actions';
 	import { optimisticItem } from '$lib/optimistic';
@@ -145,6 +145,11 @@
 		dragging = true;
 		lists = { ...lists, [cid]: e.detail.items };
 	}
+	/** Inventory 57: warn when work joins a sprint that has already started. */
+	function warnScope(ids: string[], target: string | null) {
+		const w = scopeChangeWarning(space.sprints, ctx.items ?? [], ids, target);
+		if (w) toast(w, 'info', undefined, 8000);
+	}
 	function finalize(cid: string, e: CustomEvent<DndEvent<DItem>>) {
 		const list = e.detail.items;
 		const target = hoverBox;
@@ -179,6 +184,7 @@
 			return;
 		}
 		if (sprintId === item.sprintId && wasAfter === after) return;
+		warnScope([id], sprintId);
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
 		const sid = ctx.sid;
 		pins = addPin(pins, { id, box: cid, afterId: after });
@@ -212,6 +218,7 @@
 			ops.push({ op: 'rank', itemId: x, afterItemId: prev });
 			prev = x;
 		}
+		warnScope(ids, sprintId);
 		try {
 			const r = await runBatch(sid, ops, () => {});
 			toast(r.failed ? `Moved ${ids.length - r.failed} of ${ids.length} items` : `Moved ${ids.length} items`, r.failed ? 'error' : 'success');
@@ -407,6 +414,7 @@
 		if (!ctx.sid) return;
 		try {
 			const r = await api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid: ctx.sid, field: 'sprint', value: sprintId } });
+			warnScope([it.id], sprintId);
 			qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, { ...r, position: it.position }));
 		} catch (e) {
 			toastError(e, `Could not move ${it.key}`);

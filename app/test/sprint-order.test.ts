@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Sprint } from '@boardapp/shared';
-import { completedSprints, moveFuture, sortOpenSprints } from '../src/lib/sprint/order';
+import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '../src/lib/sprint/order';
 import { sprintMetaPatch } from '../src/lib/mock/sprint-meta';
 
 const sp = (id: string, state: Sprint['state'], startDate: string, completedAt: string | null = null): Sprint => ({ id, title: id, startDate, duration: 14, state, goal: null, completedAt });
@@ -22,6 +22,21 @@ describe('sprint order (56)', () => {
 	it('lists completed sprints newest first, without hidden ones', () => {
 		expect(completedSprints(list, {}).map((s) => s.id)).toEqual(['c2', 'c1']);
 		expect(completedSprints(list, { c2: { state: 'closed', goal: null, completedAt: null, hidden: true } }).map((s) => s.id)).toEqual(['c1']);
+	});
+});
+
+describe('scope change warning (57)', () => {
+	const items = [
+		{ id: 'i1', key: 'APP-1', sprintId: null, points: 3 },
+		{ id: 'i2', key: 'APP-2', sprintId: 'a', points: 5 },
+		{ id: 'i3', key: 'APP-3', sprintId: 'f1', points: null }
+	];
+	it('warns only for new work joining an active sprint', () => {
+		expect(scopeChangeWarning(list, items, ['i1'], 'a')).toBe('Scope change: APP-1 (3 pts) added to a, which has already started.');
+		expect(scopeChangeWarning(list, items, ['i1', 'i2', 'i3'], 'a')).toBe('Scope change: 2 items (3 pts) added to a, which has already started.');
+		expect(scopeChangeWarning(list, items, ['i2'], 'a')).toBeNull();
+		expect(scopeChangeWarning(list, items, ['i1'], 'f1')).toBeNull();
+		expect(scopeChangeWarning(list, items, ['i1'], null)).toBeNull();
 	});
 });
 
