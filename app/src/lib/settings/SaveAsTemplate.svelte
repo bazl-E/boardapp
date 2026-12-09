@@ -53,7 +53,7 @@
 			<input class="input" bind:value={name} maxlength="80" placeholder={`${spaceName} setup`} />
 		</label>
 		<label>
-			<span class="field-label">Description (optional)</span>
+			<span class="field-label">About this template (optional)</span>
 			<input class="input" bind:value={description} maxlength="300" />
 		</label>
 		<div><button class="btn btn-default" disabled={busy}>Save as template</button></div>
