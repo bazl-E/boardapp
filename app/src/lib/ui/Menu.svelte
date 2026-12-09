@@ -31,6 +31,16 @@
 		}
 	}
 	const close = () => (open = false);
+	// Keep the open menu inside the viewport (8px gutter): a right-aligned menu near the left edge, or a wide one on a phone.
+	let panel: HTMLDivElement | undefined = $state();
+	let shift = $state(0);
+	$effect(() => {
+		if (!open || !panel) return void (shift = 0);
+		const r = panel.getBoundingClientRect();
+		const left = r.left - shift;
+		const right = r.right - shift;
+		shift = left < 8 ? 8 - left : right > window.innerWidth - 8 ? Math.max(8 - left, window.innerWidth - 8 - right) : 0;
+	});
 </script>
 
 <svelte:document onclick={onDoc} onkeydown={onKey} />
@@ -41,6 +51,8 @@
 	</button>
 	{#if open}
 		<div
+			bind:this={panel}
+			style:translate={shift ? `${shift}px 0` : undefined}
 			role="menu"
 			class="z-dropdown absolute top-full mt-1 max-h-96 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay {width} {align === 'right' ? 'right-0' : 'left-0'}"
 		>

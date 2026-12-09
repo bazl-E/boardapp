@@ -33,7 +33,7 @@
 
 {#if others.length}
 	<div class="flex items-center gap-1" role="group" aria-label={`Also viewing: ${others.map((o) => o.name ?? o.login).join(', ')}`}>
-		<span class="text-xs text-muted">Viewing now</span>
+		<span class="text-xs whitespace-nowrap text-muted max-xl:hidden">Viewing now</span>
 		{#each others.slice(0, 5) as v (v.login)}
 			<span title={v.name ?? v.login}><Avatar user={v} size={20} ring /></span>
 		{/each}

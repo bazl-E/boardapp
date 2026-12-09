@@ -261,9 +261,9 @@
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-3 pb-4 max-sm:px-2">
 	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
-	<div class="flex items-center gap-2">
-		<h1 class="text-xl">List</h1>
-		<span class="ml-auto"></span>
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+		<h1 class="text-xl max-sm:basis-full">List</h1>
+		<span class="ml-auto max-sm:hidden"></span>
 		{#if selected.size}<button class="btn btn-subtle btn-sm" onclick={copyRows}><Copy size={14} /> Copy {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>{/if}
 		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={hideDone} onchange={(e) => setParam('done', e.currentTarget.checked ? 'hide' : null)} />Hide done</label>
 		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={nest} onchange={(e) => setParam('nest', e.currentTarget.checked ? '1' : null)} />Children under parents</label>

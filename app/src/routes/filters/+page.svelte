@@ -127,7 +127,7 @@
 
 <svelte:head><title>Filters · boardapp</title></svelte:head>
 
-<main class="mx-auto w-full max-w-4xl overflow-auto p-6 max-sm:p-4">
+<main class="mx-auto w-full min-w-0 max-w-4xl overflow-auto p-6 max-sm:p-4">
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="text-xl">Filters</h1>
 		<a class="btn btn-secondary btn-sm ml-auto" href="/search?mode=query"><Search size={14} /> New query</a>

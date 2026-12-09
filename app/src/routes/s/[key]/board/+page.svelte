@@ -455,7 +455,7 @@
 						<div class="w-column flex h-9 shrink-0 items-center gap-2 rounded-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'bg-sunken text-muted'}">
 							<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{col.name}<span class="sr-only">, {counts[ci]} items{points[ci] != null ? `, ${points[ci]} points` : ''}</span></h2>
 							<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
-							{#if points[ci] != null}<span class="rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
+							{#if points[ci] != null}<span class="shrink-0 whitespace-nowrap rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
 							{#if wip === 'over'}<span class="ml-auto flex items-center gap-1 text-xs"><TriangleAlert size={12} />max {col.max}</span>{/if}
 						</div>
 					{/each}
@@ -527,13 +527,13 @@
 						class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
 					>
 						<button class="icon-btn -ml-2 size-6" aria-label={`Collapse ${col.name}`} aria-expanded="true" onclick={() => toggleCol(col.name)}><ChevronDown size={14} /></button>
-						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold tracking-wide uppercase">
+						<h2 id={`col-${ci}`} class="min-w-0 truncate text-xs font-semibold tracking-wide uppercase" title={col.name}>
 							{col.name}
 							<span class="sr-only">, {counts[ci]} items{points[ci] != null ? `, ${points[ci]} points` : ''}{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
 						</h2>
 						<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
-						{#if points[ci] != null}<span class="rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
-						<span class="ml-auto flex items-center gap-1 text-xs" aria-hidden="true">
+						{#if points[ci] != null}<span class="shrink-0 whitespace-nowrap rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
+						<span class="ml-auto flex shrink-0 items-center gap-1 text-xs whitespace-nowrap" aria-hidden="true">
 							{#if wip === 'over'}<TriangleAlert size={12} />{counts[ci]} of max {col.max}
 							{:else if wip === 'under'}<ArrowDownToLine size={12} />{counts[ci]} of min {col.min}
 							{:else if col.min != null || col.max != null}{[col.min != null ? `min ${col.min}` : '', col.max != null ? `max ${col.max}` : ''].filter(Boolean).join(' · ')}{/if}
