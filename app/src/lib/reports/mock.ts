@@ -57,6 +57,11 @@ export function installReportsMock(server: MockServer): void {
 	const r = server.routes as unknown as R;
 	r['GET /spaces/:sid/reports/history'] = ({ params, query }) => {
 		const all = mockHistory(server, params.sid!);
+		if (query.ids) {
+			const want = new Set(query.ids.split(',').filter(Boolean));
+			if (want.size > 50) throw new MockError(400, 'invalid', 'At most 50 ids per request');
+			return { items: all.filter((h) => want.has(h.id)), cursor: null, calls: 1 };
+		}
 		const from = Number(query.cursor ?? 0) || 0;
 		const next = from + PAGE;
 		return { items: all.slice(from, next), cursor: next < all.length ? String(next) : null, calls: Math.ceil(PAGE / 50) + 1 };

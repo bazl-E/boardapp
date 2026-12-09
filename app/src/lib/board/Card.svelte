@@ -9,6 +9,8 @@
 	import LabelChip from '$lib/ui/LabelChip.svelte';
 	import { getSpaceCtx } from '$lib/ui.svelte';
 	import { CalendarClock, Flag, ListChecks } from '@lucide/svelte';
+	import CardCover from './CardCover.svelte';
+	import { dotsFor } from './daysInColumn';
 
 	let {
 		item,
@@ -18,7 +20,9 @@
 		selected = false,
 		onopen,
 		extras = [],
-		stripe = null
+		stripe = null,
+		days = null,
+		cover = false
 	}: {
 		item: Item;
 		space: SpaceDetail;
@@ -30,7 +34,13 @@
 		extras?: { id: string; label: string; value: string }[];
 		/** Card colour from the board's "colour cards by" setting. */
 		stripe?: string | null;
+		/** Days in the current column (board setting "Days in column"); null hides the dots. */
+		days?: number | null;
+		/** Show the first image attachment as a cover (board setting "Card covers"). */
+		cover?: boolean;
 	} = $props();
+	const dots = $derived(days == null ? 0 : dotsFor(days));
+	const daysText = $derived(days == null ? '' : `${Math.floor(days)} ${Math.floor(days) === 1 ? 'day' : 'days'} in this column`);
 
 	const ctx = getSpaceCtx();
 	/** Jira shows the parent epic as a lozenge under the summary. */
@@ -70,6 +80,7 @@
 	style:box-shadow={stripe && !flagged ? `inset 4px 0 0 ${stripe}` : undefined}
 	data-stripe={stripe ?? undefined}
 >
+	{#if cover}<CardCover iid={item.id} />{/if}
 	<span class="line-clamp-2 text-sm font-medium" title={item.title}>{item.title}</span>
 	{#if labels.length || epic}
 		<span class="flex flex-wrap gap-1 overflow-hidden" style="max-height:20px">
@@ -94,6 +105,11 @@
 		{#if flagged}<Flag size={12} class="fill-current text-flagged-icon" aria-label="Flagged" />{/if}
 		<span class="font-mono text-xs text-muted {resolved ? 'line-through' : ''}">{item.key}</span>
 		<span class="flex-1"></span>
+		{#if days != null}
+			<span class="flex items-center gap-0.5" title={daysText} aria-label={daysText} role="img" data-testid="days-in-column" data-days={Math.floor(days)}>
+				{#each [0, 1, 2, 3] as d (d)}<span class="inline-block size-1.5 rounded-full {d < dots ? (dots === 4 ? 'bg-danger' : 'bg-muted') : 'bg-line'}"></span>{/each}
+			</span>
+		{/if}
 		{#if item.points != null && featureOn(space.config, 'estimation')}<span class="min-w-5 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums">{item.points}</span>{/if}
 		<PriorityIcon {priority} all={space.priorities} />
 		{#if item.assignees.length}

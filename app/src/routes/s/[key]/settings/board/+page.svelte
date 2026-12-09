@@ -16,7 +16,7 @@
 	import { copyBoardTo } from '$lib/board/copy';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
-	import { savedFiltersKey } from '$lib/filters/saved';
+	import { isBoardFilter, savedFiltersKey } from '$lib/filters/saved';
 	import { fetchSpace } from '$lib/queries';
 	import Modal from '$lib/ui/Modal.svelte';
 	import { DEFAULT_WEEKDAYS, WEEKDAY_NAMES, parseDates } from '@boardapp/shared/reports/workdays';
@@ -260,7 +260,8 @@
 
 	/* board scope from a saved filter */
 	const filtersQ = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));
-	const savedFilters = $derived((filtersQ.data?.filters ?? []).filter((f) => !f.spaceId || f.spaceId === ctx.sid));
+	// Query filters only: board filters (`?assignee=...`) are URL params, not a query.
+	const savedFilters = $derived((filtersQ.data?.filters ?? []).filter((f) => !isBoardFilter(f) && (!f.spaceId || f.spaceId === ctx.sid)));
 	function useSavedFilter(id: string) {
 		const f = savedFilters.find((x) => x.id === id);
 		if (!f) {

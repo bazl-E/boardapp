@@ -86,6 +86,21 @@ describe('reports history route', () => {
 		expect(second.calls).toBe(2);
 	});
 
+	it('ids: reads only the named issues in one call, no Project paging; refuses too many or odd ids', async () => {
+		const { cookie, userId } = await signIn('rep-ids');
+		const sid = await seedSpace(userId);
+		const gh = mockGitHub().graphql('ReportHistory', history(pidOf(sid)));
+		const res = await call(`/api/spaces/${sid}/reports/history?ids=I_1,I_2,I_1`, { cookie });
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as ReportHistoryPage;
+		expect(body.items.map((i) => i.id)).toEqual(['I_1', 'I_2']);
+		expect(body).toMatchObject({ cursor: null, calls: 1 });
+		expect(gh.ops()).toEqual(['ReportHistory']);
+		const many = Array.from({ length: 51 }, (_, i) => `I_${i}`).join(',');
+		expect((await call(`/api/spaces/${sid}/reports/history?ids=${many}`, { cookie })).status).toBe(400);
+		expect((await call(`/api/spaces/${sid}/reports/history?ids=${encodeURIComponent('I_1,{x}')}`, { cookie })).status).toBe(400);
+	});
+
 	it('answers 404 when the Project cannot be read', async () => {
 		const { cookie, userId } = await signIn('rep-3');
 		const sid = await seedSpace(userId);

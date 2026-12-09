@@ -36,6 +36,9 @@
 	import { runBatch } from '$lib/batch';
 	import { toast } from '$lib/toast.svelte';
 	import { sprintDaysLeft } from '$lib/sprint/daysLeft';
+	import { cacheFor, daysInColumn, loadDays, type CacheEntry } from '$lib/board/daysInColumn';
+	// Installs the history route on the mock (the days-in-column dots read it).
+	import '$lib/reports/history';
 	import { ArrowDownToLine, Check, Rows3, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -369,6 +372,32 @@
 	let completeOpen = $state(false);
 	// Working days when the space sets them (board settings, Working days).
 	const daysLeft = $derived(sprint ? sprintDaysLeft(sprint, space.config) : null);
+
+	// Days in column (board setting): history of the cards on the board only, cached for the session.
+	const showDays = $derived(!!board.daysInColumn);
+	let dayCache = $state.raw<Map<string, CacheEntry>>(new Map());
+	let daysNow = $state(Date.now());
+	$effect(() => {
+		if (!showDays || !ctx.sid) return;
+		const sid = ctx.sid;
+		const onBoard = visible;
+		dayCache = new Map(cacheFor(sid));
+		void loadDays(sid, onBoard, async (ids) => (await api('GET /spaces/:sid/reports/history', { params: { sid }, query: { ids: ids.join(',') } })).items)
+			.then((c) => {
+				daysNow = Date.now();
+				dayCache = new Map(c);
+			})
+			.catch(() => {
+				/* dots stay hidden for cards whose history could not be read */
+			});
+	});
+	const colStatuses = $derived(new Map(columns.flatMap((c) => c.statuses.map((s) => [s, c.statuses] as const))));
+	function daysOf(it: Item): number | null {
+		if (!showDays) return null;
+		const e = dayCache.get(it.id);
+		if (!e) return null;
+		return daysInColumn(it, e.h, space.statuses, colStatuses.get(it.statusId ?? '') ?? [it.statusId ?? ''], daysNow, space.config.workingDays);
+	}
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -494,7 +523,7 @@
 												{#if it.isDndShadowItem}
 													<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 												{:else}
-													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} />
+													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} days={daysOf(it)} cover={!!board.cardCovers} />
 												{/if}
 											</div>
 										{/each}
@@ -570,7 +599,7 @@
 								{#if it.isDndShadowItem}
 									<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 								{:else}
-									<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} />
+									<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} days={daysOf(it)} cover={!!board.cardCovers} />
 								{/if}
 							</div>
 						{/each}

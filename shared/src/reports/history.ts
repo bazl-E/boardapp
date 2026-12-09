@@ -29,11 +29,16 @@ export const ReportHistoryPage = z.object({
 });
 export type ReportHistoryPage = z.infer<typeof ReportHistoryPage>;
 
+/** Most issue ids one `ids` request may name. */
+export const REPORT_IDS_MAX = 50;
+
 /** Route definition, spread into `routes` in ../api.ts. */
 export const reportRouteShapes = {
 	'GET /spaces/:sid/reports/history': {
 		params: z.object({ sid: z.string() }),
-		query: z.object({ cursor: z.string().optional() }),
+		// `ids`: up to REPORT_IDS_MAX issue node ids, comma separated: the history of just those issues in one
+		// GitHub call (the board's days-in-column dots), instead of paging through the whole Project.
+		query: z.object({ cursor: z.string().optional(), ids: z.string().max(4000).optional() }),
 		body: z.object({}).strict(),
 		response: ReportHistoryPage
 	}

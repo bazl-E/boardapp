@@ -10,7 +10,8 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import FilterSubscribeButton from '$lib/notifications/FilterSubscribeButton.svelte';
-	import { Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
+	import { Columns3, Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
 
 	const qc = useQueryClient();
 	const filters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters') }));
@@ -69,6 +70,25 @@
 		const sp = loaded.find((x) => x.id === shareTo);
 		if (!f || !sp) return;
 		if (await writeShared(sp, addShared(sp.config.sharedFilters, f, ui.me?.user.login, `sf_${Date.now().toString(36)}`), `"${f.name}" is shared with ${sp.name}`)) shareOpen = false;
+	}
+	/* create a board from a query filter: the board settings page of a space opens with the filter as the board query */
+	let boarding = $state<SavedFilter | null>(null);
+	let boardOpen = $state(false);
+	let boardTo = $state('');
+	const adminSpaces = $derived(loaded.filter((sp) => sp.viewerPermission === 'admin'));
+	// The spaces may finish loading after the dialog opened: fall back to the first one.
+	const boardTarget = $derived(adminSpaces.some((sp) => sp.id === boardTo) ? boardTo : (adminSpaces[0]?.id ?? ''));
+	function startBoard(f: SavedFilter) {
+		boarding = f;
+		boardTo = (adminSpaces.find((sp) => sp.id === f.spaceId) ?? adminSpaces[0])?.id ?? '';
+		boardOpen = true;
+	}
+	function makeBoard() {
+		const f = boarding;
+		const sp = adminSpaces.find((x) => x.id === boardTarget);
+		if (!f || !sp) return;
+		boardOpen = false;
+		void goto(`/s/${sp.key}/settings/board?fromFilter=${encodeURIComponent(f.id)}`);
 	}
 	const unshare = (sp: SpaceDetail, f: SharedFilter) => writeShared(sp, removeShared(sp.config.sharedFilters, f.id), `"${f.name}" is no longer shared`);
 
@@ -179,6 +199,7 @@
 									<button class="icon-btn" aria-label={`Rename ${f.name}`} onclick={() => startRename(f)}><Pencil size={15} /></button>
 									<button class="icon-btn" aria-label={`Copy ${f.name}`} onclick={() => copyFilter(f)}><Copy size={15} /></button>
 									{#if shareable(f.query)}<button class="icon-btn" aria-label={`Share ${f.name}`} onclick={() => { sharing = f; shareTo = loaded[0]?.id ?? ''; shareOpen = true; }}><Share2 size={15} /></button>{/if}
+									{#if !isBoardFilter(f)}<button class="icon-btn" aria-label={`Create board from ${f.name}`} title="Create board from this filter" onclick={() => startBoard(f)}><Columns3 size={15} /></button>{/if}
 									<FilterSubscribeButton filter={f} />
 									<button class="icon-btn" aria-label={`Delete ${f.name}`} onclick={() => { deleting = f; confirmOpen = true; }}><Trash2 size={15} /></button>
 								</div>
@@ -221,6 +242,21 @@
 	{#snippet footer()}
 		<button class="btn btn-secondary" onclick={() => (shareOpen = false)}>Cancel</button>
 		<button class="btn btn-primary" disabled={!shareTo} onclick={share}>Share</button>
+	{/snippet}
+</Modal>
+
+<Modal bind:open={boardOpen} title="Create board from this filter">
+	<p class="mb-3">The board of the space you pick will show only the items that match "{boarding?.name}". You can review the board settings before saving them.</p>
+	{#if adminSpaces.length}
+		<label class="flex flex-col gap-1 text-sm">Space
+			<select class="input" value={boardTarget} onchange={(e) => (boardTo = e.currentTarget.value)} aria-label="Space for the board">{#each adminSpaces as sp (sp.id)}<option value={sp.id}>{sp.name}</option>{/each}</select>
+		</label>
+	{:else}
+		<p class="text-sm text-muted">Only space admins can change a board, and you are not an admin of any space.</p>
+	{/if}
+	{#snippet footer()}
+		<button class="btn btn-secondary" onclick={() => (boardOpen = false)}>Cancel</button>
+		<button class="btn btn-primary" disabled={!boardTarget} onclick={makeBoard}>Open board settings</button>
 	{/snippet}
 </Modal>
 
