@@ -1,0 +1,112 @@
+// Item view features: flag with a comment, comment reactions, "relates to" links, move to another repository,
+// due date, delete (admin).
+import type { Page } from '@playwright/test';
+import { test, expect, mockItem, SPACE, SID } from './fixtures';
+
+async function openPage(page: Page, n: number) {
+	await page.goto(`/s/${SPACE}/item/${n}`);
+	await expect(page.getByRole('button', { name: /^(Watch|Watching)$/ })).toBeVisible();
+}
+
+test.describe('item view features', () => {
+	test('IV-1 flag with a comment: the label is set and the comment posted', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('toolbar', { name: 'Work item actions' }).getByRole('button', { name: 'Flag', exact: true }).click();
+		const dlg = page.getByRole('dialog', { name: 'Add a flag to APP-9' });
+		await dlg.getByRole('textbox', { name: 'Flag comment' }).fill('Waiting on the design review');
+		await dlg.getByRole('button', { name: 'Add flag' }).click();
+		await expect(dlg).toBeHidden();
+		await expect(page.getByText('Flagged', { exact: true })).toBeVisible();
+		await expect(page.getByRole('listitem').filter({ hasText: 'Waiting on the design review' })).toContainText('Flag added');
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).labels.map((l: { name: string }) => l.name)).toContain('flagged');
+		// Cancel leaves the item unflagged.
+		await page.getByRole('toolbar', { name: 'Work item actions' }).getByRole('button', { name: 'Remove flag' }).click();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).labels.map((l: { name: string }) => l.name)).not.toContain('flagged');
+		await page.getByRole('toolbar', { name: 'Work item actions' }).getByRole('button', { name: 'Flag', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Add a flag to APP-9' }).getByRole('button', { name: 'Cancel' }).click();
+		await expect(page.getByText('Flagged', { exact: true })).toBeHidden();
+	});
+
+	test('IV-2 react to a comment', async ({ page }) => {
+		await openPage(page, 7);
+		await page.getByRole('textbox', { name: 'New comment' }).fill('Reaction target');
+		await page.getByRole('button', { name: 'Comment', exact: true }).click();
+		const c = page.getByRole('listitem').filter({ hasText: 'Reaction target' });
+		await c.getByRole('button', { name: 'Add a reaction' }).click();
+		await page.getByRole('menuitem', { name: 'React with rocket' }).click();
+		const chip = c.getByRole('button', { name: /^🚀 1, react with rocket/ });
+		await expect(chip).toBeVisible();
+		await chip.click();
+		await expect(c.getByRole('button', { name: /^🚀 2,/ })).toBeVisible();
+		// Saved on the server.
+		const saved = () => page.evaluate(() => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { comments: Record<string, { body: string; reactions?: Record<string, number> }[]> }> } }).__mock;
+			for (const sp of m.spaces.values()) for (const list of Object.values(sp.comments)) for (const c of list) if (c.body === 'Reaction target') return c.reactions;
+			return null;
+		});
+		await expect.poll(saved).toEqual({ ROCKET: 2 });
+	});
+
+	test('IV-3 link with "relates to" shows on both items', async ({ page }) => {
+		await openPage(page, 7);
+		await page.getByRole('button', { name: 'Add a link' }).click();
+		await page.getByRole('menuitem', { name: 'Relates to…' }).click();
+		await expect(page.getByText('This item relates to')).toBeVisible();
+		await page.getByRole('textbox', { name: 'Search by key or title' }).fill('APP-12');
+		await page.getByRole('button', { name: /^APP-12\b/ }).click();
+		const links = page.getByRole('heading', { name: 'Linked work items' }).locator('..');
+		await expect(links.getByText('relates to')).toBeVisible();
+		await expect(links.getByRole('link', { name: 'APP-12' })).toBeVisible();
+		await openPage(page, 12);
+		const back = page.getByRole('heading', { name: 'Linked work items' }).locator('..');
+		await expect(back.getByRole('link', { name: 'APP-7' })).toBeVisible();
+	});
+
+	test('IV-4 move to another repository linked to the space', async ({ page }) => {
+		await openPage(page, 12);
+		// Link a second repository in the mock (the settings flow is covered elsewhere).
+		await page.evaluate((sid) => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { repos: unknown[] }>; snapshot(): string } }).__mock;
+			m.spaces.get(sid)!.repos.push({ id: 'R_web', owner: 'acme', name: 'web', fullName: 'acme/web', private: true, viewerPermission: 'WRITE', hasIssueTypes: true });
+			sessionStorage.setItem('boardapp-mock-db', m.snapshot());
+		}, SID);
+		await page.reload();
+		await expect(page.getByRole('button', { name: /^(Watch|Watching)$/ })).toBeVisible();
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Move…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Move APP-12' });
+		await expect(dlg.getByLabel('Move to repository')).toHaveValue('R_web');
+		await dlg.getByRole('button', { name: 'Move', exact: true }).click();
+		await expect(page.getByText(/Moved to acme\/web as APP-web-\d+/)).toBeVisible();
+		await expect(page).toHaveURL(/\/s\/APP\/item\/web-\d+$/);
+	});
+
+	test('IV-5 move with one repository explains how to link another', async ({ page }) => {
+		await openPage(page, 12);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Move…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Move APP-12' });
+		await expect(dlg).toContainText('This space has one repository');
+		await expect(dlg.getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
+	});
+
+	test('IV-6 set and clear a due date', async ({ page }) => {
+		await openPage(page, 7);
+		const due = page.getByLabel('Due date');
+		await due.fill('2027-01-15');
+		await due.dispatchEvent('change');
+		await expect.poll(async () => (await mockItem(page, 'APP-7')).dueDate).toBe('2027-01-15');
+		await due.fill('');
+		await due.dispatchEvent('change');
+		await expect.poll(async () => (await mockItem(page, 'APP-7')).dueDate).toBeNull();
+	});
+
+	test('IV-7 delete a work item (admin)', async ({ page }) => {
+		await openPage(page, 12);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		page.once('dialog', (d) => d.accept());
+		await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+		await expect(page.getByText('APP-12 deleted')).toBeVisible();
+		await expect.poll(() => mockItem(page, 'APP-12')).toBeNull();
+	});
+});

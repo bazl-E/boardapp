@@ -108,6 +108,8 @@ test.describe('F06/F09/F10 work item panel', () => {
 	test('F10-H2 flag and unflag from the panel', async ({ page }) => {
 		const p = await openItem(page, 'APP-9');
 		await p.getByRole('button', { name: 'Flag', exact: true }).click();
+		// Jira asks for an optional comment; leaving it empty just flags.
+		await page.getByRole('dialog', { name: 'Add a flag to APP-9' }).getByRole('button', { name: 'Add flag' }).click();
 		await expect(card(page, 'APP-9')).toHaveAccessibleName(/flagged/);
 		await p.getByRole('button', { name: 'Remove flag' }).click();
 		await expect(card(page, 'APP-9')).not.toHaveAccessibleName(/flagged/);

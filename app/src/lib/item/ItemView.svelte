@@ -16,7 +16,9 @@
 	import { attachmentsKey } from '$lib/attachments/upload';
 	import type { PasteUploadParams } from '$lib/attachments/pasteFiles';
 	import ShareMenu from '$lib/share/ShareMenu.svelte';
-	import { browseUrl, copyText } from '$lib/share/links';
+	import { browsePath, browseUrl, copyText } from '$lib/share/links';
+	import Modal from '$lib/ui/Modal.svelte';
+	import { goto } from '$app/navigation';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -25,7 +27,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -135,10 +137,54 @@
 			toastError(e, 'Could not create the label');
 		}
 	}
+	/* Flag: Jira asks for an optional comment when flagging; it is posted as a comment with the flag. */
+	let flagOpen = $state(false);
+	let flagNote = $state('');
 	function toggleFlag() {
 		if (!it) return;
 		const names = it.labels.map((l) => l.name);
-		setLabels(isFlagged(it) ? names.filter((n) => n !== 'flagged') : [...names, 'flagged']);
+		if (isFlagged(it)) setLabels(names.filter((n) => n !== 'flagged'));
+		else {
+			flagNote = '';
+			flagOpen = true;
+		}
+	}
+	async function confirmFlag() {
+		if (!it) return;
+		flagOpen = false;
+		setLabels([...it.labels.map((l) => l.name), 'flagged']);
+		const note = flagNote.trim();
+		if (!note) return;
+		try {
+			const c = await api('POST /items/:iid/comments', { params: { iid: it.id }, body: { sid, body: `:triangular_flag_on_post: Flag added\n\n${note}` } });
+			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => ({ items: [...(old?.items ?? []), c], cursor: old?.cursor ?? null }));
+		} catch (e) {
+			toastError(e, 'Flagged, but could not add the comment');
+		}
+	}
+
+	/* Move to another repository linked to the space (GitHub transferIssue). */
+	let moveOpen = $state(false);
+	let moveTo = $state('');
+	let moving = $state(false);
+	const moveTargets = $derived(it ? space.repos.filter((r) => r.id !== it!.repo) : []);
+	async function confirmMove() {
+		if (!it || !moveTo) return;
+		moving = true;
+		try {
+			const r = await api('POST /items/:iid/transfer', { params: { iid: it.id }, body: { sid, repoId: moveTo } });
+			const oldId = it.id;
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old?.filter((x) => x.id !== oldId), r));
+			qc.invalidateQueries({ queryKey: qk.item(oldId) });
+			moveOpen = false;
+			toast(`Moved to ${r.repoName} as ${r.key}`, 'success');
+			if (mode === 'page') goto(browsePath(r.key));
+			else onclose?.();
+		} catch (e) {
+			toastError(e, 'Could not move the item');
+		} finally {
+			moving = false;
+		}
 	}
 	async function setParent(pid: string) {
 		if (!it) return;
@@ -174,13 +220,14 @@
 	}
 
 	/* links */
-	let linking = $state<'blockedBy' | 'blocking' | null>(null);
+	let linking = $state<'blockedBy' | 'blocking' | 'relates' | null>(null);
 	async function addLink(target: Item) {
 		if (!it) return;
 		const kind = linking;
 		linking = null;
 		try {
-			if (kind === 'blockedBy') await api('POST /items/:iid/blocked-by', { params: { iid: it.id }, body: { sid, issueId: target.id } });
+			if (kind === 'relates') await api('POST /items/:iid/relates', { params: { iid: it.id }, body: { sid, issueId: target.id } });
+			else if (kind === 'blockedBy') await api('POST /items/:iid/blocked-by', { params: { iid: it.id }, body: { sid, issueId: target.id } });
 			else await api('POST /items/:iid/blocked-by', { params: { iid: target.id }, body: { sid, issueId: it.id } });
 			qc.invalidateQueries({ queryKey: qk.item(it.id) });
 			qc.invalidateQueries({ queryKey: qk.item(target.id) });
@@ -252,6 +299,32 @@
 	}
 
 	/* comments */
+	const REACTIONS = [
+		['THUMBS_UP', '👍'],
+		['THUMBS_DOWN', '👎'],
+		['LAUGH', '😄'],
+		['HOORAY', '🎉'],
+		['CONFUSED', '😕'],
+		['HEART', '❤️'],
+		['ROCKET', '🚀'],
+		['EYES', '👀']
+	] as const;
+	type ReactionContent = (typeof REACTIONS)[number][0];
+	async function react(c: Comment, content: ReactionContent) {
+		const bump = (d: number) =>
+			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) =>
+				old && { ...old, items: old.items.map((x) => (x.id === c.id ? { ...x, reactions: { ...(x.reactions ?? {}), [content]: Math.max(0, (x.reactions?.[content] ?? 0) + d) } } : x)) }
+			);
+		bump(1);
+		try {
+			await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content } });
+			// A refetch (live hint) may have replaced the optimistic count meanwhile: read the saved one back.
+			qc.invalidateQueries({ queryKey: qk.comments(iid) });
+		} catch (e) {
+			bump(-1);
+			toastError(e, 'Could not add the reaction');
+		}
+	}
 	let tab = $state<'all' | 'comments' | 'history'>('comments');
 	let newComment = $state('');
 	let posting = $state(false);
@@ -378,6 +451,21 @@
 				</div>
 			{:else}
 				<div class="prose-body text-base">{@html renderBody(c.bodyHTML, attList)}</div>
+				<div class="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Reactions">
+					{#each REACTIONS.filter(([k]) => (c.reactions?.[k] ?? 0) > 0) as [k, e] (k)}
+						<button class="flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-sm hover:bg-hover" aria-label={`${e} ${c.reactions?.[k]}, react with ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
+					{/each}
+					{#if ctx.canWrite}
+						<Menu label="Add a reaction" triggerClass="icon-btn size-6 text-muted">
+							{#snippet trigger()}<SmilePlus size={14} />{/snippet}
+							{#snippet children(close)}
+								<div class="flex gap-0.5 px-1">
+									{#each REACTIONS as [k, e] (k)}<button role="menuitem" class="rounded-sm p-1 text-base hover:bg-hover" aria-label={`React with ${k.toLowerCase().replace('_', ' ')}`} onclick={() => { close(); react(c, k); }}>{e}</button>{/each}
+								</div>
+							{/snippet}
+						</Menu>
+					{/if}
+				</div>
 				{#if c.viewerCanUpdate || c.viewerCanDelete}
 					<div class="flex gap-2 text-sm text-muted">
 						{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
@@ -427,6 +515,7 @@
 				{#snippet children(close)}
 					<button role="menuitem" class="menu-item" onclick={() => { close(); toggleFlag(); }}>{isFlagged(it!) ? 'Remove the flag' : 'Add a flag'}</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); copyLink(); }}>Copy link</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); moveTo = moveTargets[0]?.id ?? ''; moveOpen = true; }}><MoveRight size={14} /> Move…</button>
 					<button
 						role="menuitem"
 						class="menu-item text-danger-text"
@@ -489,6 +578,7 @@
 								{#snippet children(close)}
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blockedBy'; }}>Is blocked by…</button>
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blocking'; }}>Blocks…</button>
+									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'relates'; }}>Relates to…</button>
 								{/snippet}
 							</Menu>
 							<button class="btn btn-secondary btn-sm" onclick={() => filePicker?.click()}><Paperclip size={14} /> Attach</button>
@@ -555,7 +645,7 @@
 						<h2 class="mb-1 text-sm font-semibold">Linked work items</h2>
 						{#if linking}
 							<div class="mb-2 rounded-sm border border-line p-2">
-								<p class="mb-1 text-sm">{linking === 'blockedBy' ? 'This item is blocked by' : 'This item blocks'}</p>
+								<p class="mb-1 text-sm">{linking === 'blockedBy' ? 'This item is blocked by' : linking === 'relates' ? 'This item relates to' : 'This item blocks'}</p>
 								<ItemSearch items={all} exclude={[it.id]} onselect={addLink} />
 								<button class="btn btn-subtle btn-sm mt-1" onclick={() => (linking = null)}>Cancel</button>
 							</div>
@@ -738,4 +828,31 @@
 		</div>
 	</div>
 	</AttachmentDropzone>
+
+	<Modal bind:open={flagOpen} title={`Add a flag to ${it.key}`} width="max-w-lg">
+		<p class="mb-2 text-sm text-muted">Flagged items stand out on the board and backlog. Add a comment to say why (optional).</p>
+		<MarkdownEditor bind:value={flagNote} {members} rows={3} label="Flag comment" placeholder="Why is this flagged?" onsubmit={confirmFlag} />
+		{#snippet footer()}
+			<button class="btn btn-primary" onclick={confirmFlag}>Add flag</button>
+			<button class="btn btn-subtle" onclick={() => (flagOpen = false)}>Cancel</button>
+		{/snippet}
+	</Modal>
+
+	<Modal bind:open={moveOpen} title={`Move ${it.key}`} width="max-w-lg">
+		{#if moveTargets.length}
+			<p class="mb-2 text-sm">GitHub transfers the issue to the repository you pick. It gets a new number there; comments, labels that exist in the target and assignees with access come along.</p>
+			<label class="block">
+				<span class="field-label">Move to repository</span>
+				<select class="input" bind:value={moveTo}>
+					{#each moveTargets as r (r.id)}<option value={r.id}>{r.fullName}</option>{/each}
+				</select>
+			</label>
+		{:else}
+			<p class="text-sm">This space has one repository. Link another repository in Space settings to move items between them.</p>
+		{/if}
+		{#snippet footer()}
+			<button class="btn btn-primary" onclick={confirmMove} disabled={!moveTo || moving}>{moving ? 'Moving…' : 'Move'}</button>
+			<button class="btn btn-subtle" onclick={() => (moveOpen = false)}>Cancel</button>
+		{/snippet}
+	</Modal>
 {/if}
