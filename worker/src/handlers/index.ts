@@ -2,3 +2,4 @@
  * Import every handler module here. Each module calls `implement(...)` from ../routes.
  */
 import './auth';
+import './spaces';

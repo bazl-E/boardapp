@@ -1,0 +1,236 @@
+import { env } from 'cloudflare:test';
+import { decodeConfig } from '@boardapp/shared/config';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { desiredStatusOptions } from '../src/handlers/spaces';
+import { config, issue, itemsPage, PID, project, REPO, seedSpace, STATUS_OPTS } from './fixtures';
+import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** A brand-new GitHub Project: built-in Status (Todo, In Progress, Done), nothing else. */
+function newProject() {
+	return {
+		id: 'PVT_new' + crypto.randomUUID(),
+		number: Math.floor(Math.random() * 1e6),
+		title: 'Mobile',
+		url: 'https://github.com/orgs/acme/projects/3',
+		readme: null as string | null,
+		viewerCanUpdate: true,
+		owner: { __typename: 'Organization', id: 'O_1', login: 'acme' },
+		fields: {
+			nodes: [
+				{
+					__typename: 'ProjectV2SingleSelectField',
+					id: 'F_status',
+					name: 'Status',
+					dataType: 'SINGLE_SELECT',
+					options: [
+						{ id: 'o_todo', name: 'Todo', color: 'GREEN', description: 'This item has not been started' },
+						{ id: 'o_prog', name: 'In Progress', color: 'YELLOW', description: '' },
+						{ id: 'o_done', name: 'Done', color: 'PURPLE', description: '' }
+					]
+				},
+				{ __typename: 'ProjectV2Field', id: 'F_title', name: 'Title', dataType: 'TITLE' }
+			]
+		},
+		repositories: { nodes: [] as unknown[] }
+	};
+}
+
+function mockCreate(p = newProject()) {
+	let n = 0;
+	return mockGitHub()
+		.graphql('Owner', { owner: { __typename: 'Organization', id: 'O_1', login: 'acme' }, repos: [REPO] })
+		.graphql('CreateProject', { createProjectV2: { projectV2: { id: p.id, number: p.number, url: p.url } } })
+		.graphql('ProjectRead', () => ({ node: structuredClone(p) }))
+		.graphql('LinkRepo', () => {
+			p.repositories.nodes.push(REPO);
+			return { linkProjectV2ToRepository: { repository: { id: REPO.id } } };
+		})
+		.graphql('UpdateField', (call) => {
+			const opts = ((call as GqlCall).variables.input as { singleSelectOptions: { id?: string; name: string; color: string; description: string }[] }).singleSelectOptions;
+			const field = { ...p.fields.nodes[0]!, options: opts.map((o) => ({ ...o, id: o.id ?? `o_new${n++}` })) };
+			p.fields.nodes[0] = field;
+			return { updateProjectV2Field: { projectV2Field: field } };
+		})
+		.graphql('CreateField', (call) => {
+			const input = (call as GqlCall).variables.input as { name: string; dataType: string; singleSelectOptions?: { name: string }[]; iterationConfiguration?: unknown };
+			const f: Record<string, unknown> = { __typename: 'X', id: `F_${input.name}`, name: input.name, dataType: input.dataType };
+			if (input.singleSelectOptions) f.options = input.singleSelectOptions.map((o, i) => ({ ...o, id: `po${i}` }));
+			if (input.dataType === 'ITERATION') f.configuration = { duration: 14, startDay: 1, iterations: [], completedIterations: [] };
+			p.fields.nodes.push(f as never);
+			return { createProjectV2Field: { projectV2Field: f } };
+		})
+		.graphql('UpdateReadme', (call) => {
+			p.readme = (call as GqlCall).variables.readme as string;
+			return { updateProjectV2: { projectV2: { id: p.id } } };
+		});
+}
+
+const createBody = { name: 'Mobile', key: 'MOB', owner: 'acme', repoIds: [REPO.id], template: 'scrum' };
+
+describe('spaces', () => {
+	it('POST /spaces runs the steps in order and writes the config', async () => {
+		const { cookie } = await signIn();
+		const p = newProject();
+		const gh = mockCreate(p);
+		const res = await call('/api/spaces', { method: 'POST', cookie, body: json(createBody) });
+		expect(res.status).toBe(200);
+		const out = (await res.json()) as { space: { key: string }; steps: { step: string; status: string }[]; spaceId: string };
+		expect(out.steps.map((s) => `${s.step}:${s.status}`)).toEqual([
+			'createProject:done',
+			'linkRepos:done',
+			'status:done',
+			'priority:done',
+			'sprint:done',
+			'points:done',
+			'due:done',
+			'config:done',
+			'spaceRepos:done'
+		]);
+		expect(out.space.key).toBe('MOB');
+		expect(gh.ops()).toEqual(['Owner', 'CreateProject', 'ProjectRead', 'LinkRepo', 'UpdateField', 'CreateField', 'CreateField', 'CreateField', 'CreateField', 'UpdateReadme']);
+		// No second Status field is created.
+		expect(gh.gqlCalls('CreateField').map((c) => (c.variables.input as { name: string }).name)).toEqual(['Priority', 'Sprint', 'Story points', 'Due date']);
+		const cfg = decodeConfig(p.readme);
+		expect(cfg.rev).toBe(1);
+		expect(cfg.key).toBe('MOB');
+		expect(cfg.fields.status).toBe('F_status');
+		expect(cfg.boards[0]!.columns.map((c) => c.name)).toEqual(['To Do', 'In Progress', 'In Review', 'Ready for Testing', 'Done']);
+		expect(cfg.statusMeta['o_done']).toEqual({ category: 'done' });
+		const rows = await env.DB.prepare('select count(*) as n from space_repos where space_id = ?1').bind(out.spaceId).first<{ n: number }>();
+		expect(rows!.n).toBe(1);
+
+		// Retry with the spaceId: nothing is created twice.
+		const gh2 = mockCreate(p);
+		const res2 = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, spaceId: out.spaceId }) });
+		const out2 = (await res2.json()) as { steps: { step: string; status: string }[]; spaceId: string };
+		expect(out2.spaceId).toBe(out.spaceId);
+		expect(out2.steps.filter((s) => s.status === 'done').map((s) => s.step)).toEqual(['spaceRepos']);
+		expect(gh2.ops()).toEqual(['Owner', 'ProjectRead']);
+	});
+
+	it('a failed step is reported and a retry resumes from there', async () => {
+		const { cookie } = await signIn();
+		const p = newProject();
+		const gh = mockCreate(p);
+		gh.graphql('CreateField', new Response(JSON.stringify({ errors: [{ type: 'FORBIDDEN', message: 'nope' }] }), { status: 200 }));
+		const res = await call('/api/spaces', { method: 'POST', cookie, body: json(createBody) });
+		const out = (await res.json()) as { space: null; steps: { step: string; status: string }[]; spaceId: string };
+		expect(out.space).toBeNull();
+		expect(out.steps.at(-1)).toMatchObject({ step: 'priority', status: 'failed' });
+		const gh2 = mockCreate(p);
+		const res2 = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, spaceId: out.spaceId }) });
+		const out2 = (await res2.json()) as { space: { id: string }; steps: { step: string; status: string }[] };
+		expect(out2.space.id).toBe(out.spaceId);
+		expect(out2.steps.map((s) => `${s.step}:${s.status}`).slice(0, 4)).toEqual(['createProject:skipped', 'linkRepos:skipped', 'status:skipped', 'priority:done']);
+		expect(gh2.ops()).not.toContain('CreateProject');
+	});
+
+	it('updating the built-in Status field keeps existing option ids', () => {
+		const { desired, deletes } = desiredStatusOptions([
+			{ id: 'o_todo', name: 'Todo', color: 'GREEN', description: 'x' },
+			{ id: 'o_prog', name: 'In Progress', color: 'YELLOW', description: '' },
+			{ id: 'o_done', name: 'Done', color: 'PURPLE', description: '' }
+		]);
+		expect(desired.map((d) => d.id ?? null)).toEqual(['o_todo', 'o_prog', null, null, 'o_done']);
+		expect(desired.map((d) => d.name)).toEqual(['To Do', 'In Progress', 'In Review', 'Ready for Testing', 'Done']);
+		expect(deletes).toEqual([]);
+	});
+
+	it('the Status update sent to GitHub carries the old ids', async () => {
+		const { cookie } = await signIn();
+		const gh = mockCreate();
+		await call('/api/spaces', { method: 'POST', cookie, body: json(createBody) });
+		const input = gh.gqlCalls('UpdateField')[0]!.variables.input as { fieldId: string; singleSelectOptions: { id?: string; name: string }[] };
+		expect(input.fieldId).toBe('F_status');
+		expect(input.singleSelectOptions.map((o) => o.id)).toEqual(['o_todo', 'o_prog', undefined, undefined, 'o_done']);
+	});
+
+	it('GET /spaces/:sid returns config, statuses with categories, permission', async () => {
+		const { cookie, userId } = await signIn('acme-admin');
+		const sid = await seedSpace(userId);
+		mockGitHub().graphql('Space', { project: project({ iterations: [{ id: 'it1', title: 'Sprint 1', startDate: '2026-12-01', duration: 14 }] }), issues: [] });
+		const res = await call(`/api/spaces/${sid}`, { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as { statuses: { id: string; category: string }[]; sprints: { id: string; state: string }[]; viewerPermission: string; key: string };
+		expect(d.statuses.map((s) => s.category)).toEqual(['todo', 'inprogress', 'done']);
+		expect(d.sprints).toMatchObject([{ id: 'it1', state: 'future' }]);
+		expect(d.viewerPermission).toBe('admin');
+	});
+
+	it('PATCH config refuses a stale rev with 409 and bumps rev otherwise', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return { updateProjectV2: { projectV2: { id: PID } } };
+			});
+		const stale = await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 2, patch: { name: 'X' } }) });
+		expect(stale.status).toBe(409);
+		expect(gh.ops()).not.toContain('UpdateReadme');
+		const ok = await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 3, patch: { name: 'New name' } }) });
+		expect(ok.status).toBe(200);
+		const cfg = ((await ok.json()) as { config: { rev: number; name: string } }).config;
+		expect(cfg).toMatchObject({ rev: 4, name: 'New name' });
+		expect(decodeConfig(p.readme).rev).toBe(4);
+	});
+
+	it('PUT statuses: deleting a status needs moveTo, then moves items before removing it', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('Items', itemsPage([issue(1, { statusId: 'st_prog' }), issue(2, { statusId: 'st_todo' })]))
+			.graphql('MoveStatus', { m0: { clientMutationId: null } })
+			.graphql('UpdateField', (c) => {
+				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
+				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `new${i}` })) } } };
+			})
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return {};
+			});
+		const options = [
+			{ id: 'st_todo', name: 'To Do', color: 'GRAY', category: 'todo' },
+			{ id: 'st_done', name: 'Done', color: 'GREEN', category: 'done' },
+			{ name: 'Blocked', color: 'RED', category: 'inprogress' }
+		];
+		const missing = await call(`/api/spaces/${sid}/statuses`, { method: 'PUT', cookie, body: json({ options }) });
+		expect(missing.status).toBe(400);
+		expect(((await missing.json()) as { error: { code: string } }).error.code).toBe('move_required');
+		expect(gh.ops()).not.toContain('UpdateField');
+
+		const res = await call(`/api/spaces/${sid}/statuses`, { method: 'PUT', cookie, body: json({ options, moves: { st_prog: 'st_todo' } }) });
+		expect(res.status).toBe(200);
+		const ops = gh.ops();
+		expect(ops.indexOf('MoveStatus')).toBeLessThan(ops.indexOf('UpdateField'));
+		const move = gh.gqlCalls('MoveStatus')[0]!;
+		expect(Object.values(move.variables)).toContain('PVTI_1');
+		expect(Object.values(move.variables)).not.toContain('PVTI_2');
+		expect(Object.values(move.variables)).toContainEqual({ singleSelectOptionId: 'st_todo' });
+		const sent = (gh.gqlCalls('UpdateField')[0]!.variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions.map((o) => o.id);
+		expect(sent).toEqual(['st_todo', 'st_done', undefined]);
+		const cfg = decodeConfig(p.readme);
+		expect(cfg.statusMeta['st_prog']).toBeUndefined();
+		expect(cfg.boards[0]!.columns.map((c) => c.name)).toEqual(['To Do', 'Done', 'Blocked']);
+		const out = (await res.json()) as { statuses: { name: string; category: string }[] };
+		expect(out.statuses.find((s) => s.name === 'Blocked')!.category).toBe('inprogress');
+	});
+
+	it('GET /spaces lists only Projects the user can read', async () => {
+		const { cookie, userId } = await signIn();
+		await seedSpace(userId);
+		mockGitHub().graphql('Projects', (c) => ({ nodes: ((c as GqlCall).variables.ids as string[]).map(() => null) }));
+		const res = await call('/api/spaces', { cookie });
+		expect(((await res.json()) as { spaces: unknown[] }).spaces).toEqual([]);
+	});
+
+	it('config fixture is consistent', () => {
+		expect(config().statusMeta[STATUS_OPTS[2]!.id]!.category).toBe('done');
+	});
+});

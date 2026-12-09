@@ -1,0 +1,585 @@
+import { decodeConfig, defaultConfig, hasConfigBlock, assertRev, ConfigError } from '@boardapp/shared/config';
+import type { Label, SpaceConfig, StatusCategory, WorkType } from '@boardapp/shared/domain';
+import { buildSelectOptions, FieldOptionsError, type DesiredOption, type OptionColor, type SelectOption } from '@boardapp/shared/fieldOptions';
+import type { Context } from 'hono';
+import { hint, itemsHint, mapLimit, today } from '../ctx';
+import type { AppEnv, Session } from '../env';
+import { conflict, HttpError, invalid, notFound } from '../errors';
+import { GitHubError, type GitHub } from '../github';
+import { gh } from '../ctx';
+import { addFieldWrite, MutationBuilder } from '../gql';
+import { implement } from '../routes';
+import {
+	fieldById,
+	fieldByName,
+	getSpaceRow,
+	guessCategory,
+	iterationField,
+	loadSpace,
+	permissionOf,
+	priorities,
+	PROJECT_F,
+	repoParts,
+	selectOptions,
+	sprints,
+	statuses,
+	toRepo,
+	toSpace,
+	writeConfig,
+	type GhField,
+	type GhProject,
+	type GhRepo,
+	type SpaceCtx,
+	type SpaceRow
+} from '../space';
+import { scanItems } from './items-scan';
+
+export const DEFAULT_STATUSES: { name: string; color: OptionColor; category: StatusCategory }[] = [
+	{ name: 'To Do', color: 'GRAY', category: 'todo' },
+	{ name: 'In Progress', color: 'BLUE', category: 'inprogress' },
+	{ name: 'In Review', color: 'PURPLE', category: 'inprogress' },
+	{ name: 'Ready for Testing', color: 'YELLOW', category: 'inprogress' },
+	{ name: 'Done', color: 'GREEN', category: 'done' }
+];
+export const DEFAULT_PRIORITIES: { name: string; color: OptionColor }[] = [
+	{ name: 'Highest', color: 'RED' },
+	{ name: 'High', color: 'ORANGE' },
+	{ name: 'Medium', color: 'YELLOW' },
+	{ name: 'Low', color: 'BLUE' },
+	{ name: 'Lowest', color: 'GRAY' }
+];
+
+const FIELD_PAYLOAD = `projectV2Field { __typename
+  ... on ProjectV2FieldCommon { id name dataType }
+  ... on ProjectV2SingleSelectField { options { id name color description } }
+  ... on ProjectV2IterationField { configuration { duration startDay iterations { id title startDate duration } completedIterations { id title startDate duration } } } }`;
+
+const Q = {
+	owner: `query Owner($login: String!, $rids: [ID!]!) {
+  owner: repositoryOwner(login: $login) { __typename id login }
+  repos: nodes(ids: $rids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } }
+}`,
+	createProject: `mutation CreateProject($owner: ID!, $title: String!) { createProjectV2(input: { ownerId: $owner, title: $title }) { projectV2 { id number url } } }`,
+	project: `query ProjectRead($pid: ID!) { node(id: $pid) { ... on ProjectV2 { ...ProjectF } } }\n${PROJECT_F}`,
+	link: `mutation LinkRepo($pid: ID!, $rid: ID!) { linkProjectV2ToRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
+	updateField: `mutation UpdateField($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	createField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`
+};
+
+type Step = { step: string; status: 'done' | 'skipped' | 'failed' | 'pending'; detail?: string };
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+async function readProject(github: GitHub, pid: string): Promise<GhProject> {
+	const d = await github.graphql<{ node: GhProject | null }>(Q.project, { pid });
+	if (!d.node?.id) throw notFound('Project not found');
+	return d.node;
+}
+
+/** Status: update GitHub's built-in field in place, keeping ids where names match. */
+export function desiredStatusOptions(current: SelectOption[]): { desired: DesiredOption[]; deletes: string[]; unchanged: boolean } {
+	const byName = new Map(current.map((o) => [norm(o.name), o]));
+	const used = new Set<string>();
+	const desired = DEFAULT_STATUSES.map((d) => {
+		const cur = byName.get(norm(d.name));
+		if (cur && !used.has(cur.id)) {
+			used.add(cur.id);
+			return { id: cur.id, name: d.name, color: d.color, description: cur.description };
+		}
+		return { name: d.name, color: d.color, description: '' };
+	});
+	const deletes = current.filter((o) => !used.has(o.id)).map((o) => o.id);
+	const unchanged = deletes.length === 0 && current.length === DEFAULT_STATUSES.length && current.every((o, i) => o.name === DEFAULT_STATUSES[i]!.name);
+	return { desired, deletes, unchanged };
+}
+
+/** Make sure Status, Priority, Sprint, Story points and Due date exist. Each step checks before it creates. */
+async function ensureFields(github: GitHub, project: GhProject, steps: Step[], opts: { replaceStatus: boolean }): Promise<SpaceConfig['fields']> {
+	const run = async (step: string, fn: () => Promise<'done' | 'skipped'>) => {
+		try {
+			steps.push({ step, status: await fn() });
+		} catch (e) {
+			steps.push({ step, status: 'failed', detail: (e as Error).message });
+			throw e;
+		}
+	};
+	const replaceField = (f: GhField) => {
+		const i = project.fields.nodes.findIndex((x) => x.id === f.id);
+		if (i >= 0) project.fields.nodes[i] = f;
+		else project.fields.nodes.push(f);
+	};
+
+	await run('status', async () => {
+		const f = fieldByName(project, 'Status', 'SINGLE_SELECT');
+		if (!f) throw new HttpError(422, 'invalid', 'The Project has no built-in Status field');
+		if (!opts.replaceStatus) return 'skipped';
+		const cur = selectOptions(f);
+		const { desired, deletes, unchanged } = desiredStatusOptions(cur);
+		if (unchanged) return 'skipped';
+		const options = buildSelectOptions(cur, desired, deletes);
+		const d = await github.graphql<{ updateProjectV2Field: { projectV2Field: GhField } }>(Q.updateField, { input: { fieldId: f.id, singleSelectOptions: options } });
+		replaceField(d.updateProjectV2Field.projectV2Field);
+		return 'done';
+	});
+	await run('priority', async () => {
+		if (fieldByName(project, 'Priority', 'SINGLE_SELECT')) return 'skipped';
+		const d = await github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(Q.createField, {
+			input: { projectId: project.id, dataType: 'SINGLE_SELECT', name: 'Priority', singleSelectOptions: DEFAULT_PRIORITIES.map((p) => ({ ...p, description: '' })) }
+		});
+		replaceField(d.createProjectV2Field.projectV2Field);
+		return 'done';
+	});
+	await run('sprint', async () => {
+		if (fieldByName(project, 'Sprint', 'ITERATION')) return 'skipped';
+		const create = (iterations: unknown[]) =>
+			github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(Q.createField, {
+				input: { projectId: project.id, dataType: 'ITERATION', name: 'Sprint', iterationConfiguration: { startDate: today(), duration: 14, iterations } }
+			});
+		let d;
+		try {
+			d = await create([]);
+		} catch (e) {
+			if (!(e instanceof GitHubError) || e.status === 401 || e.status === 429) throw e;
+			// GitHub may require at least one iteration.
+			d = await create([{ title: 'Sprint 1', startDate: today(), duration: 14 }]);
+		}
+		replaceField(d.createProjectV2Field.projectV2Field);
+		return 'done';
+	});
+	for (const [step, name, dataType] of [
+		['points', 'Story points', 'NUMBER'],
+		['due', 'Due date', 'DATE']
+	] as const) {
+		await run(step, async () => {
+			if (fieldByName(project, name, dataType)) return 'skipped';
+			const d = await github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(Q.createField, { input: { projectId: project.id, dataType, name } });
+			replaceField(d.createProjectV2Field.projectV2Field);
+			return 'done';
+		});
+	}
+	return {
+		status: fieldByName(project, 'Status', 'SINGLE_SELECT')!.id,
+		priority: fieldByName(project, 'Priority', 'SINGLE_SELECT')!.id,
+		sprint: fieldByName(project, 'Sprint', 'ITERATION')!.id,
+		points: fieldByName(project, 'Story points', 'NUMBER')!.id,
+		due: fieldByName(project, 'Due date', 'DATE')!.id
+	};
+}
+
+/** A fresh config with statusMeta, one column per status, and every iteration as a future sprint. */
+function initialConfig(project: GhProject, fields: SpaceConfig['fields'], input: { key: string; name: string; defaultRepo: string; type: 'scrum' | 'kanban' }): SpaceConfig {
+	const cfg = defaultConfig(input);
+	cfg.fields = fields;
+	const opts = selectOptions(fieldById(project, fields.status));
+	const cat = new Map(DEFAULT_STATUSES.map((d) => [norm(d.name), d.category]));
+	for (const o of opts) cfg.statusMeta[o.id] = { category: cat.get(norm(o.name)) ?? guessCategory(o.name) };
+	cfg.boards[0]!.columns = opts.map((o) => ({ name: o.name, statuses: [o.id], min: null, max: null }));
+	const it = iterationField(fieldById(project, fields.sprint));
+	for (const i of it.iterations) cfg.sprints[i.id] = { state: 'future', goal: null, completedAt: null };
+	return cfg;
+}
+
+async function insertSpaceRepos(c: Context<AppEnv>, sid: string, repos: { id: string; nameWithOwner: string }[]): Promise<void> {
+	if (!repos.length) return;
+	await c.env.DB.batch(
+		repos.map((r) => c.env.DB.prepare('insert or ignore into space_repos (space_id, repo_node_id, repo_full_name) values (?1, ?2, ?3)').bind(sid, r.id, r.nameWithOwner))
+	);
+}
+
+implement('POST /spaces', async (c, { body, session }) => {
+	const github = gh(session);
+	const steps: Step[] = [];
+	const o = await github.graphql<{ owner: { __typename: 'User' | 'Organization'; id: string; login: string } | null; repos: (GhRepo | null)[] }>(Q.owner, {
+		login: body.owner,
+		rids: body.repoIds
+	});
+	if (!o.owner) throw notFound(`No GitHub user or organization named ${body.owner}`);
+	const repos = o.repos.filter((r): r is GhRepo => !!r?.id);
+	if (repos.length !== body.repoIds.length) throw notFound('Some repositories were not found');
+
+	// 1. Project (or resume with spaceId)
+	let row: SpaceRow;
+	let url: string | undefined;
+	if (body.spaceId) {
+		row = (await getSpaceRow(c, body.spaceId)).row;
+		steps.push({ step: 'createProject', status: 'skipped' });
+	} else {
+		const d = await github.graphql<{ createProjectV2: { projectV2: { id: string; number: number; url: string } } }>(Q.createProject, { owner: o.owner.id, title: body.name });
+		const p = d.createProjectV2.projectV2;
+		url = p.url;
+		row = {
+			id: crypto.randomUUID(),
+			project_node_id: p.id,
+			owner_login: o.owner.login,
+			owner_type: o.owner.__typename,
+			project_number: p.number,
+			key: body.key,
+			sync_mode: 'poll'
+		};
+		await c.env.DB.prepare('insert into spaces (id, project_node_id, owner_login, owner_type, project_number, key, sync_mode, created_by) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
+			.bind(row.id, row.project_node_id, row.owner_login, row.owner_type, row.project_number, row.key, row.sync_mode, session.user.id)
+			.run();
+		steps.push({ step: 'createProject', status: 'done' });
+	}
+
+	try {
+		const project = await readProject(github, row.project_node_id);
+		url = project.url;
+		// 2. link repos
+		const linked = new Set(project.repositories.nodes.map((r) => r.id));
+		const toLink = repos.filter((r) => !linked.has(r.id));
+		for (const r of toLink) await github.graphql(Q.link, { pid: project.id, rid: r.id });
+		steps.push({ step: 'linkRepos', status: toLink.length ? 'done' : 'skipped', detail: toLink.map((r) => r.nameWithOwner).join(', ') || undefined });
+		// 3-7. fields
+		const fields = await ensureFields(github, project, steps, { replaceStatus: true });
+		// 8. config block
+		if (hasConfigBlock(project.readme)) steps.push({ step: 'config', status: 'skipped' });
+		else {
+			await writeConfig(github, project, initialConfig(project, fields, { key: body.key, name: body.name, defaultRepo: repos[0]!.id, type: body.template }));
+			steps.push({ step: 'config', status: 'done' });
+		}
+		// 9. our rows
+		await insertSpaceRepos(c, row.id, repos);
+		steps.push({ step: 'spaceRepos', status: 'done' });
+		return { space: toSpace(row, body.name, url), steps, spaceId: row.id };
+	} catch (e) {
+		if (e instanceof GitHubError && e.status === 401) throw e;
+		if (!steps.length || steps.at(-1)!.status !== 'failed') steps.push({ step: 'error', status: 'failed', detail: (e as Error).message });
+		return { space: null, steps, spaceId: row.id };
+	}
+});
+
+implement('POST /spaces/adopt', async (c, { body, session }) => {
+	const github = gh(session);
+	const project = await readProject(github, body.projectId);
+	if (!project.viewerCanUpdate) throw new HttpError(403, 'forbidden', 'You need admin access to the Project');
+	const steps: Step[] = [];
+	const fields = await ensureFields(github, project, steps, { replaceStatus: false });
+	const repos = project.repositories.nodes;
+	let cfg: SpaceConfig;
+	if (hasConfigBlock(project.readme)) cfg = decodeConfig(project.readme);
+	else cfg = await writeConfig(github, project, initialConfig(project, fields, { key: body.key, name: project.title, defaultRepo: repos[0]?.id ?? '', type: 'kanban' }));
+	await c.env.DB.prepare(
+		'insert or ignore into spaces (id, project_node_id, owner_login, owner_type, project_number, key, created_by) values (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
+	)
+		.bind(crypto.randomUUID(), project.id, project.owner.login, project.owner.__typename, project.number, cfg.key, session.user.id)
+		.run();
+	const row = (await c.env.DB.prepare('select id, project_node_id, owner_login, owner_type, project_number, key, sync_mode from spaces where project_node_id = ?1')
+		.bind(project.id)
+		.first<SpaceRow>())!;
+	await insertSpaceRepos(c, row.id, repos);
+	return { space: toSpace(row, cfg.name, project.url) };
+});
+
+implement('GET /spaces', async (c, { session }) => {
+	const rows = await c.env.DB.prepare('select id, project_node_id, owner_login, owner_type, project_number, key, sync_mode from spaces order by created_at limit 100').all<SpaceRow>();
+	if (!rows.results.length) return { spaces: [] };
+	const d = await gh(session).graphql<{ nodes: ({ id: string; title: string; url: string } | null)[] }>(
+		Q.projects,
+		{ ids: rows.results.map((r) => r.project_node_id) },
+		{ allowPartial: true }
+	);
+	const spaces = [];
+	for (let i = 0; i < rows.results.length; i++) {
+		const p = d.nodes?.[i];
+		if (p?.id) spaces.push(toSpace(rows.results[i]!, p.title, p.url));
+	}
+	return { spaces };
+});
+
+implement('GET /spaces/:sid', async (c, { params, session }) => {
+	const s = await loadSpace(c, session, params.sid);
+	const hooks = new Map(s.repos.map((r) => [r.repo_node_id, r.webhook_id]));
+	return {
+		...toSpace(s.row, s.config.name, s.project.url),
+		config: s.config,
+		statuses: statuses(s),
+		priorities: priorities(s),
+		sprints: sprints(s),
+		repos: s.project.repositories.nodes.map((r) => ({ ...toRepo(r), webhookId: hooks.get(r.id) ?? null })),
+		viewerPermission: permissionOf(s.project, session)
+	};
+});
+
+function configConflict(e: unknown): never {
+	if (e instanceof ConfigError && e.code === 'rev_conflict') throw conflict(e.message);
+	throw e;
+}
+
+/** Read-modify-write of the config with a fresh read; used by routes that own a slice of the config. */
+export async function updateConfig(c: Context<AppEnv>, s: SpaceCtx, change: (cfg: SpaceConfig) => SpaceConfig, expectedRev?: number): Promise<SpaceConfig> {
+	if (expectedRev !== undefined) {
+		try {
+			assertRev(s.config, expectedRev);
+		} catch (e) {
+			configConflict(e);
+		}
+	}
+	const next = await writeConfig(s.github, s.project, change(structuredClone(s.config)));
+	s.config = next;
+	hint(c, s.row.id, { t: 'config', rev: next.rev, by: s.session.user.login, at: new Date().toISOString() });
+	return next;
+}
+
+implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {
+	const s = await loadSpace(c, session, params.sid);
+	const config = await updateConfig(c, s, (cfg) => ({ ...cfg, ...body.patch }), body.rev);
+	if (body.patch.key && body.patch.key !== s.row.key) await c.env.DB.prepare('update spaces set key = ?1 where id = ?2').bind(body.patch.key, s.row.id).run();
+	return { config };
+});
+
+function optionsError(e: unknown): never {
+	if (e instanceof FieldOptionsError) throw new HttpError(400, e.code, e.message);
+	throw e;
+}
+
+const UPDATE_FIELD = Q.updateField;
+const MOVES_PER_REQUEST = 40;
+
+implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
+	const s = await loadSpace(c, session, params.sid);
+	const field = fieldById(s.project, s.config.fields.status);
+	if (!field) throw new HttpError(409, 'config_invalid', 'The Status field in the config is missing on GitHub');
+	const cur = selectOptions(field);
+	const keep = new Set(body.options.map((o) => o.id).filter(Boolean) as string[]);
+	const deletes = cur.filter((o) => !keep.has(o.id)).map((o) => o.id);
+	for (const d of deletes) {
+		const to = body.moves[d];
+		if (!to) throw new HttpError(400, 'move_required', `Status "${cur.find((o) => o.id === d)!.name}" has to name a status to move its items to`, undefined, { optionId: d });
+		if (!keep.has(to)) throw invalid(`moveTo ${to} must be a status that is kept`);
+	}
+	let options;
+	try {
+		options = buildSelectOptions(
+			cur,
+			body.options.map((o) => ({ id: o.id, name: o.name, color: o.color as OptionColor, description: o.description })),
+			deletes
+		);
+	} catch (e) {
+		optionsError(e);
+	}
+
+	// Move items off deleted statuses first, in chunks; stop and report when there are too many.
+	let pending = 0;
+	if (deletes.length) {
+		const del = new Set(deletes);
+		const fid = s.config.fields.status;
+		const toMove = (await scanItems(s, 15)).filter((it) => it.values.fieldValues.nodes.some((v) => v.field?.id === fid && v.optionId && del.has(v.optionId)));
+		const now = toMove.slice(0, MOVES_PER_REQUEST);
+		pending = toMove.length - now.length;
+		for (let i = 0; i < now.length; i += 10) {
+			const mb = new MutationBuilder();
+			now.slice(i, i + 10).forEach((it, j) => {
+				const from = it.values.fieldValues.nodes.find((v) => v.field?.id === fid)!.optionId!;
+				addFieldWrite(mb, `m${j}`, s.config, s.project.id, it.values.id, { field: 'status', value: body.moves[from]! });
+			});
+			await s.github.graphql(mb.build('MoveStatus'), mb.vars);
+		}
+		if (now.length) itemsHint(c, s.row.id, session, now.map((it) => it.issue.id));
+		if (pending > 0) return { statuses: statuses(s), pendingMoves: pending };
+	}
+
+	const d = await s.github.graphql<{ updateProjectV2Field: { projectV2Field: GhField } }>(UPDATE_FIELD, { input: { fieldId: field.id, singleSelectOptions: options } });
+	const updated = d.updateProjectV2Field.projectV2Field;
+	const i = s.project.fields.nodes.findIndex((f) => f.id === field.id);
+	s.project.fields.nodes[i] = updated;
+	const newOpts = selectOptions(updated);
+	const byName = new Map(body.options.map((o) => [o.name.trim().toLowerCase(), o]));
+	await updateConfig(c, s, (cfg) => {
+		const meta: SpaceConfig['statusMeta'] = {};
+		for (const o of newOpts) meta[o.id] = { category: byName.get(o.name.toLowerCase())?.category ?? cfg.statusMeta[o.id]?.category ?? guessCategory(o.name) };
+		cfg.statusMeta = meta;
+		const valid = new Set(newOpts.map((o) => o.id));
+		for (const b of cfg.boards) {
+			for (const col of b.columns) col.statuses = col.statuses.filter((x) => valid.has(x));
+			b.columns = b.columns.filter((col) => col.statuses.length > 0);
+			const mapped = new Set(b.columns.flatMap((col) => col.statuses));
+			for (const o of newOpts) if (!mapped.has(o.id) && !cur.some((x) => x.id === o.id)) b.columns.push({ name: o.name, statuses: [o.id], min: null, max: null });
+		}
+		cfg.workflow.transitions = cfg.workflow.transitions.filter((t) => valid.has(t.from) && valid.has(t.to));
+		cfg.workflow.global = cfg.workflow.global.filter((x) => valid.has(x));
+		return cfg;
+	});
+	return { statuses: statuses(s), pendingMoves: 0 };
+});
+
+implement('PUT /spaces/:sid/priorities', async (c, { params, body, session }) => {
+	const s = await loadSpace(c, session, params.sid);
+	const field = fieldById(s.project, s.config.fields.priority);
+	if (!field) throw new HttpError(409, 'config_invalid', 'The Priority field in the config is missing on GitHub');
+	const cur = selectOptions(field);
+	const keep = new Set(body.options.map((o) => o.id).filter(Boolean));
+	// Priorities left out are deleted explicitly (their items lose the value, as on GitHub).
+	const deletes = cur.filter((o) => !keep.has(o.id)).map((o) => o.id);
+	let options;
+	try {
+		options = buildSelectOptions(
+			cur,
+			body.options.map((o) => ({ id: o.id, name: o.name, color: o.color as OptionColor, description: o.description })),
+			deletes
+		);
+	} catch (e) {
+		optionsError(e);
+	}
+	const d = await s.github.graphql<{ updateProjectV2Field: { projectV2Field: GhField } }>(UPDATE_FIELD, { input: { fieldId: field.id, singleSelectOptions: options } });
+	hint(c, s.row.id, { t: 'config', rev: s.config.rev, by: session.user.login, at: new Date().toISOString() });
+	return { priorities: selectOptions(d.updateProjectV2Field.projectV2Field) };
+});
+
+/* ---------- labels, work types, members, repos ---------- */
+
+interface RestLabel {
+	name: string;
+	color: string;
+	description: string | null;
+}
+
+async function repoLabels(github: GitHub, fullName: string): Promise<RestLabel[]> {
+	return github.rest<RestLabel[]>('GET', `/repos/${fullName}/labels?per_page=100`);
+}
+
+implement('GET /spaces/:sid/labels', async (c, { params }) => {
+	const { repos } = await getSpaceRow(c, params.sid);
+	const github = gh(c.get('session')!);
+	const lists = await mapLimit(repos, 4, (r) => repoLabels(github, r.repo_full_name).catch(() => [] as RestLabel[]));
+	const seen = new Map<string, Label>();
+	for (const l of lists.flat()) if (!seen.has(l.name.toLowerCase())) seen.set(l.name.toLowerCase(), { name: l.name, color: l.color, description: l.description });
+	return { labels: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+});
+
+const enc = encodeURIComponent;
+
+implement('PUT /spaces/:sid/labels', async (c, { params, body, session }) => {
+	const { repos } = await getSpaceRow(c, params.sid);
+	if (repos.length * body.ops.length > 40) throw invalid('Too many label changes at once; send fewer operations');
+	const github = gh(session);
+	for (const r of repos) {
+		for (const op of body.ops) {
+			const base = `/repos/${r.repo_full_name}/labels`;
+			try {
+				if (op.op === 'create') {
+					try {
+						await github.rest('POST', base, { name: op.name, color: op.color.replace(/^#/, ''), description: op.description });
+					} catch (e) {
+						if (!(e instanceof GitHubError && e.status === 422)) throw e;
+						await github.rest('PATCH', `${base}/${enc(op.name)}`, { color: op.color.replace(/^#/, ''), description: op.description });
+					}
+				} else if (op.op === 'rename') {
+					await github.rest('PATCH', `${base}/${enc(op.name)}`, { new_name: op.newName, ...(op.color ? { color: op.color.replace(/^#/, '') } : {}) });
+				} else {
+					await github.rest('DELETE', `${base}/${enc(op.name)}`);
+				}
+			} catch (e) {
+				if (e instanceof GitHubError && e.status === 404 && op.op !== 'create') continue; // not in this repo
+				throw e;
+			}
+		}
+	}
+	const labels = repos.length ? await repoLabels(github, repos[0]!.repo_full_name) : [];
+	return { labels: labels.map((l) => ({ name: l.name, color: l.color, description: l.description })) };
+});
+
+const TYPE_LABELS = [
+	{ name: 'Epic', color: '904ee2' },
+	{ name: 'Story', color: '63ba3c' },
+	{ name: 'Task', color: '4bade8' },
+	{ name: 'Bug', color: 'e5493a' },
+	{ name: 'Subtask', color: '4bade8' }
+];
+
+implement('GET /spaces/:sid/work-types', async (c, { params, session }) => {
+	const s = await loadSpace(c, session, params.sid);
+	const def = s.repos.find((r) => r.repo_node_id === s.config.defaultRepo) ?? s.repos[0];
+	if (!def) return { workTypes: [], mode: 'label' as const };
+	const { owner, name } = repoParts(def.repo_full_name);
+	const levels = s.config.workTypes.levels;
+	let native: { id: string; name: string; color: string | null; description: string | null }[] = [];
+	try {
+		const d = await s.github.graphql<{ repository: { issueTypes: { nodes: typeof native } | null } | null }>(
+			`query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { id name color description } } } }`,
+			{ owner, name }
+		);
+		native = d.repository?.issueTypes?.nodes ?? [];
+	} catch (e) {
+		if (e instanceof GitHubError && (e.status === 401 || e.status === 429)) throw e;
+	}
+	if (native.length) {
+		const workTypes: WorkType[] = native.map((t) => ({
+			id: t.id,
+			name: t.name,
+			color: t.color,
+			description: t.description,
+			level: levels[t.name] ?? (/epic/i.test(t.name) ? 1 : /sub-?task/i.test(t.name) ? -1 : 0),
+			source: 'native'
+		}));
+		return { workTypes, mode: 'native' as const };
+	}
+	// Label fallback: type:<name> labels in every linked repo, created when missing.
+	for (const r of s.repos) {
+		const have = new Set((await repoLabels(s.github, r.repo_full_name)).map((l) => l.name.toLowerCase()));
+		for (const t of TYPE_LABELS) {
+			const ln = `type:${t.name.toLowerCase()}`;
+			if (have.has(ln)) continue;
+			try {
+				await s.github.rest('POST', `/repos/${r.repo_full_name}/labels`, { name: ln, color: t.color });
+			} catch (e) {
+				if (!(e instanceof GitHubError && e.status === 422)) throw e;
+			}
+		}
+	}
+	const workTypes: WorkType[] = TYPE_LABELS.map((t) => ({
+		id: `label:type:${t.name.toLowerCase()}`,
+		name: t.name,
+		color: '#' + t.color,
+		description: null,
+		level: levels[t.name] ?? 0,
+		source: 'label'
+	}));
+	return { workTypes, mode: 'label' as const };
+});
+
+implement('GET /spaces/:sid/members', async (c, { params, query, session }) => {
+	const { repos } = await getSpaceRow(c, params.sid);
+	const github = gh(session);
+	const lists = await mapLimit(repos.slice(0, 10), 4, async (r) => {
+		const { owner, name } = repoParts(r.repo_full_name);
+		const d = await github.graphql<{ repository: { assignableUsers: { nodes: { id: string; login: string; name: string | null; avatarUrl: string }[] } } | null }>(
+			`query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } } }`,
+			{ owner, name, q: query.q ?? null }
+		);
+		return d.repository?.assignableUsers.nodes ?? [];
+	});
+	const seen = new Map<string, { nodeId: string; login: string; name: string | null; avatarUrl: string }>();
+	for (const u of lists.flat()) if (!seen.has(u.login)) seen.set(u.login, { nodeId: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl });
+	return { users: [...seen.values()].sort((a, b) => a.login.localeCompare(b.login)) };
+});
+
+interface RestRepo {
+	node_id: string;
+	name: string;
+	full_name: string;
+	private: boolean;
+	owner: { login: string };
+	permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
+}
+
+implement('GET /repos', async (_c, { query, session }) => {
+	const list = await gh(session).rest<RestRepo[]>('GET', '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member');
+	const q = query.q?.toLowerCase();
+	const repos = list
+		.filter((r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain)
+		.filter((r) => !q || r.full_name.toLowerCase().includes(q))
+		.filter((r) => !query.owner || r.owner.login.toLowerCase() === query.owner.toLowerCase())
+		.map((r) => ({
+			id: r.node_id,
+			owner: r.owner.login,
+			name: r.name,
+			fullName: r.full_name,
+			private: r.private,
+			viewerPermission: r.permissions?.admin ? ('ADMIN' as const) : r.permissions?.maintain ? ('MAINTAIN' as const) : ('WRITE' as const)
+		}));
+	return { repos };
+});
+
+export type { Session };
