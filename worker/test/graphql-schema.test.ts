@@ -66,6 +66,16 @@ function dynamicDocs(): Record<string, string> {
 	build('CloseIssue', (mb) => addClose(mb, 'close', 'I', 'COMPLETED'));
 	build('CloseDuplicate', (mb) => addClose(mb, 'close', 'I', 'DUPLICATE', 'I2'));
 	build('ReopenIssue', (mb) => addReopen(mb, 'reopen', 'I'));
+	build('CloseAndSet', (mb) => {
+		addClose(mb, 'state', 'I', 'COMPLETED');
+		addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
+	build('ReopenAndSet', (mb) => {
+		addReopen(mb, 'state', 'I');
+		addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
+	build('UndoClose', (mb) => addReopen(mb, 'undo', 'I'));
+	build('UndoReopen', (mb) => addClose(mb, 'undo', 'I', 'NOT_PLANNED'));
 	build('Rank', (mb) => {
 		addPosition(mb, 'top', 'P', 'I', null);
 		addPosition(mb, 'after', 'P', 'I', 'I2', true);

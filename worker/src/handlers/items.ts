@@ -54,19 +54,40 @@ export function stateChangeFor(s: SpaceCtx, issue: GhIssue, w: FieldWrite): 'clo
 	return null;
 }
 
-/** Returns the state change it made, so callers can re-assert the status afterwards. */
-async function writeField(s: SpaceCtx, issue: GhIssue, pi: GhValues, w: FieldWrite): Promise<'close' | 'reopen' | null> {
+/**
+ * Returns the state change it made, so callers can re-assert the status afterwards.
+ * The close (or reopen) and the field write go in ONE aliased mutation, executed in order by
+ * GitHub (REV-18). If it fails after the state change went through, the state is put back, so a
+ * failed move never leaves a closed issue in a to-do column (or the reverse).
+ */
+export async function writeField(s: SpaceCtx, issue: GhIssue, pi: GhValues, w: FieldWrite): Promise<'close' | 'reopen' | null> {
 	const change = stateChangeFor(s, issue, w);
-	if (change) {
-		const mb = new MutationBuilder();
-		if (change === 'close') addClose(mb, 'close', issue.id, 'COMPLETED');
-		else addReopen(mb, 'reopen', issue.id);
-		await s.github.graphql(mb.build(change === 'close' ? 'CloseIssue' : 'ReopenIssue'), mb.vars);
-	}
 	const mb = new MutationBuilder();
+	if (change === 'close') addClose(mb, 'state', issue.id, 'COMPLETED');
+	else if (change === 'reopen') addReopen(mb, 'state', issue.id);
 	addFieldWrite(mb, 'set', s.config, s.project.id, pi.id, w);
-	await s.github.graphql(mb.build('SetField'), mb.vars);
+	try {
+		await s.github.graphql(mb.build(change === 'close' ? 'CloseAndSet' : change === 'reopen' ? 'ReopenAndSet' : 'SetField'), mb.vars);
+	} catch (e) {
+		if (change) await undoStateChange(s, issue);
+		throw e;
+	}
 	return change;
+}
+
+/** Best effort: when the issue's state no longer matches `before.state`, change it back. */
+async function undoStateChange(s: SpaceCtx, before: GhIssue): Promise<void> {
+	try {
+		const d = await s.github.graphql<{ node: { state?: 'OPEN' | 'CLOSED' } | null }>(DOCS.IssueState, { id: before.id }, { allowPartial: true });
+		const now = d.node?.state;
+		if (!now || now === before.state) return;
+		const mb = new MutationBuilder();
+		if (before.state === 'OPEN') addReopen(mb, 'undo', before.id);
+		else addClose(mb, 'undo', before.id, before.stateReason === 'NOT_PLANNED' ? 'NOT_PLANNED' : 'COMPLETED');
+		await s.github.graphql(mb.build(before.state === 'OPEN' ? 'UndoClose' : 'UndoReopen'), mb.vars);
+	} catch {
+		/* the caller reports the original error; the next refetch shows the real state */
+	}
 }
 
 /**

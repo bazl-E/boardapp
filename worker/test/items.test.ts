@@ -31,17 +31,15 @@ describe('items', () => {
 		const { cookie, sid } = await setup();
 		const gh = mockGitHub()
 			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog' })] })
-			.graphql('CloseIssue', { close: { issue: { id: 'I_1', state: 'CLOSED' } } })
-			.graphql('SetField', { set: { clientMutationId: null } })
+			.graphql('CloseAndSet', { state: { issue: { id: 'I_1', state: 'CLOSED' } }, set: { clientMutationId: null } })
 			.graphql('Issue', { node: { ...issue(1, { statusId: 'st_done', state: 'CLOSED' }) } });
 		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_done' }) });
 		expect(res.status).toBe(200);
-		expect(gh.ops()).toEqual(['Space', 'CloseIssue', 'SetField', 'Issue']);
-		const close = gh.gqlCalls('CloseIssue')[0]!;
-		expect(Object.values(close.variables)).toEqual(['I_1', 'COMPLETED']);
-		const set = gh.gqlCalls('SetField')[0]!;
-		expect(set.query).toContain('updateProjectV2ItemFieldValue');
-		expect(Object.values(set.variables)).toEqual([expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_done' }]);
+		expect(gh.ops()).toEqual(['Space', 'CloseAndSet', 'Issue']);
+		const both = gh.gqlCalls('CloseAndSet')[0]!;
+		// Close first, then the status, in one request.
+		expect(both.query.indexOf('closeIssue')).toBeLessThan(both.query.indexOf('updateProjectV2ItemFieldValue'));
+		expect(Object.values(both.variables)).toEqual(['I_1', 'COMPLETED', expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_done' }]);
 		expect(((await res.json()) as { state: string; statusId: string }).statusId).toBe('st_done');
 	});
 
@@ -49,12 +47,27 @@ describe('items', () => {
 		const { cookie, sid } = await setup();
 		const gh = mockGitHub()
 			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_done', state: 'CLOSED' })] })
-			.graphql('ReopenIssue', { reopen: { issue: { id: 'I_1', state: 'OPEN' } } })
-			.graphql('SetField', { set: { clientMutationId: null } })
+			.graphql('ReopenAndSet', { state: { issue: { id: 'I_1', state: 'OPEN' } }, set: { clientMutationId: null } })
 			.graphql('Issue', { node: issue(1, { statusId: 'st_prog' }) });
 		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_prog' }) });
 		expect(res.status).toBe(200);
-		expect(gh.ops()).toEqual(['Space', 'ReopenIssue', 'SetField', 'Issue']);
+		expect(gh.ops()).toEqual(['Space', 'ReopenAndSet', 'Issue']);
+	});
+
+	it('REV-18: when the status write fails after the close went through, the issue is reopened', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog' })] })
+			.graphql(
+				'CloseAndSet',
+				new Response(JSON.stringify({ data: { state: { issue: { id: 'I_1', state: 'CLOSED' } }, set: null }, errors: [{ type: 'INTERNAL', message: 'try again', path: ['set'] }] }))
+			)
+			.graphql('IssueState', { node: { id: 'I_1', state: 'CLOSED' } })
+			.graphql('UndoClose', { undo: { issue: { id: 'I_1', state: 'OPEN' } } });
+		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_done' }) });
+		expect(res.status).toBeGreaterThanOrEqual(400);
+		expect(gh.ops()).toEqual(['Space', 'CloseAndSet', 'IssueState', 'UndoClose']);
+		expect(Object.values(gh.gqlCalls('UndoClose')[0]!.variables)).toEqual(['I_1']);
 	});
 
 	it('re-sets the status once more when a built-in GitHub workflow changed it after the reopen', async () => {
@@ -62,13 +75,12 @@ describe('items', () => {
 		// GitHub's "Item reopened" workflow moved the item to In Progress; we asked for To Do.
 		const gh = mockGitHub()
 			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_done', state: 'CLOSED' })] })
-			.graphql('ReopenIssue', { reopen: { issue: { id: 'I_1', state: 'OPEN' } } })
-			.graphql('SetField', { set: { clientMutationId: null } })
+			.graphql('ReopenAndSet', { state: { issue: { id: 'I_1', state: 'OPEN' } }, set: { clientMutationId: null } })
 			.graphql('Issue', { node: issue(1, { statusId: 'st_prog' }) })
 			.graphql('ResetStatus', { set: { clientMutationId: null } });
 		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_todo' }) });
 		expect(res.status).toBe(200);
-		expect(gh.ops()).toEqual(['Space', 'ReopenIssue', 'SetField', 'Issue', 'ResetStatus']);
+		expect(gh.ops()).toEqual(['Space', 'ReopenAndSet', 'Issue', 'ResetStatus']);
 		expect(Object.values(gh.gqlCalls('ResetStatus')[0]!.variables)).toEqual([expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_todo' }]);
 		expect(((await res.json()) as { statusId: string }).statusId).toBe('st_todo');
 	});
