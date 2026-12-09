@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User } from '@boardapp/shared';
+import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User, Version } from '@boardapp/shared';
+import { compileQuery, parseQuery } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
 import { MockNotifications, seedNotifications } from './notifications';
 import { LABELS, ME, PRIORITIES, REPOS, SPACE, SPRINTS, STATUSES, USERS, seedComments, seedConfig, seedItems, type MockItem } from './seed';
@@ -29,7 +30,15 @@ interface SpaceState {
 	items: MockItem[];
 	comments: Record<string, Comment[]>;
 	permission: 'read' | 'write' | 'admin';
+	/** Fix versions (milestones). Created on first use, so older saved mock state still loads. */
+	versions?: Version[];
 }
+
+const SEED_VERSIONS: Version[] = [
+	{ title: 'v0.1', description: 'First beta for the team', state: 'open', dueOn: '2026-12-20', milestones: [] },
+	{ title: 'v0.2', description: null, state: 'open', dueOn: null, milestones: [] },
+	{ title: 'v0.0.9', description: 'Internal preview', state: 'closed', dueOn: '2026-11-28', milestones: [] }
+];
 
 const clone = <T>(v: T): T => structuredClone(v);
 const nowIso = () => new Date().toISOString();
@@ -50,7 +59,10 @@ export class MockServer {
 	/** Set to a route key (for example 'POST /items/:iid/rank') to make its next call fail, to test rollback. */
 	failNext: string | null = null;
 	batchCalls = 0;
-	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [];
+	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [
+		{ id: 'F_seed1', name: 'My open bugs', query: 'type = Bug AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC', spaceId: null, starred: true },
+		{ id: 'F_seed2', name: 'High priority on the board', query: '?prio=pr_highest,pr_high', spaceId: 'sp_app', starred: false }
+	];
 	notes = new MockNotifications(seedNotifications(SPACE.id, SPACE.key));
 
 	constructor() {
@@ -76,7 +88,7 @@ export class MockServer {
 
 	/** Plain data, so the mock can survive a page reload (sessionStorage). */
 	snapshot(): string {
-		return JSON.stringify({ seq, signedIn: this.signedIn, spaces: [...this.spaces.entries()], notes: this.notes.state });
+		return JSON.stringify({ seq, signedIn: this.signedIn, spaces: [...this.spaces.entries()], notes: this.notes.state, filters: this.filters });
 	}
 	restore(json: string): boolean {
 		try {
@@ -86,6 +98,8 @@ export class MockServer {
 			seq = Math.max(seq, d.seq ?? 0);
 			const notes = (d as { notes?: MockNotifications['state'] }).notes;
 			if (notes?.items) this.notes.state = notes;
+			const filters = (d as { filters?: MockServer['filters'] }).filters;
+			if (Array.isArray(filters)) this.filters = filters;
 			return true;
 		} catch {
 			return false;
@@ -102,6 +116,12 @@ export class MockServer {
 		const s = this.spaces.get(sid);
 		if (!s) throw new MockError(404, 'not_found', 'Space not found');
 		return s;
+	}
+	versions(s: SpaceState): Version[] {
+		return (s.versions ??= clone(SEED_VERSIONS));
+	}
+	admin(s: SpaceState) {
+		if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change components');
 	}
 	write(s: SpaceState) {
 		if (s.permission === 'read') throw new MockError(403, 'forbidden', 'You have read access to this space');
@@ -360,14 +380,88 @@ export class MockServer {
 		}),
 		'GET /spaces/:sid/components': ({ params }) => {
 			const s = this.st(params.sid!);
-			return { components: Object.entries(s.config.components).map(([name, c]) => ({ name, ...c })) };
+			// Like the Worker: config entries plus any `component:` label in use.
+			const names = new Set(Object.keys(s.config.components));
+			for (const it of s.items) for (const l of it.labels) if (l.name.startsWith('component:')) names.add(l.name.slice(10));
+			return { components: [...names].sort().map((name) => ({ name, ...(s.config.components[name] ?? {}) })) };
 		},
-		'GET /spaces/:sid/versions': () => ({
-			versions: [
-				{ title: 'v0.1', state: 'open', dueOn: '2026-12-20', milestones: [] },
-				{ title: 'v0.2', state: 'open', dueOn: null, milestones: [] }
-			]
-		}),
+		'POST /spaces/:sid/components': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.admin(s);
+			if (s.config.components[body.name]) throw new MockError(409, 'conflict', `Component ${body.name} exists`);
+			s.config.components[body.name] = { lead: body.lead ?? null, defaultAssignee: body.defaultAssignee ?? null, description: body.description ?? null };
+			if (!s.labels.some((l) => l.name === 'component:' + body.name)) s.labels.push({ name: 'component:' + body.name, color: '8f7ee7', description: null });
+			s.config.rev++;
+			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
+			return { name: body.name, ...s.config.components[body.name] };
+		},
+		'PATCH /spaces/:sid/components': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.admin(s);
+			const cur = s.config.components[body.name] ?? {};
+			const next = {
+				lead: body.lead !== undefined ? body.lead : (cur.lead ?? null),
+				defaultAssignee: body.defaultAssignee !== undefined ? body.defaultAssignee : (cur.defaultAssignee ?? null),
+				description: body.description !== undefined ? body.description : (cur.description ?? null)
+			};
+			const name = body.newName?.trim() || body.name;
+			delete s.config.components[body.name];
+			s.config.components[name] = next;
+			if (name !== body.name) {
+				const from = 'component:' + body.name;
+				for (const l of s.labels) if (l.name === from) l.name = 'component:' + name;
+				for (const it of s.items) for (const l of it.labels) if (l.name === from) l.name = 'component:' + name;
+			}
+			s.config.rev++;
+			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
+			return { name, ...next };
+		},
+		'DELETE /spaces/:sid/components': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.admin(s);
+			const lab = 'component:' + body.name;
+			delete s.config.components[body.name];
+			s.labels = s.labels.filter((l) => l.name !== lab);
+			for (const it of s.items) it.labels = it.labels.filter((l) => l.name !== lab);
+			s.config.rev++;
+			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
+			return null;
+		},
+		'GET /spaces/:sid/versions': ({ params }) => ({ versions: clone(this.versions(this.st(params.sid!))) }),
+		'POST /spaces/:sid/versions': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.write(s);
+			const list = this.versions(s);
+			if (list.some((v) => v.title === body.title)) throw new MockError(409, 'conflict', `Version ${body.title} exists`);
+			const v: Version = { title: body.title, description: body.description ?? null, dueOn: body.dueOn ?? null, state: 'open', milestones: [] };
+			list.push(v);
+			return clone(v);
+		},
+		'PATCH /spaces/:sid/versions': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.write(s);
+			const v = this.versions(s).find((x) => x.title === body.title);
+			if (!v) throw new MockError(404, 'not_found', 'Version not found');
+			if (body.newTitle && body.newTitle !== v.title) {
+				if (this.versions(s).some((x) => x.title === body.newTitle)) throw new MockError(409, 'conflict', `Version ${body.newTitle} exists`);
+				for (const it of s.items) if (it.milestone === v.title) it.milestone = body.newTitle;
+				v.title = body.newTitle;
+			}
+			if (body.description !== undefined) v.description = body.description;
+			if (body.dueOn !== undefined) v.dueOn = body.dueOn;
+			if (body.state) v.state = body.state;
+			this.emit(s.space.id, { t: 'items', ids: s.items.filter((it) => it.milestone === v.title).map((it) => it.id), by: ME.login, at: nowIso() });
+			return clone(v);
+		},
+		'DELETE /spaces/:sid/versions': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			this.write(s);
+			const ids = s.items.filter((it) => it.milestone === body.title).map((it) => it.id);
+			for (const it of s.items) if (it.milestone === body.title) it.milestone = null;
+			s.versions = this.versions(s).filter((v) => v.title !== body.title);
+			if (ids.length) this.emit(s.space.id, { t: 'items', ids, by: ME.login, at: nowIso() });
+			return null;
+		},
 		'GET /spaces/:sid/members': ({ query }) => ({
 			users: [...USERS.map((u) => ({ ...u, assignable: true })), MENTION_ONLY].filter((u) => !query.q || u.login.includes(query.q.toLowerCase()) || (u.name ?? '').toLowerCase().includes(query.q.toLowerCase())).map(clone)
 		}),
@@ -637,15 +731,47 @@ export class MockServer {
 
 		/* search, filters, notifications */
 		'GET /search': ({ query }) => {
-			const q = (query.q ?? '').toLowerCase().trim();
-			const results = [];
-			for (const s of this.spaces.values())
-				for (const it of s.items)
+			const raw = (query.q ?? '').trim();
+			const q = raw.toLowerCase();
+			// Query syntax goes through the shared query language (as the Worker post-filters); plain words match title or key.
+			const isQuery = /[=~<>]|!=|\b(AND|OR|NOT|IN|IS|ORDER\s+BY)\b/.test(raw);
+			const results: { spaceId: string; spaceKey: string; item: Item }[] = [];
+			const all: { s: SpaceState; it: Item }[] = [];
+			for (const s of this.spaces.values()) for (const it of s.items) all.push({ s, it: { ...this.toItem(s, it, true), createdAt: it.createdAt, author: it.author } as Item });
+			if (isQuery) {
+				const parsed = parseQuery(raw);
+				if (!parsed.ok) throw Object.assign(new MockError(400, 'invalid_query', parsed.error.message), { details: { start: parsed.error.start, end: parsed.error.end } });
+				const details = [...this.spaces.keys()].map((sid) => this.routes['GET /spaces/:sid']({ params: { sid }, query: {}, body: {} }) as SpaceDetail);
+				const cq = compileQuery(raw, { space: details, me: ME.login, itemsById: new Map(all.map((x) => [x.it.id, x.it])) });
+				if (!cq.ok) throw Object.assign(new MockError(400, 'invalid_query', cq.error.message), { details: { start: cq.error.start, end: cq.error.end } });
+				const hits = all.filter((x) => cq.filter(x.it));
+				if (cq.compare) hits.sort((a, b) => cq.compare!(a.it, b.it));
+				for (const x of hits) results.push({ spaceId: x.s.space.id, spaceKey: x.s.space.key, item: this.toItem(x.s, x.s.items.find((m) => m.id === x.it.id)!, true) });
+			} else {
+				for (const { s, it } of all)
 					if (!q || it.title.toLowerCase().includes(q) || it.key.toLowerCase() === q || it.key.toLowerCase().includes(q))
-						results.push({ spaceId: s.space.id, spaceKey: s.space.key, item: this.toItem(s, it, true) });
+						results.push({ spaceId: s.space.id, spaceKey: s.space.key, item: this.toItem(s, s.items.find((m) => m.id === it.id)!, true) });
+			}
 			return { results: results.slice(0, 50), cursor: null, partial: false };
 		},
 		'GET /filters': () => ({ filters: clone(this.filters) }),
+		'POST /filters': ({ body }) => {
+			if (this.filters.some((f) => f.name.toLowerCase() === body.name.toLowerCase())) throw new MockError(409, 'conflict', 'You already have a filter with that name');
+			const f = { id: nid('F'), name: body.name, query: body.query, spaceId: body.spaceId ?? null, starred: body.starred !== false };
+			this.filters.push(f);
+			return clone(f);
+		},
+		'PATCH /filters': ({ body }) => {
+			const f = this.filters.find((x) => x.id === body.id);
+			if (!f) throw new MockError(404, 'not_found', 'Filter not found');
+			if (body.name !== undefined && this.filters.some((x) => x.id !== f.id && x.name.toLowerCase() === body.name.toLowerCase())) throw new MockError(409, 'conflict', 'You already have a filter with that name');
+			for (const k of ['name', 'query', 'spaceId', 'starred'] as const) if (body[k] !== undefined) (f as Record<string, unknown>)[k] = body[k];
+			return clone(f);
+		},
+		'DELETE /filters': ({ body }) => {
+			this.filters = this.filters.filter((x) => x.id !== body.id);
+			return null;
+		},
 		...this.notes.routes()
 	};
 }

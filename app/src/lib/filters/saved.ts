@@ -1,5 +1,5 @@
 import type { SavedFilter, Space } from '@boardapp/shared';
-import { FILTER_PARAMS } from '$lib/filterUrl';
+import { FILTER_PARAMS } from '../filterUrl';
 
 /**
  * Personal saved filters (D1). Two kinds share the `query` column:

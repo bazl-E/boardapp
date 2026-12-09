@@ -12,7 +12,9 @@
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import LabelChip from '$lib/ui/LabelChip.svelte';
 	import { ui } from '$lib/ui.svelte';
-	import { ListFilter, Search, X } from '@lucide/svelte';
+	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
+	import SaveFilterDialog from './SaveFilterDialog.svelte';
+	import { boardFilterQuery } from './saved';
 
 	let { space, items, shown, showSprints = false }: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean } = $props();
 
@@ -24,6 +26,7 @@
 	const empty = $derived(isFilterEmpty(f) && !(f.custom?.length ?? 0));
 	// Phones: the toggles fold behind a "Filters (n)" button.
 	let expanded = $state(false);
+	let saveOpen = $state(false);
 	const active = $derived(count + (f.assignees?.length ?? 0) + (f.custom?.length ?? 0) + (f.recentlyUpdated ? 1 : 0));
 	let text = $state('');
 	$effect(() => {
@@ -150,6 +153,9 @@
 
 	{#if !empty}
 		<button class="btn btn-sm btn-subtle" onclick={() => set({})}><X size={14} /> Clear filters</button>
+		<button class="btn btn-sm btn-subtle" onclick={() => (saveOpen = true)}><Bookmark size={14} /> Save filter</button>
 		<span class="text-sm text-muted" aria-live="polite">Showing {shown} of {items.length}</span>
 	{/if}
 </div>
+
+<SaveFilterDialog bind:open={saveOpen} query={boardFilterQuery(page.url.searchParams)} spaceId={space.id} />

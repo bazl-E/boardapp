@@ -9,7 +9,8 @@
 	import { connectLive, type LiveStatus } from '$lib/live';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, Table2, X } from '@lucide/svelte';
+	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, Package, Puzzle, Star, Table2, X } from '@lucide/svelte';
+	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
 
 	let { children } = $props();
 	const qc = useQueryClient();
@@ -86,10 +87,14 @@
 		return connectLive(sid, onHint, (s) => (liveStatus = s));
 	});
 
+	const savedFilters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));
+	const starred = $derived(sortFilters((savedFilters.data?.filters ?? []).filter((f) => f.starred && (!isBoardFilter(f) || f.spaceId === sid))));
 	const nav = $derived([
 		{ href: `/s/${key}/board`, label: 'Board', I: Columns3 },
 		{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo },
 		{ href: `/s/${key}/list`, label: 'List', I: Table2 },
+		{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
+		{ href: `/s/${key}/components`, label: 'Components', I: Puzzle },
 		{ href: `/s/${key}/settings/board`, label: 'Board settings', I: Settings }
 	]);
 	$effect(() => {
@@ -125,6 +130,26 @@
 			{/each}
 		</ul>
 	</nav>
+	{#if !collapsed}
+		<!-- Starred personal filters: search ones everywhere, board ones in their own space. -->
+		<div class="mt-4 px-2">
+			<div class="flex items-center px-2 pb-1 text-xs font-semibold text-muted uppercase">
+				<span>Starred filters</span>
+				<a class="ml-auto font-normal normal-case text-link hover:underline" href="/filters">All</a>
+			</div>
+			<ul class="flex flex-col gap-0.5">
+				{#each starred as f (f.id)}
+					<li>
+						<a href={savedFilterHref(f, spaces.data?.spaces ?? [], page.url.pathname.endsWith('/backlog') ? 'backlog' : page.url.pathname.endsWith('/list') ? 'list' : 'board')} class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-hover">
+							<Star size={14} class="shrink-0 fill-current text-priority-medium" /><span class="truncate">{f.name}</span>
+						</a>
+					</li>
+				{:else}
+					<li class="px-2 py-1 text-xs text-muted">Star a filter to keep it here.</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
 {/snippet}
 
 <aside class="z-sidebar flex shrink-0 flex-col border-r border-line bg-surface max-md:hidden {ui.sidebarCollapsed ? 'w-sidebar-collapsed' : 'w-sidebar'}">
