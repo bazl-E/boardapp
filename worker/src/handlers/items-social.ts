@@ -1,8 +1,9 @@
 import { DOCS } from '../gql-docs';
 import { gh } from '../ctx';
-import { forbidden, invalid } from '../errors';
+import { forbidden, invalid, notFound } from '../errors';
 import { implement } from '../routes';
-import { loadSpace, permissionOf, requireIssue, requireProjectItem } from '../space';
+import { getSpaceRow, loadSpace, permissionOf, requireIssue, requireProjectItem } from '../space';
+import { roomPresence } from '../space-room';
 
 interface Votes {
 	node: { id: string; reactionGroups: { content: string; viewerHasReacted: boolean; reactors: { totalCount: number } }[] | null } | null;
@@ -33,6 +34,16 @@ implement('PUT /items/:iid/vote', async (_c, { params, session }) => {
 implement('DELETE /items/:iid/vote', async (_c, { params, session }) => {
 	await gh(session).graphql(DOCS.Unreact, { id: params.iid, content: 'THUMBS_UP' });
 	return { ok: true as const };
+});
+
+/** Presence: a heartbeat from the item view (every 20 s); returns who else has the item open. */
+implement('PUT /items/:iid/presence', async (c, { params, body, session }) => {
+	const { row } = await getSpaceRow(c, body.sid);
+	const d = await gh(session).graphql<{ node: { id: string } | null }>(DOCS.CanRead, { id: row.project_node_id }, { allowPartial: true });
+	if (!d.node?.id) throw notFound('You cannot open this space');
+	const u = session.user;
+	const viewers = await roomPresence(c.env, row.id, { itemId: params.iid, login: u.login, name: u.name, avatarUrl: u.avatarUrl, leave: body.leave });
+	return { viewers };
 });
 
 /** Adding or removing someone else: write access to the space, the item in the space, the person known to the app. */

@@ -38,10 +38,28 @@ export class SpaceRoom extends DurableObject<Env> {
 			const sent = this.broadcast(hint);
 			return Response.json({ sent });
 		}
+		if (req.method === 'POST' && url.pathname === '/presence') {
+			// Who is viewing an item: heartbeats kept in memory (lost on hibernation, which only drops stale viewers).
+			const p = (await req.json()) as { itemId: string; login: string; name?: string | null; avatarUrl?: string | null; leave?: boolean };
+			return Response.json({ viewers: this.presence(p, Date.now()) });
+		}
 		if (req.method === 'GET' && url.pathname === '/count') {
 			return Response.json({ sockets: this.ctx.getWebSockets().length });
 		}
 		return new Response('not found', { status: 404 });
+	}
+
+	private viewing = new Map<string, Map<string, { login: string; name: string | null; avatarUrl: string | null; at: number }>>();
+
+	/** Record (or with `leave` drop) a viewer's heartbeat and return who viewed the item in the last 45 seconds. */
+	presence(p: { itemId: string; login: string; name?: string | null; avatarUrl?: string | null; leave?: boolean }, now: number) {
+		const m = this.viewing.get(p.itemId) ?? new Map();
+		if (p.leave) m.delete(p.login);
+		else m.set(p.login, { login: p.login, name: p.name ?? null, avatarUrl: p.avatarUrl ?? null, at: now });
+		for (const [k, v] of m) if (now - v.at > 45_000) m.delete(k);
+		if (m.size) this.viewing.set(p.itemId, m);
+		else this.viewing.delete(p.itemId);
+		return [...m.values()].map(({ at: _at, ...u }) => u);
 	}
 
 	/** Send a JSON string to every open socket. Returns how many got it. */
@@ -77,6 +95,13 @@ export class SpaceRoom extends DurableObject<Env> {
 			/* already closed */
 		}
 	}
+}
+
+/** Presence heartbeat for an item in a space's room; returns the current viewers. */
+export async function roomPresence(env: Env, spaceId: string, p: { itemId: string; login: string; name?: string | null; avatarUrl?: string | null; leave?: boolean }) {
+	const stub = env.SPACE_ROOM.get(env.SPACE_ROOM.idFromName(spaceId));
+	const r = await stub.fetch('https://room/presence', { method: 'POST', body: JSON.stringify(p) });
+	return ((await r.json()) as { viewers: { login: string; name: string | null; avatarUrl: string | null }[] }).viewers;
 }
 
 /** Send a hint to a space's room. Call through `c.executionCtx.waitUntil(...)` after GitHub confirms a write. */

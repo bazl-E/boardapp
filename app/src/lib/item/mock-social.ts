@@ -28,6 +28,13 @@ export function installSocialMock(server: MockServer): void {
 		x.voters = on ? [...rest, ME.login] : rest;
 		return { ok: true };
 	};
+	// Presence: you, plus a pretend teammate who always has APP-7 open.
+	r['PUT /items/:iid/presence'] = ({ params, body }) => {
+		const { it } = server.findItem(params.iid!);
+		const me = body.leave ? [] : [{ login: ME.login, name: ME.name ?? null, avatarUrl: ME.avatarUrl ?? null }];
+		const mate = USERS.find((u) => u.login !== ME.login);
+		return { viewers: [...me, ...(it.key === 'APP-7' && mate ? [{ login: mate.login, name: mate.name ?? null, avatarUrl: mate.avatarUrl ?? null }] : [])] };
+	};
 	r['PUT /items/:iid/vote'] = ({ params }) => vote(params.iid!, true);
 	r['DELETE /items/:iid/vote'] = ({ params }) => vote(params.iid!, false);
 	const watcher = (iid: string, login: string, on: boolean) => {

@@ -27,6 +27,7 @@
 	import CustomFieldsPanel from './CustomFieldsPanel.svelte';
 	import SplitDialog from './SplitDialog.svelte';
 	import SocialBar from './SocialBar.svelte';
+	import Presence from './Presence.svelte';
 	import ArchivedDialog from './ArchivedDialog.svelte';
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
@@ -679,6 +680,7 @@
 			<button class="btn btn-subtle btn-sm" aria-pressed={d.watching} onclick={toggleWatch} title={d.watching ? 'You get notified about changes. Click to stop.' : 'Get notified about changes'}>
 				{#if d.watching}<Eye size={14} /> Watching{:else}<EyeOff size={14} /> Watch{/if}
 			</button>
+			<Presence {sid} {iid} {me} />
 			<SocialBar {sid} {iid} {canEdit} watching={d.watching} {members} />
 		{/if}
 		{#if canEdit}

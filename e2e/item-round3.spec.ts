@@ -192,6 +192,13 @@ test.describe('item view round 3', () => {
 		await expect(chip).toContainText(target.title);
 	});
 
+	test('IR-14 presence: avatars of others viewing the item', async ({ page }) => {
+		await openPage(page, 7);
+		await expect(page.getByRole('group', { name: /^Also viewing: / })).toBeVisible();
+		await openPage(page, 9);
+		await expect(page.getByRole('group', { name: /^Also viewing: / })).toHaveCount(0);
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

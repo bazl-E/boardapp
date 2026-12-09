@@ -28,6 +28,19 @@ describe('watchers and votes', () => {
 		expect((await call('/api/items/I_1/vote', { cookie, method: 'DELETE' })).status).toBe(200);
 	});
 
+	it('presence: viewers of an item through the space room, leave drops you', async () => {
+		const a = await signIn('viewer-a');
+		const b = await signIn('viewer-b');
+		const sid = await seedSpace(a.userId);
+		mockGitHub().graphql('CanRead', { node: { id: 'PVT_p1' } }, { node: { id: 'PVT_p1' } }, { node: { id: 'PVT_p1' } });
+		const beat = (cookie: string, leave?: boolean) => call('/api/items/I_1/presence', { cookie, method: 'PUT', body: JSON.stringify({ sid, leave }) });
+		await beat(a.cookie);
+		const r = (await (await beat(b.cookie)).json()) as { viewers: { login: string }[] };
+		expect(r.viewers.map((v) => v.login).sort()).toEqual(['viewer-a', 'viewer-b']);
+		const after = (await (await beat(a.cookie, true)).json()) as { viewers: { login: string }[] };
+		expect(after.viewers.map((v) => v.login)).toEqual(['viewer-b']);
+	});
+
 	it('adds and removes another person who signed in; unknown people are refused', async () => {
 		const { cookie, userId } = await signIn('social-3');
 		await signIn('social-friend');

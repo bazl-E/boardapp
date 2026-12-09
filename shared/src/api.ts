@@ -309,6 +309,8 @@ export const routes = {
 		response: z.object({ watchers: z.array(User), votes: z.number().int(), voted: z.boolean() })
 	}),
 	'PUT /items/:iid/vote': r({ params: Iid, response: Ok }),
+	// Presence: heartbeat while the item is open (leave: true when it closes); returns who has it open now.
+	'PUT /items/:iid/presence': r({ params: Iid, body: z.object({ sid: z.string(), leave: z.boolean().optional() }), response: z.object({ viewers: z.array(User) }) }),
 	'DELETE /items/:iid/vote': r({ params: Iid, response: Ok }),
 	// Add or remove another person as a watcher (needs write access; they must have signed in to the app once).
 	'PUT /items/:iid/watchers': r({ params: Iid, body: z.object({ sid: z.string(), login: z.string().min(1).max(39) }), response: Ok }),
