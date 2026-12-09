@@ -114,7 +114,6 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 	});
 
 	test('F05-E2 changing the start date keeps the other fields', async ({ page }) => {
-		test.fail(true, 'BUG-04: the dialog effect reads the start date, so changing it re-runs the reset and reverts the form');
 		await gotoBacklog(page);
 		await completeSprint1(page, 'Backlog');
 		await region(page, 'APP Sprint 2').getByRole('button', { name: 'Start sprint' }).click();

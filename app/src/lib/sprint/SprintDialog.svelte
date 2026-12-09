@@ -1,6 +1,7 @@
 <!-- S10: start a sprint, or edit one (same fields). Duration 1 to 4 weeks or custom. -->
 <script lang="ts">
 	import type { Sprint } from '@boardapp/shared';
+	import { untrack } from 'svelte';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { addDays, sprintEnd, todayIso } from '$lib/board';
@@ -18,15 +19,21 @@
 	let busy = $state(false);
 	let error = $state('');
 
+	// Fill the form when the dialog opens (or opens on another sprint). Only `open` and the sprint id are
+	// tracked: reading the form fields here made every edit of the start date re-run the reset (BUG-04),
+	// and a space refetch while the dialog is open must not wipe what was typed either.
 	$effect(() => {
 		if (!open) return;
-		name = sprint.title;
-		start = mode === 'start' && sprint.startDate < todayIso() ? todayIso() : sprint.startDate;
-		const weeks = sprint.duration % 7 === 0 && sprint.duration <= 28 ? String(sprint.duration / 7) : 'custom';
-		duration = weeks;
-		end = sprintEnd({ startDate: start, duration: sprint.duration });
-		goal = sprint.goal ?? '';
-		error = '';
+		void sprint.id;
+		untrack(() => {
+			const s = mode === 'start' && sprint.startDate < todayIso() ? todayIso() : sprint.startDate;
+			name = sprint.title;
+			start = s;
+			duration = sprint.duration % 7 === 0 && sprint.duration <= 28 ? String(sprint.duration / 7) : 'custom';
+			end = sprintEnd({ startDate: s, duration: sprint.duration });
+			goal = sprint.goal ?? '';
+			error = '';
+		});
 	});
 	function recompute() {
 		if (duration !== 'custom' && start) end = addDays(start, Number(duration) * 7 - 1);
