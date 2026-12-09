@@ -160,7 +160,11 @@ export const SpaceConfig = z.object({
 	workflow: z.object({
 		mode: z.enum(['free', 'restricted']),
 		transitions: z.array(WorkflowTransition),
-		global: z.array(z.string())
+		global: z.array(z.string()),
+		/** Optional per-work-type workflows (key: work type name). A type without an entry uses the space workflow. */
+		byType: z
+			.record(z.string(), z.object({ mode: z.enum(['free', 'restricted']), transitions: z.array(WorkflowTransition), global: z.array(z.string()) }))
+			.optional()
 	}),
 	workTypes: z.object({
 		mode: z.enum(['native', 'label']),
