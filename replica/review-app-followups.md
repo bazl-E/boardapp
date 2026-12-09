@@ -87,3 +87,26 @@ The live socket now needs `Origin` to be the app's origin; browsers send it on t
 ## REV-17: notification links in multi-repo spaces
 
 `GET /notifications` items now carry `route` (`7`, or `api-7` in a multi-repo space), and push URLs already use it. In `app/src/lib/notifications/link.ts` (lines 10 to 11) build the link as `/s/${spaceKey}/item/${route ?? number}` instead of taking the trailing digits of `issueKey`. `GET /spaces/:sid/items/by-number/:n` without `repo` now resolves against the space's `defaultRepo`.
+
+## REV-13: refetch only the hinted items
+
+`GET /spaces/:sid/items?ids=I_1,I_2` (at most 100 ids) returns just those items (positions `-1`, ids that are not items of the space left out) with one GitHub call. In `app/src/routes/s/[key]/+layout.svelte` (line 65), for an `items` hint call it with the hint's `ids` and merge each result with `replaceItem` (an id missing from the answer means the item left the space: remove it). Keep the full refetch for `sprints` and `config` hints and for `full: true` from the REV-04 poll.
+
+## REV-14: retry a rate-limited `/batch` (app only)
+
+In `app/src/lib/batch.ts` (line 42) catch `ApiRequestError` with status 429 or 502, wait `retryAfter` seconds (or back off 2, 4, 8 s), put the chunk back at the front of the queue and continue; give up after `maxTries`. Also note (REV-25): `/batch` now answers label and assignee ops past its 30-call budget with `error: 'rate_limited'` and `retryAfter: 1`; those must be retried the same way, and label lists are capped at 10 names per op (the bulk dialog should split longer lists).
+
+## REV-15: roll back only the failed item (app only)
+
+In `app/src/lib/optimistic.ts` (lines 20 to 28) keep the old copy of the changed item and patch it back into the current cache on failure (or invalidate the list) instead of restoring the whole snapshot.
+
+## REV-21: Markdown preview error as text (app only)
+
+In `app/src/lib/item/MarkdownEditor.svelte` (lines 31 and 82) render the preview error in its own `{#if}` branch as text, not through `{@html}`.
+
+## Other server changes the app should know about
+
+- REV-23: `POST /spaces`, `POST /spaces/adopt` and `PATCH /spaces/:sid/config` (key change) answer 409 `conflict` with `details.key` when another space already uses the key (any case). Show "That key is already used by another space" on the key field.
+- REV-30: a config write can answer 413 `config_too_large`; show the message as it comes.
+- REV-22: `POST /push/subscriptions` answers 400 for endpoints that are not browser push services and 409 when the endpoint belongs to another account; the settings page should show "Push could not be turned on for this browser" instead of failing silently.
+- REV-02: `PUT /spaces/:sid/statuses` and sprint complete answers carry `cursor` (see the REV-02 entry above).
