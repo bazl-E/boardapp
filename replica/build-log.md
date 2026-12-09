@@ -1064,3 +1064,71 @@ Commits: `3663e96`, `b9b28c5`, `dec0a65`, `b8c190b`, `fa8b54c`, `271a708`, `e9d8
 - To make rate limits global, add the `ratelimits` block from `replica/security.md` to `wrangler.jsonc` (not
   done here because the running `wrangler dev` reads that file).
 - Existing spaces that relied on the creator's token: automation from webhooks stays off until an admin opts in.
+
+## Reports worker (2026-12-09, 16:30 to 16:50 IST)
+
+A Reports tab per space (`/s/<KEY>/reports`), between the view tabs and Space settings.
+
+### Data
+- Contract `GET /spaces/:sid/reports/history?cursor=` in `shared/src/reports/history.ts` (spread into `routes` with
+  one line). Each item: `id`, `createdAt`, `closedAt`, `events` (status from and to by NAME, closed, reopened,
+  assigned and unassigned with login), `truncated`. The page also returns `calls` (GitHub calls it cost).
+- Worker `worker/src/handlers/reports.ts`: D1 only for setup (`getSpaceRow`, no `loadSpace`), then up to 2 pages of
+  `ReportItemIds` (100 Project items each; archived items, drafts and PRs skipped) and `ReportHistory` over
+  `nodes(ids:)` in batches of 50 (first 100 timeline events per issue). Status events from other Projects are
+  dropped. At most 6 GitHub calls per request for 200 items, hard cap 19. Cursor is GitHub's `endCursor`.
+  Both documents are in `gql-docs.ts` and pass the schema test.
+- App `lib/reports/history.ts` pages through with a progress bar and caches per space for the session (memory plus
+  sessionStorage, best effort); "Refresh" reads it again. Status names map back to option ids (case-insensitive).
+- Mock (`lib/reports/mock.ts`, installed by the history module itself, so `api.ts` is untouched): every mock item
+  gets a timeline over the last 60 days that walks the status order to its current status, sprint 0 work
+  finishes inside sprint 0, every fourth finished item is reopened once, assignees get an assigned event.
+  10 items per page so the progress bar moves.
+
+### Aggregation (`shared/src/reports/aggregate.ts`, pure, no clock)
+- `itemFacts`: status segments from the timeline (the live status wins over the last recorded one), started =
+  first entry into an in-progress status, resolved = last entry into done while the item is done now (close
+  events, then `closedAt`, when no status move is recorded), cycle days, ms in each status.
+- `filterItems` (= any of, != none of; `@me`, `@none`), `resolveRange` (this sprint, last sprint, 7, 30, 90 days,
+  custom), `summarize`, `statusBreakdown`, `workload` (an item counts for each assignee), `createdVsResolved`,
+  `cumulativeFlow` (end-of-day status), `sprintStats` (committed and completed items and points, average cycle
+  time; future sprints left out; by the items' current Sprint value), `avgTimeInStatus`.
+- `shared/src/reports/csv.ts`: `csvCell` (quotes commas, quotes and newlines; text starting with = + - @ tab or CR
+  gets a leading `'`), items CSV and four summary CSVs, `exportName(key, what, range, ext)`.
+
+### Screen
+- Filter row: Dates select (custom shows two date inputs), chips Sprint (with "No sprint"), Work type, Assignee
+  ("Current user", "Unassigned", people), Status, Priority, Label. A chip opens "is / is not", a search box and
+  checkboxes. Reset to default. In the URL as repeated params: `assignee=@me&assignee=riya-k`,
+  `not-status=st_done`, `range=custom&from=...&to=...`; defaults leave the URL clean.
+- Tiles: items in scope, created in period, completed in period, average cycle time, now by category.
+- Charts (own SVG components with design tokens, `lib/reports/BarChart.svelte`, `TimeChart.svelte`,
+  `ChartCard.svelte`): status now, workload by assignee (stacked by status), created and resolved (lines),
+  cumulative flow (stacked areas), velocity per sprint (completed vs not completed points), cycle time per sprint,
+  average time in each status. Each status keeps one color (its GitHub color mapped to a token). Hover or focus a
+  bar for a tooltip; line and area charts have a crosshair that follows the pointer or the arrow keys; every card
+  has "Show table" (the table is also in the page for screen readers and in print).
+- Export menu: Items in scope, Status counts, Assignee by status, Velocity per sprint, Daily cumulative flow (CSV,
+  UTF-8 with BOM), All files (ZIP via fflate), Print or save as PDF (print stylesheet hides the app chrome and
+  prints each chart with its table). Names: `APP-items-2026-11-10-to-2026-12-09.csv`, `APP-report-...zip`.
+
+### Tests
+- shared `test/reports.test.ts` 20 (cycle time, reopen, time in status, no-history items, filters, ranges, summary,
+  breakdown, workload, created vs resolved, cumulative flow, velocity, CSV rows, escaping and formula guard, file
+  names). Shared suite 154 passing.
+- worker `test/reports.test.ts` 4 (paging, Project filter, event mapping, truncated, archived, call budget);
+  with contract and schema tests 21 passing.
+- app `test/reports-state.test.ts` 3; app suite 224 passing. svelte-check: 0 errors in reports files.
+- e2e `e2e/reports.spec.ts` 5 passing (tab and every chart, chips with is and is not, URL and reload, reset,
+  ranges, CSV and ZIP downloads with names and rows, table view). Also ran toolbar, a11y and space-round3:
+  one failure, SP3-A1 (automation config deep-equal sees one extra field; the SECURITY worker's area, not
+  Reports).
+
+### Limits
+- History per issue: the first 100 events of the chosen types (`truncated` is shown as a note). Project field
+  changes other than Status are not in GitHub's timeline, so velocity uses each item's current Sprint value, not
+  the sprint it was in when finished.
+- Cost: 2 GitHub calls per 100 items (one id page, two history batches of 50) plus 1 per 100 for ids, so about
+  3 per 100 items, 6 per request; 1,000 items is 5 requests and about 30 GitHub calls. The app stops after 200
+  pages (about 20,000 items to 40,000 items).
+- Story points, priorities and sprint come from the current item values (no history for those on GitHub).
