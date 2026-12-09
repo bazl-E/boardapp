@@ -3,6 +3,7 @@ import { createMockFetch } from './mock/fetch';
 import { MockServer } from './mock/server';
 import { installAttachmentMock } from './attachments/mock';
 import { installItemMock } from './item/mock';
+import { installSpaceMock } from './settings/mock';
 
 /**
  * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
@@ -27,6 +28,7 @@ function mockFlag(): boolean {
 export const MOCK = mockFlag();
 export const mockServer: MockServer | null = MOCK ? new MockServer() : null;
 if (mockServer) (installAttachmentMock(mockServer), installItemMock(mockServer));
+if (mockServer) installSpaceMock(mockServer);
 
 if (mockServer && typeof window !== 'undefined') {
 	// Handy in the console: __mock.failNext = 'POST /items/:iid/rank'

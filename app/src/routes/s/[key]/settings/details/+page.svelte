@@ -1,0 +1,215 @@
+<!-- Space settings: details (name, key, description, colour), agile feature toggles, tab order and visibility,
+     and removing the space from the app. Admin only. -->
+<script lang="ts">
+	import type { SpaceConfig } from '@boardapp/shared';
+	import { useQueryClient } from '@tanstack/svelte-query';
+	import { goto } from '$app/navigation';
+	import { api } from '$lib/api';
+	import { qk } from '$lib/queries';
+	import { getSpaceCtx } from '$lib/ui.svelte';
+	import { toast, toastError } from '$lib/toast.svelte';
+	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
+	import Modal from '$lib/ui/Modal.svelte';
+	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '$lib/settings/tabs';
+	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
+
+	const COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'red', 'orange', 'yellow', 'gray'];
+	const FEATURES = [
+		{ id: 'backlog', label: 'Backlog', hint: 'Plan work in a list before it reaches the board.' },
+		{ id: 'sprints', label: 'Sprints', hint: 'Time-boxed iterations on scrum boards.' },
+		{ id: 'estimation', label: 'Estimation', hint: 'Story points on items, cards and sprint totals.' },
+		{ id: 'releases', label: 'Releases', hint: 'Fix versions (GitHub milestones).' },
+		{ id: 'components', label: 'Components', hint: 'Group work by part of the product.' }
+	] as const;
+	type Features = NonNullable<SpaceConfig['features']>;
+
+	const ctx = getSpaceCtx();
+	const qc = useQueryClient();
+	const space = $derived(ctx.space!);
+	const admin = $derived(ctx.isAdmin);
+	const sid = $derived(space.id);
+
+	let name = $state('');
+	let key = $state('');
+	let description = $state('');
+	let color = $state('blue');
+	let features = $state<Features>({});
+	let order = $state<TabId[]>([]);
+	let hidden = $state<string[]>([]);
+	let dirty = $state(false);
+	let saving = $state(false);
+	let loadedFrom: SpaceConfig | null = null;
+	function load() {
+		const c = space.config;
+		name = c.name;
+		key = c.key;
+		description = c.description ?? '';
+		color = c.color ?? 'blue';
+		features = { ...(c.features ?? {}) };
+		const saved = (c.tabs?.order ?? []).filter((t): t is TabId => (TAB_IDS as readonly string[]).includes(t));
+		order = [...saved, ...TAB_IDS.filter((t) => !saved.includes(t))];
+		hidden = [...(c.tabs?.hidden ?? [])];
+		dirty = false;
+		loadedFrom = c;
+	}
+	$effect(() => {
+		if (space.config !== loadedFrom && !dirty) load();
+	});
+	const touch = () => (dirty = true);
+	const keyOk = $derived(/^[A-Z][A-Z0-9]{1,9}$/.test(key));
+	const problems = $derived([...(name.trim() ? [] : ['The space needs a name.']), ...(keyOk ? [] : ['The key is 2 to 10 capital letters or digits, starting with a letter.'])]);
+	const on = (f: keyof Features) => features[f] !== false;
+	function toggleFeature(f: keyof Features) {
+		features = { ...features, [f]: !on(f) };
+		touch();
+	}
+	function moveTab(i: number, d: number) {
+		const j = i + d;
+		if (j < 0 || j >= order.length) return;
+		const next = [...order];
+		[next[i], next[j]] = [next[j]!, next[i]!];
+		order = next;
+		touch();
+	}
+	function toggleHidden(t: TabId) {
+		hidden = hidden.includes(t) ? hidden.filter((x) => x !== t) : [...hidden, t];
+		touch();
+	}
+	const allowed = $derived(new Set(availableTabs({ ...space.config, features })));
+
+	async function save() {
+		saving = true;
+		const keyChanged = key !== space.config.key;
+		try {
+			const patch: Partial<SpaceConfig> = { name: name.trim(), key, description: description.trim(), color, features, tabs: { order, hidden } };
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch } });
+			dirty = false;
+			await Promise.all([qc.invalidateQueries({ queryKey: qk.space(sid) }), qc.invalidateQueries({ queryKey: qk.spaces })]);
+			toast('Space details saved', 'success');
+			if (keyChanged) {
+				await qc.invalidateQueries({ queryKey: qk.items(sid) });
+				await goto(`/s/${key}/settings/details`, { replaceState: true });
+			}
+		} catch (e) {
+			toastError(e, 'Could not save the space details');
+		} finally {
+			saving = false;
+		}
+	}
+
+	/* remove from the app */
+	let removing = $state(false);
+	let typed = $state('');
+	let busy = $state(false);
+	async function remove() {
+		busy = true;
+		try {
+			await api('DELETE /spaces/:sid', { params: { sid } });
+			await qc.invalidateQueries({ queryKey: qk.spaces });
+			toast(`${space.name} was removed from the app`, 'success');
+			await goto('/spaces');
+		} catch (e) {
+			toastError(e, 'Could not remove the space');
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<svelte:head><title>Details · {space.name} · boardapp</title></svelte:head>
+
+<div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
+	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+	<SettingsTabs spaceKey={ctx.key} />
+	<div class="mb-4 flex flex-wrap items-center gap-3">
+		<h1 class="text-xl">Details</h1>
+		{#if admin}
+			<span class="ml-auto flex items-center gap-2">
+				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
+				<button class="btn btn-primary" disabled={!dirty || saving || problems.length > 0} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
+			</span>
+		{/if}
+	</div>
+	{#if !admin}
+		<p class="mb-4 flex items-center gap-2 rounded-sm bg-info-subtle px-3 py-2 text-sm text-info-text" role="status"><Lock size={14} /> Only space admins can change the space details.</p>
+	{/if}
+	{#if problems.length && dirty}
+		<ul class="mb-4 rounded-sm bg-danger-subtle px-3 py-2 text-sm text-danger-text" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
+	{/if}
+
+	<section class="mb-8 flex max-w-xl flex-col gap-3" aria-labelledby="sd-basic">
+		<h2 id="sd-basic" class="text-base font-semibold">Space</h2>
+		<label class="block"><span class="field-label">Name</span><input class="input" bind:value={name} oninput={touch} disabled={!admin} maxlength="80" /></label>
+		<label class="block">
+			<span class="field-label">Key</span>
+			<input class="input w-40 uppercase" bind:value={key} oninput={() => ((key = key.toUpperCase()), touch())} disabled={!admin} maxlength="10" />
+			<span class="mt-1 block text-xs text-muted">Changes the prefix shown on work item keys (for example {key || 'KEY'}-12). Nothing changes on GitHub.</span>
+		</label>
+		<label class="block"><span class="field-label">Description</span><textarea class="input min-h-20" bind:value={description} oninput={touch} disabled={!admin} maxlength="500"></textarea></label>
+		<fieldset>
+			<legend class="field-label">Avatar colour</legend>
+			<div class="flex flex-wrap gap-2">
+				{#each COLORS as c (c)}
+					<label class="flex items-center gap-1 text-sm">
+						<input type="radio" name="sd-color" value={c} checked={color === c} disabled={!admin} onchange={() => ((color = c), touch())} />
+						<span class="inline-block size-4 rounded-xs space-color-{c}" style={`background: var(--color-${c}-500, ${c})`} aria-hidden="true"></span>
+						{c.charAt(0).toUpperCase() + c.slice(1)}
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+	</section>
+
+	<section class="mb-8 max-w-xl" aria-labelledby="sd-features">
+		<h2 id="sd-features" class="mb-2 text-base font-semibold">Features</h2>
+		<p class="mb-2 text-sm text-muted">Turning a feature off hides its tab and controls. Data on GitHub is kept.</p>
+		<ul class="flex flex-col gap-2">
+			{#each FEATURES as f (f.id)}
+				<li>
+					<label class="flex items-start gap-2 text-sm">
+						<input type="checkbox" class="mt-0.5" checked={on(f.id)} disabled={!admin} onchange={() => toggleFeature(f.id)} />
+						<span><span class="font-semibold">{f.label}</span><span class="block text-xs text-muted">{f.hint}</span></span>
+					</label>
+				</li>
+			{/each}
+		</ul>
+	</section>
+
+	<section class="mb-8 max-w-xl" aria-labelledby="sd-tabs">
+		<h2 id="sd-tabs" class="mb-2 text-base font-semibold">Tabs</h2>
+		<p class="mb-2 text-sm text-muted">Order and show or hide the space tabs. The board always shows.</p>
+		<ol class="flex flex-col gap-1" aria-label="Space tabs">
+			{#each order as t, i (t)}
+				<li class="flex items-center gap-2 rounded-md border border-line bg-raised px-2 py-1">
+					<span class="flex-1 text-sm {allowed.has(t) ? '' : 'text-muted line-through'}">{TAB_LABELS[t]}{allowed.has(t) ? '' : ' (feature off)'}</span>
+					<label class="flex items-center gap-1 text-xs">
+						<input type="checkbox" checked={!hidden.includes(t)} disabled={!admin || t === 'board'} onchange={() => toggleHidden(t)} aria-label={`Show ${TAB_LABELS[t]} tab`} /> Show
+					</label>
+					{#if admin}
+						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab up`} disabled={i === 0} onclick={() => moveTab(i, -1)}><ArrowUp size={14} /></button>
+						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab down`} disabled={i === order.length - 1} onclick={() => moveTab(i, 1)}><ArrowDown size={14} /></button>
+					{/if}
+				</li>
+			{/each}
+		</ol>
+	</section>
+
+	{#if admin}
+		<section class="max-w-xl rounded-md border border-danger p-3" aria-labelledby="sd-danger">
+			<h2 id="sd-danger" class="mb-1 text-base font-semibold text-danger-text">Remove from the app</h2>
+			<p class="mb-2 text-sm">Removes this space's settings and app data. The GitHub Project, its fields and every issue stay on GitHub.</p>
+			<button class="btn btn-danger" onclick={() => ((removing = true), (typed = ''))}>Remove space…</button>
+		</section>
+	{/if}
+</div>
+
+{#if removing}
+	<Modal open={true} title={`Remove ${space.name}`} width="max-w-md" onclose={() => (removing = false)}>
+		<p class="mb-3 text-sm">This removes the board, its settings and your app data for this space. Issues and the Project stay on GitHub. Type the space name to confirm.</p>
+		<label class="block"><span class="field-label">Space name</span><input class="input" bind:value={typed} placeholder={space.name} /></label>
+		{#snippet footer()}
+			<button class="btn btn-danger" disabled={typed.trim() !== space.name || busy} onclick={remove}>{busy ? 'Removing…' : 'Remove space'}</button>
+			<button class="btn btn-subtle" onclick={() => (removing = false)}>Cancel</button>
+		{/snippet}
+	</Modal>
+{/if}

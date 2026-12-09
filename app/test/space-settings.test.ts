@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { createApiClient } from '@boardapp/shared';
+import { createMockFetch } from '../src/lib/mock/fetch';
+import { MockServer } from '../src/lib/mock/server';
+import { seedConfig } from '../src/lib/mock/seed';
+import { installSpaceMock } from '../src/lib/settings/mock';
+import { boardTabLabel, visibleTabs } from '../src/lib/settings/tabs';
+
+function setup() {
+	const server = new MockServer();
+	installSpaceMock(server);
+	const api = createApiClient(createMockFetch(server, { latency: 0 }), { validate: true });
+	return { server, api };
+}
+const sid = 'sp_app';
+
+describe('space tabs', () => {
+	it('shows every tab by default, in the standard order', () => {
+		expect(visibleTabs(seedConfig())).toEqual(['backlog', 'board', 'list', 'releases', 'components']);
+	});
+	it('feature toggles and the hide list remove tabs; the board never hides', () => {
+		const cfg = { ...seedConfig(), features: { releases: false }, tabs: { order: [], hidden: ['components', 'board'] } };
+		expect(visibleTabs(cfg)).toEqual(['backlog', 'board', 'list']);
+	});
+	it('applies the saved order and appends tabs it does not name', () => {
+		const cfg = { ...seedConfig(), tabs: { order: ['list', 'board'], hidden: [] } };
+		expect(visibleTabs(cfg)).toEqual(['list', 'board', 'backlog', 'releases', 'components']);
+	});
+	it('calls the scrum board "Active sprint" only while sprints are on', () => {
+		const cfg = seedConfig();
+		expect(boardTabLabel(cfg)).toBe(cfg.boards[0]!.type === 'kanban' ? 'Board' : 'Active sprint');
+		expect(boardTabLabel({ ...cfg, features: { sprints: false } })).toBe('Board');
+	});
+});
+
+describe('space settings on the mock', () => {
+	it('a key change renames item keys and the space', async () => {
+		const { api, server } = setup();
+		const { config } = await api('GET /spaces/:sid', { params: { sid } });
+		await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: config.rev, patch: { key: 'WEB', name: 'Web app' } } });
+		const s = server.st(sid);
+		expect(s.space.key).toBe('WEB');
+		expect(s.space.name).toBe('Web app');
+		expect(s.items.every((i) => i.key.startsWith('WEB-'))).toBe(true);
+	});
+	it('removing a space drops it from the list', async () => {
+		const { api } = setup();
+		await api('DELETE /spaces/:sid', { params: { sid } });
+		const { spaces } = await api('GET /spaces');
+		expect(spaces.some((s) => s.id === sid)).toBe(false);
+	});
+	it('the mock refuses a move the restricted workflow does not allow', async () => {
+		const { api, server } = setup();
+		const s = server.st(sid);
+		s.config.workflow = { mode: 'restricted', transitions: [{ from: 'st_todo', to: 'st_prog' }], global: [] };
+		const it = s.items.find((i) => i.statusId === 'st_todo')!;
+		await expect(api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid, field: 'status', value: 'st_done' } })).rejects.toMatchObject({ status: 409 });
+		await api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid, field: 'status', value: 'st_prog' } });
+		expect(s.items.find((i) => i.id === it.id)!.statusId).toBe('st_prog');
+	});
+});

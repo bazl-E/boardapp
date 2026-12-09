@@ -27,6 +27,40 @@ async function todoItemId(page: Page) {
 	}, SID);
 }
 
+test.describe('SP3 space details', () => {
+	test('SP3-D1 feature toggles and tab settings change the space tabs', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/details`);
+		await expect(page.getByRole('heading', { level: 1, name: 'Details' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Releases', exact: true })).toBeVisible();
+		await page.getByRole('checkbox', { name: /^Releases/ }).uncheck();
+		await page.getByRole('checkbox', { name: 'Show Components tab' }).uncheck();
+		await page.getByRole('button', { name: 'Move List tab up' }).click();
+		await page.getByRole('textbox', { name: 'Description' }).fill('Customer web app');
+		await saveButton(page).click();
+		await expect(page.getByText('Space details saved')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Releases', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('link', { name: 'Components', exact: true })).toHaveCount(0);
+		const { config } = await mockConfig(page);
+		expect(config.features.releases).toBe(false);
+		expect(config.tabs.hidden).toEqual(['components']);
+		expect(config.tabs.order.slice(0, 3)).toEqual(['backlog', 'list', 'board']);
+		expect(config.description).toBe('Customer web app');
+	});
+
+	test('SP3-D2 removing a space needs its name typed', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/details`);
+		await page.getByRole('button', { name: 'Remove space…' }).click();
+		const box = page.getByRole('dialog', { name: /^Remove / });
+		const confirm = box.getByRole('button', { name: 'Remove space' });
+		await expect(confirm).toBeDisabled();
+		const spaceName = await box.getByRole('textbox', { name: 'Space name' }).getAttribute('placeholder');
+		await box.getByRole('textbox', { name: 'Space name' }).fill(spaceName!);
+		await confirm.click();
+		await expect(page).toHaveURL(/\/spaces$/);
+		await expect(page.getByText('was removed from the app')).toBeVisible();
+	});
+});
+
 test.describe('SP3 workflow', () => {
 	test('SP3-W1 a restricted workflow is saved and the server refuses moves it does not list', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/settings/workflow`);

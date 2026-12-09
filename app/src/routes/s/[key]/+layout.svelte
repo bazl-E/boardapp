@@ -13,6 +13,7 @@
 	import { toast } from '$lib/toast.svelte';
 	import { ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
 	import Menu from '$lib/ui/Menu.svelte';
+	import { boardTabLabel, TAB_LABELS, visibleTabs } from '$lib/settings/tabs';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
 
 	let { children } = $props();
@@ -105,12 +106,10 @@
 	const starred = $derived(sortFilters((savedFilters.data?.filters ?? []).filter((f) => f.starred && (!isBoardFilter(f) || f.spaceId === sid))));
 	// Space navigation: horizontal tabs under the space title. Scrum boards call the board "Active sprint".
 	const isKanban = $derived(space.data?.config.boards[0]?.type === 'kanban');
+	// Feature toggles and "Customise tabs" (space details settings) decide which tabs show and their order.
+	const TAB_ICONS = { backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle };
 	const tabs = $derived([
-		...(isKanban && !space.data?.config.boards[0]?.kanbanBacklog ? [] : [{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo }]),
-		{ href: `/s/${key}/board`, label: isKanban ? 'Board' : 'Active sprint', I: Columns3 },
-		{ href: `/s/${key}/list`, label: 'List', I: Table2 },
-		{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
-		{ href: `/s/${key}/components`, label: 'Components', I: Puzzle },
+		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: t === 'board' ? boardTabLabel(space.data?.config) : TAB_LABELS[t], I: TAB_ICONS[t] })),
 		{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }
 	]);
 	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/board') && page.url.pathname.startsWith(`/s/${key}/settings`));

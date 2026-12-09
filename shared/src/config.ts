@@ -71,6 +71,12 @@ export function encodeConfig(readme: string | null | undefined, config: SpaceCon
 	return `${text.replace(/\s*$/, '')}\n\n${block}\n`;
 }
 
+/** The README without our config block (and without the default note we added), for removing a space from the app. */
+export function removeConfigBlock(readme: string | null | undefined): string {
+	const text = (readme ?? '').replace(BLOCK_RE, '').replace(DEFAULT_README_NOTE, '');
+	return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /**
  * Size guard for the README (REV-30). GitHub's limit for a Project README is not documented
  * (to be measured in the smoke run); this stays well under any plausible limit.

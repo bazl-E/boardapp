@@ -138,6 +138,8 @@ export const routes = {
 	'POST /spaces/adopt': r({ body: z.object({ projectId: z.string(), key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/) }), response: z.object({ space: Space }) }),
 	'GET /spaces/:sid': r({ params: Sid, response: SpaceDetail }),
 	'PATCH /spaces/:sid/config': r({ params: Sid, body: z.object({ rev: z.number().int(), patch: SpaceConfig.partial().omit({ v: true, rev: true }) }), response: z.object({ config: SpaceConfig }) }),
+	// Removes the space from the app only: our README config block and D1 rows. The GitHub Project and issues stay.
+	'DELETE /spaces/:sid': r({ params: Sid, response: NoContent }),
 	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1) }), response: z.object({ repos: z.array(Repo) }) }),
 	'PUT /spaces/:sid/statuses': r({
 		params: Sid,
