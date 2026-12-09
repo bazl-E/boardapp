@@ -23,6 +23,7 @@ import {
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
 import { CustomField } from './domain';
+import { reportRouteShapes } from './reports/history';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -413,7 +414,8 @@ export const routes = {
 	'GET /push/vapid-key': r({ response: z.object({ publicKey: z.string().nullable() }) }), // null when push is not configured
 	'DELETE /push/subscriptions': r({ body: z.object({ endpoint: z.string() }), response: Ok }),
 	'GET /spaces/:sid/live': r({ params: Sid, response: z.null() }), // WebSocket upgrade; messages are LiveHint
-	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) })
+	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) }),
+	...reportRouteShapes
 } as const;
 
 export type Routes = typeof routes;
