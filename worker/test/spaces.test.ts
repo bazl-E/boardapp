@@ -62,7 +62,8 @@ function mockCreate(p = newProject()) {
 			p.fields.nodes.push(f as never);
 			return { createProjectV2Field: { projectV2Field: f } };
 		})
-		.graphql('UpdateReadme', (call) => {
+		.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
+			.graphql('UpdateReadme', (call) => {
 			p.readme = (call as GqlCall).variables.readme as string;
 			return { updateProjectV2: { projectV2: { id: p.id } } };
 		});
@@ -166,6 +167,7 @@ describe('spaces', () => {
 		const p = project();
 		const gh = mockGitHub()
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return { updateProjectV2: { projectV2: { id: PID } } };
@@ -192,6 +194,7 @@ describe('spaces', () => {
 				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
 				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `new${i}` })) } } };
 			})
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};
@@ -236,6 +239,7 @@ describe('spaces', () => {
 				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
 				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `new${i}` })) } } };
 			})
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};

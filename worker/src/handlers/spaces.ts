@@ -299,19 +299,46 @@ function configConflict(e: unknown): never {
 	throw e;
 }
 
-/** Read-modify-write of the config with a fresh read; used by routes that own a slice of the config. */
+async function readConfigFresh(s: SpaceCtx): Promise<{ readme: string | null; config: SpaceConfig }> {
+	const d = await s.github.graphql<{ node: { id?: string; readme?: string | null } | null }>(DOCS.ProjectReadme, { pid: s.project.id });
+	if (!d.node?.id) throw notFound('You cannot open this space on GitHub, or the Project was deleted');
+	const readme = d.node.readme ?? null;
+	try {
+		return { readme, config: decodeConfig(readme) };
+	} catch (e) {
+		if (e instanceof ConfigError) throw new HttpError(409, 'config_' + e.code, e.message);
+		throw e;
+	}
+}
+
+/**
+ * Read-modify-write of the config (REV-07). The README is read again right before the write, so
+ * `change` applies to what is on GitHub now (not to the copy loaded at the start of the request),
+ * and read back afterwards: when another writer produced the same rev with different content,
+ * the change is applied once more on top of theirs; a second clash is a 409.
+ */
 export async function updateConfig(c: Context<AppEnv>, s: SpaceCtx, change: (cfg: SpaceConfig) => SpaceConfig, expectedRev?: number): Promise<SpaceConfig> {
+	let fresh = await readConfigFresh(s);
 	if (expectedRev !== undefined) {
 		try {
-			assertRev(s.config, expectedRev);
+			assertRev(fresh.config, expectedRev);
 		} catch (e) {
 			configConflict(e);
 		}
 	}
-	const next = await writeConfig(s.github, s.project, change(structuredClone(s.config)));
-	s.config = next;
-	hint(c, s.row.id, { t: 'config', rev: next.rev, by: s.session.user.login, at: new Date().toISOString() });
-	return next;
+	let next: SpaceConfig | null = null;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		s.project.readme = fresh.readme;
+		next = await writeConfig(s.github, s.project, change(structuredClone(fresh.config)));
+		const back = await readConfigFresh(s);
+		const clash = back.config.rev === next.rev && JSON.stringify(back.config) !== JSON.stringify(next);
+		if (!clash) break;
+		if (attempt === 1) throw conflict('Someone else changed the settings at the same time; reload and try again');
+		fresh = back;
+	}
+	s.config = next!;
+	hint(c, s.row.id, { t: 'config', rev: next!.rev, by: s.session.user.login, at: new Date().toISOString() });
+	return next!;
 }
 
 implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {

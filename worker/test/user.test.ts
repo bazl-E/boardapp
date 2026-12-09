@@ -129,6 +129,7 @@ describe('versions and components', () => {
 		const gh = mockGitHub()
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
 			.on('POST', '/repos/acme/web/labels', new Response(JSON.stringify({ message: 'already_exists' }), { status: 422 }))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};

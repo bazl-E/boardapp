@@ -83,6 +83,8 @@ export const DOCS = {
 ${PROJECT_F}${ISSUE_F}${VALUES_F}`,
 	Issue: `query Issue($id: ID!) { node(id: $id) { ${ISSUE_WITH_ITEMS} } }
 ${ISSUE_F}${VALUES_F}`,
+	/** Fresh README read right before and after a config write (REV-07). */
+	ProjectReadme: `query ProjectReadme($pid: ID!) { node(id: $pid) { ... on ProjectV2 { id readme } } }`,
 	UpdateReadme: `mutation UpdateReadme($pid: ID!, $readme: String!) { updateProjectV2(input: { projectId: $pid, readme: $readme }) { projectV2 { id } } }`,
 
 	/* spaces (handlers/spaces.ts) */

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { decodeConfig } from '@boardapp/shared/config';
+import { decodeConfig, encodeConfig } from '@boardapp/shared/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, issue, itemsPage, pagedItems, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
@@ -32,6 +32,7 @@ describe('sprints', () => {
 					issue(5, { sprintId: 'it1', statusId: null })
 				])
 			)
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};
@@ -56,6 +57,7 @@ describe('sprints', () => {
 		mockGitHub()
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
 			.graphql('Items', pagedItems(45, (k) => (k === 40 ? [issue(4001, { sprintId: 'it1', statusId: 'st_prog' })] : [issue(k + 1, { sprintId: 'it2', statusId: 'st_todo' })])))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};
@@ -70,6 +72,31 @@ describe('sprints', () => {
 		expect(b.openItemIds).toEqual(['I_4001']);
 		expect(b.cursor).toBeNull();
 		expect(b.sprint.state).toBe('closed');
+	});
+
+	it('REV-07: a config write applies to the README as it is now, keeping a change made since the request loaded it', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project({ config: config({ sprints: { it2: { state: 'future', goal: null, completedAt: null } } }), iterations: [IT1, IT2] });
+		const loaded = structuredClone(p);
+		// Admin B renamed the space after our request loaded the config.
+		p.readme = encodeConfig('', { ...config({ sprints: { it2: { state: 'future', goal: null, completedAt: null } } }), rev: 4, name: 'Renamed by B' });
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(loaded), issues: [] }))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return {};
+			})
+			.graphql('Items', itemsPage([]));
+		const res = await call(`/api/spaces/${sid}/sprints/it2/start`, { method: 'POST', cookie, body: json({ name: 'Sprint 2', start: IT2.startDate, end: '2026-12-28' }) });
+		expect(res.status).toBe(200);
+		const cfg = decodeConfig(p.readme);
+		expect(cfg.name).toBe('Renamed by B');
+		expect(cfg.sprints['it2']!.state).toBe('active');
+		expect(cfg.rev).toBe(5);
+		const ops = gh.ops();
+		expect(ops.slice(ops.indexOf('UpdateReadme') - 1, ops.indexOf('UpdateReadme') + 2)).toEqual(['ProjectReadme', 'UpdateReadme', 'ProjectReadme']);
 	});
 
 	it('start refuses while another sprint is active', async () => {
@@ -99,6 +126,7 @@ describe('sprints', () => {
 					}
 				};
 			})
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
 			.graphql('UpdateReadme', (c) => {
 				p.readme = (c as GqlCall).variables.readme as string;
 				return {};
