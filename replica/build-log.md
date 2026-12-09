@@ -193,3 +193,83 @@ In `app/CONTRACT-REQUESTS.md`: comment hints, item by number, positions in singl
 
 ### Not testable on the mock
 GitHub sign-in and consent, org approval, token expiry, space creation against real Projects, webhooks and live hints from other users, GitHub rate limits and throttled batches, the built-in Project workflows, Web Push, real permissions (read-only and second-user isolation). They are listed as `real` in the test plan; the `/dev/smoke` page covers part of them by hand.
+
+## 2026-12-09 13:10, feature worker (app/, worker/, shared/)
+
+Commits `603c180`, `dda093d`, `21061db`, `f875832`, `ff360b1`, `eca2cc5`, plus this section. Parts were built by
+helper agents working in parallel (list view, notifications, query language core, swimlanes, releases and
+components); I integrated, reviewed, checked and committed each one.
+
+### 1. Contract requests (all six done, `app/CONTRACT-REQUESTS.md` is empty, details in `shared/CHANGES.md`)
+- `LiveHint` `{ t: 'comments', itemId }` after comment add, edit and delete (edit and delete send it when the
+  request names `sid` and `itemId`, which the app now does). The app refetches only that item's comments.
+- `GET /spaces/:sid/items/by-number/:n` (`?repo=`): the full item page uses it when the item is not in the
+  cached list, so a shared link opens without loading the whole space.
+- Rank, and create with `afterItemId`, return the real `position` from GitHub's reorder payload
+  (`items(first: 100)`), else `-1`.
+- `/batch` results carry `item` (one `IssuesByIds` read-back, best effort); the bulk bar merges them instead of
+  refetching the list.
+- `User.assignable`: members lists assignable users plus mention-only people (`false`); assignee pickers hide them.
+- Label `create` without a colour: the Worker picks an unused palette colour (stable per name).
+- All of these in the mock too.
+
+### 2. Flaky test
+`versions group milestones by title across repos`: `space_repos` is ordered by `created_at` (millisecond text),
+so two repos inserted in the same millisecond came back in name order and the version took its due date from
+`acme/api` (null). Fixed in the code, not the test: versions merge order-independently (earliest due date, first
+description). Regression test inserts both repos with the same `created_at`. Worker suite run 3 times: all pass.
+
+### 3. Query language
+- `shared/src/query/`: lexer, parser with positions, evaluator over `Item[]` (all fields, operators, functions,
+  ORDER BY, relative dates from architecture.md), `formatQueryError`, autocomplete, `toGitHubSearch`. 51 tests.
+- Board quick filters use it (the app's small matcher is now a wrapper). Board settings edit quick filter and lane
+  queries in a `QueryInput` with autocomplete and inline errors; broken queries block saving.
+- Search page: Words and Query modes, autocomplete, syntax errors while typing, server errors with the caret.
+- `/api/search`: query syntax is split into GitHub issue search plus post-filtering (names of options and
+  iterations come from the search reply); bad queries are 400 `invalid_query` with `details.start/end`.
+
+### 4. Saved filters (S18)
+Save filter on the board filter bar (stores the URL filter, starts with `?`, plus `spaceId`) and Save as filter on
+search (stores the query). `/filters`: find, star, rename (unique names), delete. Starred filters in the space
+sidebar (search filters everywhere, board filters in their own space).
+
+### 5. Notifications and push (S24, S25)
+- Worker writes inbox rows after fields, create, PATCH (assignees, description mentions), comments, batch and
+  sprint start and complete, for assignees, author, watchers and mentions minus the actor, respecting prefs, folding
+  repeats on the same user, item and kind within 60 s into `burst_count`.
+- Web Push with Web Crypto only: RFC 8291 aes128gcm (reproduces the RFC's example byte for byte) and VAPID ES256;
+  404 and 410 drop the subscription. `GET /push/vapid-key`. A dev VAPID pair was appended to `.dev.vars` (the three
+  names were missing; values not printed).
+- App: bell with unread count and inbox (mark read, mark all read, opens the item), `/settings/notifications`
+  (events, muted spaces, only my items, push on or off), `app/static/sw.js`.
+
+### 6. List view (S16), 7. Swimlanes, 8. Releases (S20) and components (S21)
+- `/s/[key]/list`: column chooser (saved per space), sort in the URL, inline status, priority, assignee and
+  points, checkbox and shift-click selection with the shared bulk bar (now `lib/backlog/BulkBar.svelte`), the
+  board's filters, keyboard navigation.
+- Board lanes: none, assignee (Unassigned last), epic (No epic last), query lanes (first match, then Everything
+  else); collapsible and remembered; Lanes select in the URL; settings section for the default and lane queries.
+- `/s/[key]/releases` and `/s/[key]/components` with create, edit, release, delete, progress and item counts.
+
+### Checks
+- `pnpm -r typecheck` clean (svelte-check 0 errors, 2 old warnings), `pnpm --filter app build` passes.
+- Tests: shared 83 (51 new), worker 88 (33 new: contract 9, search 3, notify 16, webpush 5; versions regression 1
+  is in user.test), app 70 (35 new). Up from shared 32, worker 55, app 35.
+- Mock click-through in headless Chromium (static server on 5175): query autocomplete, error caret, results, save
+  as filter, filters page star and rename, board Save filter, sidebar starred filters, cold item page by number,
+  bell, phone width (no sideways scroll). No console errors. The helpers also clicked through list, swimlanes,
+  releases and components.
+- Not run: the Playwright e2e suite (it serves on 4174, which this worker may not use).
+
+### Risks and gaps
+- Nothing ran against real GitHub. New unverified runtime behaviour: `updateProjectV2ItemPosition.items` really
+  being the new global order; `mentionableUsers` on private repos; search post-filtering with option names.
+- Cross-space search cannot evaluate `statusCategory` or sprint-state functions (no space config in the reply).
+  Query dates are UTC. WAS and CHANGED parse but cannot run (no history in the evaluator).
+- Notifications: none from webhooks (github.com edits); batch edits do not notify the author; sprint start scans up
+  to 10 item pages after the response; no real push service tried.
+- Swimlanes: multi-status columns lose their per-status drop zones in lane mode; no inline create in lanes.
+- List view renders every filtered item (no paging); assignee edit is single-pick.
+- Saved board filters store URL params, so renaming filter params later would break old saved filters.
+- Releases: Worker `PATCH versions` rename across repos only proven on the mock.
+- The test worker's BUG-01 to BUG-05 in `replica/bugs.md` were not in this brief and are not fixed.
