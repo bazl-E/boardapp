@@ -266,11 +266,35 @@
 	}
 	let assigneeSelect: HTMLSelectElement | undefined = $state();
 
-	/* Jira's item shortcuts: i assign to me, a assign, m comment, . actions. */
+	/* Item shortcuts: i assign to me, a assign, m comment, . actions, w watch, l labels, p priority, s status. */
+	function focusDetails(sel: string) {
+		detailsOpen = true;
+		setTimeout(() => {
+			const el = document.querySelector<HTMLElement>(`aside[aria-label="Details"] ${sel}`);
+			el?.scrollIntoView({ block: 'nearest' });
+			el?.focus();
+		});
+	}
 	function onKey(e: KeyboardEvent) {
-		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !it || !canEdit) return;
+		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !it) return;
 		if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-		if (e.key === 'i') {
+		// Watching needs read access only.
+		if (e.key === 'w' && d) {
+			e.preventDefault();
+			toggleWatch();
+			return;
+		}
+		if (!canEdit) return;
+		if (e.key === 'l') {
+			e.preventDefault();
+			focusDetails('input[aria-label="Add a label"]');
+		} else if (e.key === 'p') {
+			e.preventDefault();
+			focusDetails(`#f-priority-${CSS.escape(it.id)}`);
+		} else if (e.key === 's') {
+			e.preventDefault();
+			document.querySelector<HTMLButtonElement>('button[aria-label^="Status: "][aria-label$=", change status"]')?.click();
+		} else if (e.key === 'i') {
 			e.preventDefault();
 			if (me && !it.assignees.some((a) => a.login === me)) setAssignees([...it.assignees.map((x) => x.login), me]);
 		} else if (e.key === 'a') {

@@ -219,6 +219,24 @@ test.describe('item view round 3', () => {
 		await expect(list.getByRole('listitem')).toHaveCount(2);
 	});
 
+	test('IR-17 keys on an open item: w watch, l labels, p priority, s status', async ({ page }) => {
+		await openPage(page, 9);
+		await page.locator('body').click({ position: { x: 5, y: 5 } });
+		const watch = page.getByRole('button', { name: /^(Watch|Watching)$/ });
+		const before = await watch.getAttribute('aria-pressed');
+		await page.keyboard.press('w');
+		await expect(watch).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+		await page.keyboard.press('l');
+		await expect(page.getByRole('complementary', { name: 'Details' }).getByRole('textbox', { name: 'Add a label' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await page.locator('body').click({ position: { x: 5, y: 5 } });
+		await page.keyboard.press('p');
+		await expect(page.getByRole('complementary', { name: 'Details' }).getByRole('combobox', { name: 'Priority' })).toBeFocused();
+		await page.locator('body').click({ position: { x: 5, y: 5 } });
+		await page.keyboard.press('s');
+		await expect(page.getByRole('menu')).toBeVisible();
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);
