@@ -336,7 +336,7 @@ export type SavedFilter = z.infer<typeof SavedFilter>;
 export const LiveHint = z.discriminatedUnion('t', [
 	z.object({ t: z.literal('items'), ids: z.array(z.string()), by: z.string(), at: z.string() }),
 	z.object({ t: z.literal('config'), rev: z.number().int(), by: z.string(), at: z.string() }),
-	z.object({ t: z.literal('sprints'), by: z.string(), at: z.string() })
+	z.object({ t: z.literal('sprints'), id: z.string().optional(), by: z.string(), at: z.string() })
 ]);
 export type LiveHint = z.infer<typeof LiveHint>;
 
