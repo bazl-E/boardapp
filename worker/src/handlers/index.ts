@@ -17,3 +17,4 @@ import './space-admin';
 import './space-fields';
 import './automation';
 import './reports';
+import './email';

@@ -34,7 +34,8 @@
 		ui.me = me.data ?? null;
 	});
 	$effect(() => {
-		if (signedOut && !isSignIn) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replaceState: true });
+		// Email confirm and unsubscribe links work signed out (the signed token is the proof).
+		if (signedOut && !isSignIn && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replaceState: true });
 	});
 
 	// A lazy chunk of an older build failed to load: reload once (guarded against loops).

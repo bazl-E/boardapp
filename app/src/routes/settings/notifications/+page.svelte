@@ -6,6 +6,7 @@
 	import { qk } from '$lib/queries';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { disablePush, enablePush, pushState, type PushState } from '$lib/notifications/push';
+	import EmailSettings from '$lib/notifications/EmailSettings.svelte';
 
 	const qc = useQueryClient();
 	const prefsKey = ['notificationPrefs'] as const;
@@ -104,6 +105,8 @@
 				{/if}
 			</div>
 		</section>
+
+		<EmailSettings />
 
 		<section class="mb-8" aria-labelledby="events-h">
 			<h2 id="events-h" class="mb-2 text-md">Tell me when</h2>

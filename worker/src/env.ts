@@ -19,6 +19,12 @@ export interface Env {
 	VAPID_PRIVATE_KEY?: string;
 	/** mailto: or https: contact for push services. */
 	VAPID_SUBJECT?: string;
+	/** Email provider: `log` (development: kept in D1, shown at /dev/mail, needs DEV_MODE) or `resend`. Unset = email off. */
+	MAIL_PROVIDER?: string;
+	/** Resend API key (secret). Without it the `resend` provider is off. */
+	RESEND_API_KEY?: string;
+	/** Sender, e.g. `boardapp <notifications@example.com>` (a domain verified at Resend). */
+	MAIL_FROM?: string;
 	/**
 	 * Optional Workers Rate Limiting bindings (free, see replica/security.md). Without them the Worker counts
 	 * requests per isolate in memory (ratelimit.ts).

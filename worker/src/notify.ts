@@ -6,6 +6,7 @@ import type { AppEnv, Env } from './env';
 import { GitHub } from './github';
 import { DOCS } from './gql-docs';
 import { sendPush, type PushPayload, type VapidKeys } from './webpush';
+import { emailForEvent } from './email';
 
 /**
  * Notifications after mutations (S24, S25).
@@ -252,6 +253,10 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 		}
 	}
 	await db.batch(writes);
+
+	// Email (off unless a provider is set up): only new rows, never folded repeats.
+	const fresh = new Set(result.inserted);
+	await emailForEvent(env, ev, wanted.filter((u) => fresh.has(u.id)), watchers, now).catch((e) => console.warn('mail failed', String(e)));
 
 	if (pushTo.length) {
 		const payload: PushPayload = { title: `${ev.issueKey}: ${ev.actor}`, body: summary, url: itemUrl(ev), tag: `${ev.issueId}:${ev.kind}` };

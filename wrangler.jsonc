@@ -26,8 +26,9 @@
     "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SpaceRoom"] }],
-  "triggers": { "crons": ["0 3 * * *"] },
-  "vars": { "APP_URL": "http://localhost:8787" },
+  "triggers": { "crons": ["0 3 * * *", "0 * * * *"] },
+  // MAIL_PROVIDER: `log` keeps mail in D1 for /dev/mail (DEV_MODE only); production uses `resend` (replica/deploy.md).
+  "vars": { "APP_URL": "http://localhost:8787", "MAIL_PROVIDER": "log" },
   "observability": { "enabled": true },
 
   // Production: `wrangler deploy --env production` (scripts/deploy.sh). The top level above stays the local
@@ -41,7 +42,9 @@
       "workers_dev": true,
       "vars": {
         // REPLACE: your workers.dev URL, no trailing slash (or the custom domain later).
-        "APP_URL": "https://boardapp.REPLACE-SUBDOMAIN.workers.dev"
+        "APP_URL": "https://boardapp.REPLACE-SUBDOMAIN.workers.dev",
+        // Email through Resend: needs the RESEND_API_KEY secret and MAIL_FROM; without them email stays off.
+        "MAIL_PROVIDER": "resend"
       },
       "d1_databases": [
         {
@@ -57,7 +60,7 @@
       "durable_objects": {
         "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
       },
-      "triggers": { "crons": ["0 3 * * *"] }
+      "triggers": { "crons": ["0 3 * * *", "0 * * * *"] }
     }
   }
 }

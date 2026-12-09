@@ -24,6 +24,7 @@ import {
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
 import { CustomField } from './domain';
 import { reportRouteShapes } from './reports/history';
+import { emailRouteShapes } from './email';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -422,7 +423,8 @@ export const routes = {
 	'DELETE /push/subscriptions': r({ body: z.object({ endpoint: z.string() }), response: Ok }),
 	'GET /spaces/:sid/live': r({ params: Sid, response: z.null() }), // WebSocket upgrade; messages are LiveHint
 	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) }),
-	...reportRouteShapes
+	...reportRouteShapes,
+	...emailRouteShapes
 } as const;
 
 export type Routes = typeof routes;

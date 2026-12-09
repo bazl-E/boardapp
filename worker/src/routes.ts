@@ -40,11 +40,11 @@ export function implementedRoutes(): RouteKey[] {
 }
 
 /** Routes that work without a session. */
-export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /auth/login', 'GET /auth/callback', 'POST /webhooks/github']);
+export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /auth/login', 'GET /auth/callback', 'POST /webhooks/github', 'POST /email/confirm', 'POST /email/unsubscribe']);
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */
-export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github']);
+export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /email/unsubscribe']);
 /** Routes whose body is read raw by the handler (signature checks). */
-const RAW_BODY_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /items/:iid/attachments']);
+const RAW_BODY_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /items/:iid/attachments', 'POST /email/unsubscribe']);
 
 function zodDetails(e: z.ZodError) {
 	return e.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));

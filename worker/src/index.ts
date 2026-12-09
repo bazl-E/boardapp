@@ -10,6 +10,7 @@ import { securityHeaders } from './headers';
 import { rateLimit } from './ratelimit';
 import { isMcpPath, mcpFetch } from './mcp/oauth';
 import { registerMcpRoutes } from './mcp/routes';
+import { hourly, HOURLY_CRON } from './cron';
 
 export { SpaceRoom } from './space-room';
 
@@ -48,14 +49,17 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 		env.DB.prepare('delete from sessions where expires_at < ?1 or created_at < ?2 or revoked_at is not null').bind(now.toISOString(), days(30)),
 		env.DB.prepare('delete from automation_log where at < ?1').bind(days(30)),
 		env.DB.prepare('delete from push_subscriptions where failure_count >= 3'),
-		env.DB.prepare('delete from mcp_audit where at < ?1').bind(days(90))
+		env.DB.prepare('delete from mcp_audit where at < ?1').bind(days(90)),
+		env.DB.prepare('delete from email_messages where created_at < ?1').bind(days(30))
 	]);
 }
 
 export default {
 	// MCP endpoint and its OAuth server (worker/src/mcp, replica/mcp.md); everything else is the app.
 	fetch: (request, env, ctx) => (isMcpPath(new URL(request.url).pathname) ? mcpFetch(request, env, ctx) : app.fetch(request, env, ctx)),
-	async scheduled(_controller, env, ctx) {
-		ctx.waitUntil(cleanup(env));
+	async scheduled(controller, env, ctx) {
+		// Hourly: email digests and filter subscriptions (cron.ts). Daily at 03:00 UTC: cleanup.
+		if (controller.cron === HOURLY_CRON) ctx.waitUntil(hourly(env, Date.now(), ctx).catch((e) => console.warn('hourly failed', String(e))));
+		else ctx.waitUntil(cleanup(env));
 	}
 } satisfies ExportedHandler<Env>;
