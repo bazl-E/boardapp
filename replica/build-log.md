@@ -253,8 +253,8 @@ sidebar (search filters everywhere, board filters in their own space).
 
 ### Checks
 - `pnpm -r typecheck` clean (svelte-check 0 errors, 2 old warnings), `pnpm --filter app build` passes.
-- Tests: shared 83 (51 new), worker 88 (33 new: contract 9, search 3, notify 16, webpush 5; versions regression 1
-  is in user.test), app 70 (35 new). Up from shared 32, worker 55, app 35.
+- Tests: shared 83 (51 new), worker 88 (33 new: contract 9, search 3, notify 15, webpush 5, versions regression 1
+  in user.test), app 70 (35 new). Up from shared 32, worker 55, app 35.
 - Mock click-through in headless Chromium (static server on 5175): query autocomplete, error caret, results, save
   as filter, filters page star and rename, board Save filter, sidebar starred filters, cold item page by number,
   bell, phone width (no sideways scroll). No console errors. The helpers also clicked through list, swimlanes,
