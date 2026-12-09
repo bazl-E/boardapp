@@ -273,3 +273,39 @@ sidebar (search filters everywhere, board filters in their own space).
 - Saved board filters store URL params, so renaming filter params later would break old saved filters.
 - Releases: Worker `PATCH versions` rename across repos only proven on the mock.
 - The test worker's BUG-01 to BUG-05 in `replica/bugs.md` were not in this brief and are not fixed.
+
+## 2026-12-09 13:21, fix worker (app/, e2e/, replica/bugs.md)
+
+### BUG-01 to BUG-05 (root causes fixed, `test.fail()` markers removed, details in `replica/bugs.md`)
+- `e0be38b` BUG-01: `facets()` takes epics from every item in the space; `FilterBar` passes `ctx.items` (the board
+  and backlog scopes drop epics).
+- `146a247` BUG-02: `Modal` focuses `[autofocus]` first, then the first field (one selector list matched in
+  document order).
+- `567b187` BUG-03: `saveTitle` only saves while the title editor is open, so the blur after Escape saves nothing
+  (also stops Enter saving twice).
+- `fc5864d` BUG-04: the sprint dialog's reset effect tracks only `open` and the sprint id and fills the form in
+  `untrack`, so a start date change (or a space refetch) no longer resets it.
+- `78784ef` BUG-05: both board scrollers (columns and lanes) are `relative`, so the sr-only counts stay inside them.
+
+### Regressions after the feature worker
+- The existing 76 tests all passed (5 as expected failures) before any change: no regression there.
+- The new tests found four app bugs, fixed in `913dda0` (BUG-06 to BUG-09 in `replica/bugs.md`): list view header
+  sort never re-rendered (in-place sort of the cached array); the bell count could stay unread after opening one
+  (a stale refetch overwrote the local read); a cleared board search came back when Lanes changed within the
+  200 ms debounce; the mock inbox's "assigned" row opened the wrong item.
+
+### New e2e tests (`3e62922`, `e2e/features.spec.ts`, 10 tests)
+List view: inline priority and points edit (saved, survives reload), Escape keeps the old value, sort by priority
+(ascending, descending, back to rank, empty last, URL) and by summary. Swimlanes by assignee: lane order, counts,
+first-assignee rule, per-lane columns, collapse, filters inside lanes, back to none. Query language quick filter
+(`points >= 3 AND status != Done`, combined with "Bugs"), and a syntax error that marks the field and blocks
+saving. Saved filter: save the board filter (starred), open it from the sidebar, listed on `/filters`; a nameless
+filter is refused. Bell: unread count, open one (marks read, opens the item), Mark all as read, survives reload.
+
+### Final checks (at `3e62922`, which includes the review worker's commits up to `c65c889`)
+- `pnpm -r typecheck`: clean (svelte-check 0 errors, the 2 old warnings).
+- `pnpm test`: shared 83, worker 100, app 70, all passing.
+- `pnpm --filter app build`: passes.
+- `npx playwright test --workers=2`: 86 passed, 0 expected failures (76 existing + 10 new), about 1.4 minutes.
+- Note: while I worked, another session committed Worker changes (REV-01 to REV-33). For a few minutes its
+  uncommitted `GET /spaces/:sid/changes` route made the shared route-count test fail; it passed once they committed.
