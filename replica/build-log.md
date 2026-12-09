@@ -1570,3 +1570,65 @@ query functions, organization work types, phone palette), 02e816a (automation ru
 - ITEM: no wiring needed; rules run from the existing notify hooks. The item view could show "changed by automation
   rule X" from the comment footer it leaves.
 - MCP: could add tools for automation rules (`GET/PUT /spaces/:sid/automation-rules`, dry run).
+
+## Round 4 final wiring (2026-12-10, 00:46 to 01:20 IST)
+
+Commits: b8c21a2 (aria), d9d08ea (search data), 295c606 (MCP), c3fcbaf (small wiring), plus this log.
+
+### 1. Typecheck
+- `ItemView.svelte`: the pin button's `aria-description` (not in the types) became `aria-describedby` pointing at a
+  visually hidden span with the field name (`$props.id()` keeps ids unique when two item views are open). The
+  accessible name stays "Pin to the top" / "Unpin", so `getByLabel('Due date')` still finds only the field.
+  `pnpm -r typecheck`: 0 errors (3 old warnings).
+
+### 2. GET /search data for the new query pieces (`worker/src/handlers/live.ts`)
+- Extra reads now come from `queryNeeds(ast)`: none for a query without these pieces (test: only Projects,
+  ReposById and Search are called).
+- History (WAS, CHANGED, `updatedBy()`): the existing SearchHistory timeline read (it carries the actor, which
+  `updatedBy` needs; ReportHistory does not), in batches of `REPORT_BATCH` (50, one call per search page).
+- Versions: `searchVersions` reads each searched repo's milestones once (REST, at most `SEARCH_VERSION_REPOS` = 10,
+  4 at a time), groups them per space with the versions route's own `group` (exported from `extras.ts`) and passes
+  them with `spaceKey`. A refused repo or one past the cap sets `partial`; 401 and rate limits still throw.
+- `linkType`: the SearchLinks read (shared with `linked` and `votes`) gives blocks / is blocked by; clones and causes
+  come from the marker lines inside the hidden links block of the hit's body (`linkTypesOf`; markers outside the
+  block are ignored).
+- Budget per search: 2 scope reads + 1 search + 1 history + 1 links + 10 milestones at most = 15 subrequests.
+- Note: `looksLikeQuery` only sees uppercase `IN`, so `key in updatedBy(x)` in lowercase is plain text (unchanged).
+- Tests: `worker/test/search-needs.test.ts` (7).
+
+### 3. MCP (`worker/src/mcp/`, `replica/mcp.md`)
+- `set_item_fields` and `rank_item` describe `body.transition` and the `workflow_fields` / `workflow_forbidden` 409s.
+- Read: `report_burndown` (shared `sprintBurndown` over the report routes, history included, with the space's
+  working days; `sprint` by id or name, `unit`; `range` keys refused), `dashboard_list` and `dashboard_get` (shared
+  from the space config plus private from D1; `did`).
+- Admin: `list_automation_rules`, `create_automation_rule`, `update_automation_rule` (merge into `ruleId`),
+  `delete_automation_rule` (destructive, confirm), `dry_run_automation_rule`. Create, update and delete read the
+  rules and save the whole list through `PUT /spaces/:sid/automation-rules`, so the route's schema, admin check
+  and 20-rule limit decide.
+- `ToolDef.args` declares extra ids (`did`, `ruleId`): input schema, audit summary (ids, never values) and the
+  sweep's `argsFor` use it. `condition` and `filterName` are now untrusted-text keys. 89 tools (read 31, write 38,
+  admin 20; 15 destructive). The scope, allow-list, confirm, injection and leak sweeps loop over `TOOLS`, so they
+  cover the new tools; plus 4 new tests in `tools.test.ts`.
+
+### 4. Small wiring
+- Card covers: `uploadAttachment` calls `forgetCover(iid)` after an image upload, and AttachmentList after an image
+  delete; `onCoverForgotten` lets a mounted `CardCover` read its cover again (unit test in board-round4.test.ts).
+- Space settings > Details: `WorkingDaysSummary.svelte` (read-only weekdays and non-working dates, or "Every day
+  counts", with a link to Board settings `#wd-h`); e2e `wiring-round4.spec.ts` W4-1.
+- Space templates carry `workflow.rules` (status names in from / to, '*' kept, rules for missing statuses dropped)
+  and `fieldLayouts`; `applyTemplate` maps them back to the new option ids. Older templates still parse. Test in
+  `shared/test/templates.test.ts`.
+
+### 5. Test runs
+- `pnpm -r typecheck`: 0 errors. `pnpm test`: shared 214, app 261, worker 381, all passing.
+- Full Playwright run once (lock held): 260 passed, 125 skipped (`@visual`), 1 failed: F04-H1 (backlog: drag a
+  second row into a new sprint). It is the flake already recorded in round 2 (1 in 3). Rerun 3x: 1 failure,
+  backlog and wiring specs otherwise green. A probe showed the mock never receives the second move (APP-20's sprint
+  stays null), so svelte-dnd-action loses the drop itself; it is not a cache revert. Waiting for rows to settle
+  before the drag made it worse (6 of 8), so that helper change was reverted. Not fixed: next step is to try
+  `useCursorForDetection` again or move the pointer off the first dropped row before the second drag. None of this
+  round's commits touch the backlog.
+
+### For other areas
+- BOARD/REPORTS: the board filter could pass `versions` too (search now does).
+- DEPLOY: nothing new (no migration, no secret).
