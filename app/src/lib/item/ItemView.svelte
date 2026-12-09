@@ -4,6 +4,7 @@
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
+	import { allowedTargets } from '@boardapp/shared/workflow';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { fmtDate, timeAgo } from '$lib/board';
@@ -120,6 +121,12 @@
 
 	/* fields */
 	const setStatus = (v: string) => it && setField(qc, sid, it, { field: 'status', value: v });
+	/** Statuses the status menu offers: all others in a free workflow, only allowed moves in a restricted one. */
+	const statusTargets = $derived.by(() => {
+		if (!it) return [];
+		const allowed = allowedTargets(space.config, it.type, it.statusId);
+		return space.statuses.filter((s) => s.id !== it!.statusId && (allowed === 'all' || allowed.has(s.id)));
+	});
 	function setAssignees(logins: string[]) {
 		if (!it) return;
 		patchItem(qc, sid, it, { assignees: logins }, { assignees: usersFor(logins, members) });
@@ -448,8 +455,10 @@
 			<Menu label={`Status: ${status?.name ?? 'none'}, change status`} triggerClass="btn btn-secondary flex items-center gap-1">
 				{#snippet trigger()}<StatusLozenge {status} size="md" /><ChevronDown size={14} />{/snippet}
 				{#snippet children(close)}
-					{#each space.statuses.filter((s) => s.id !== it!.statusId) as s (s.id)}
+					{#each statusTargets as s (s.id)}
 						<button role="menuitem" class="menu-item" onclick={() => { close(); setStatus(s.id); }}><StatusLozenge status={s} /></button>
+					{:else}
+						<p class="px-3 py-2 text-sm text-muted">The workflow allows no move from this status.</p>
 					{/each}
 				{/snippet}
 			</Menu>

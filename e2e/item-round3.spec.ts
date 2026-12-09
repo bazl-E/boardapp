@@ -1,7 +1,6 @@
 // Item view, round 3: create a branch, clone, archive, convert, votes and watchers, rank, extra fields.
 import type { Page } from '@playwright/test';
-import { test, expect, mockItem } from './fixtures';
-import { SPACE } from './fixtures';
+import { test, expect, mockItem, seedWith, SPACE } from './fixtures';
 
 async function openPage(page: Page, n: number) {
 	await page.goto(`/s/${SPACE}/item/${n}`);
@@ -9,6 +8,21 @@ async function openPage(page: Page, n: number) {
 }
 
 test.describe('item view round 3', () => {
+	test('IR-2 restricted workflow: the status menu offers only allowed moves', async ({ page }) => {
+		await seedWith(
+			page,
+			`const s = m.spaces.get('sp_app'); s.config.workflow = { mode: 'restricted', transitions: [{ from: 'st_todo', to: 'st_prog' }], global: ['st_done'] };
+			 Object.assign(s.items.find((x) => x.key === 'APP-9'), { statusId: 'st_todo', state: 'OPEN' });`
+		);
+		await openPage(page, 9);
+		await page.getByRole('button', { name: /^Status: To Do, change status/ }).click();
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem')).toHaveCount(2);
+		await expect(menu.getByRole('menuitem', { name: 'In Progress' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Done' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'In Review' })).toHaveCount(0);
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);
