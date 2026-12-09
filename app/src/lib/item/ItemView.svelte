@@ -2,7 +2,7 @@
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
-	import { isFieldLabel, isFlagged } from '@boardapp/shared';
+	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
 	import { allowedTargets } from '@boardapp/shared/workflow';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -150,6 +150,26 @@
 	const itemComponents = $derived(it ? it.labels.map((l) => l.name).filter((n) => n.startsWith(COMP)).map((n) => n.slice(COMP.length)) : []);
 	const setPlainLabels = (names: string[]) => setLabels([...names, ...otherFieldLabels, ...itemComponents.map((c) => COMP + c)]);
 	const setComponents = (names: string[]) => setLabels([...plainLabels, ...otherFieldLabels, ...names.map((c) => COMP + c)]);
+	/* Affects versions (`affects:<version>` labels) and Start date (Project date field "Start date", made on first use). */
+	const affects = $derived(it ? it.labels.map((l) => l.name).filter((n) => n.toLowerCase().startsWith(AFFECTS_PREFIX)).map((n) => n.slice(AFFECTS_PREFIX.length)) : []);
+	function setAffects(versions: string[]) {
+		const keep = otherFieldLabels.filter((n) => !n.toLowerCase().startsWith(AFFECTS_PREFIX));
+		setLabels([...plainLabels, ...keep, ...itemComponents.map((c) => COMP + c), ...versions.map((v) => AFFECTS_PREFIX + v)]);
+	}
+	const customFieldsQ = createQuery(() => ({ queryKey: ['custom-fields', sid], queryFn: () => api('GET /spaces/:sid/custom-fields', { params: { sid } }), staleTime: 300_000 }));
+	const startField = $derived(customFieldsQ.data?.fields.find((f) => f.dataType === 'DATE' && f.name.toLowerCase() === 'start date'));
+	const startDate = $derived(startField && it?.custom ? ((it.custom[startField.id] as string | undefined) ?? null) : null);
+	async function setStartDate(v: string) {
+		if (!it) return;
+		try {
+			const out = await api('PUT /items/:iid/start-date', { params: { iid: it.id }, body: { sid, date: v || null } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, out));
+			qc.setQueryData<ItemDetail>(qk.item(it.id), (old) => (old ? { ...old, custom: out.custom } : old));
+			if (!startField) qc.invalidateQueries({ queryKey: ['custom-fields', sid] });
+		} catch (e) {
+			toastError(e, 'Could not save the start date');
+		}
+	}
 	function setVersion(v: string) {
 		if (!it) return;
 		patchItem(qc, sid, it, { milestone: v || null }, { milestone: v || null });
@@ -971,10 +991,28 @@
 								<option value="">None</option>
 								{#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
 							</select>
+
+							<span class="field-label pt-1.5 text-muted" id={`f-affects-${it.id}`}>Affects versions</span>
+							<div class="flex flex-wrap items-center gap-1" role="group" aria-labelledby={`f-affects-${it.id}`}>
+								{#each affects as v (v)}
+									<span class="inline-flex items-center gap-1 rounded-sm bg-neutral-subtle px-1.5 text-xs">
+										{v}{#if canEdit}<button class="icon-btn size-4" aria-label={`Remove affects version ${v}`} onclick={() => setAffects(affects.filter((x) => x !== v))}><X size={10} /></button>{/if}
+									</span>
+								{/each}
+								{#if canEdit}
+									<select class="input h-7 w-auto text-sm" aria-label="Add an affects version" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) setAffects([...affects, v]); e.currentTarget.value = ''; }}>
+										<option value="">{affects.length ? 'Add…' : 'None'}</option>
+										{#each versionOptions.filter((v) => !affects.includes(v)) as v (v)}<option value={v}>{v}</option>{/each}
+									</select>
+								{:else if !affects.length}<span class="pt-1 text-sm text-muted">None</span>{/if}
+							</div>
+
+							<label for={`f-start-${it.id}`} class="field-label pt-1.5 text-muted">Start date</label>
+							<input id={`f-start-${it.id}`} type="date" class="input h-7 text-sm" disabled={!canEdit} value={startDate ?? ''} onchange={(e) => setStartDate(e.currentTarget.value)} />
 						</div>
 					{/if}
 				</aside>
-				<CustomFieldsPanel {sid} item={it} {canEdit} />
+				<CustomFieldsPanel {sid} item={it} {canEdit} hide={['start date']} />
 				<aside class="rounded-md border border-line" aria-label="Development">
 					<h2>
 						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={devOpen} onclick={() => (devOpen = !devOpen)}>

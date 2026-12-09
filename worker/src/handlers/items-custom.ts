@@ -48,6 +48,31 @@ implement('GET /spaces/:sid/custom-fields', async (c, { params, session }) => {
 	return { fields: customFields(s.config, s.project.fields.nodes) };
 });
 
+export const START_DATE = 'Start date';
+
+/** Start date: a Project date field named "Start date", created the first time someone sets one. */
+implement('PUT /items/:iid/start-date', async (c, { params, body, session }) => {
+	const s = await loadSpace(c, session, body.sid, [params.iid]);
+	const issue = requireIssue(s, params.iid);
+	const pi = requireProjectItem(s, issue);
+	let fid = s.project.fields.nodes.find((f) => f.dataType === 'DATE' && f.name.toLowerCase() === START_DATE.toLowerCase())?.id;
+	if (!fid && body.date === null) return fetchItem(s, params.iid);
+	if (!fid) {
+		const made = await s.github.graphql<{ createProjectV2Field: { projectV2Field: { id: string } } }>(DOCS.CreateField, {
+			input: { projectId: s.project.id, dataType: 'DATE', name: START_DATE }
+		});
+		fid = made.createProjectV2Field.projectV2Field.id;
+	}
+	const base = { pid: s.project.id, item: pi.id, field: fid };
+	if (body.date === null) await s.github.graphql(DOCS.ClearCustomValue, base);
+	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: { date: body.date } });
+	itemsHint(c, s.row.id, session, [params.iid]);
+	const item = await fetchItem(s, params.iid);
+	// A field made just now is not in this request's field list yet; make sure the value shows.
+	if (body.date) item.custom = { ...(item.custom ?? {}), [fid]: body.date };
+	return item;
+});
+
 implement('PUT /items/:iid/custom/:fid', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, body.sid, [params.iid]);
 	const issue = requireIssue(s, params.iid);

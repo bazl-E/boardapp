@@ -291,6 +291,8 @@ export const routes = {
 	// GitHub Project fields the space did not create (text, number, date, single select, iteration).
 	'GET /spaces/:sid/custom-fields': r({ params: Sid, response: z.object({ fields: z.array(CustomField) }) }),
 	// Sets (or with null clears) one custom field value; date as YYYY-MM-DD, single select as option id, iteration as iteration id.
+	// Start date: a Project date field "Start date", created on first use; null clears.
+	'PUT /items/:iid/start-date': r({ params: Iid, body: z.object({ sid: z.string(), date: IsoDate.nullable() }), response: Item }),
 	'PUT /items/:iid/custom/:fid': r({
 		params: z.object({ iid: z.string(), fid: z.string() }),
 		body: z.object({ sid: z.string(), value: z.union([z.string().max(1024), z.number()]).nullable() }),

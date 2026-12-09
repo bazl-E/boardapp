@@ -150,6 +150,23 @@ test.describe('item view round 3', () => {
 		await expect(row.locator('span.line-through')).toBeVisible();
 	});
 
+	test('IR-11 affects versions and start date in Details', async ({ page }) => {
+		await openPage(page, 9);
+		const details = page.getByRole('complementary', { name: 'Details' });
+		const add = details.getByRole('combobox', { name: 'Add an affects version' });
+		const first = (await add.locator('option').nth(1).textContent())!;
+		await add.selectOption({ index: 1 });
+		await expect(details.getByRole('button', { name: `Remove affects version ${first}` })).toBeVisible();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).labels.map((l: { name: string }) => l.name)).toContain(`affects:${first}`);
+		await details.getByLabel('Start date').fill('2026-12-14');
+		await details.getByLabel('Start date').blur();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).custom?.F_start).toBe('2026-12-14');
+		await page.reload();
+		await expect(page.getByRole('complementary', { name: 'Details' }).getByLabel('Start date')).toHaveValue('2026-12-14');
+		// Start date is not repeated in More fields.
+		await expect(page.getByRole('complementary', { name: 'More fields' }).getByLabel('Start date')).toHaveCount(0);
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

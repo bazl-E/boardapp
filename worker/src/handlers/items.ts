@@ -1,5 +1,6 @@
 import { DOCS } from '../gql-docs';
 import type { FieldWrite } from '@boardapp/shared/api';
+import { componentAssignee } from '@boardapp/shared/componentLead';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
 import { gh, hint, itemsHint } from '../ctx';
@@ -253,6 +254,11 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	// "Set default" on the Priorities screen: items created without a priority get the space's default.
 	const def = s.config.defaultPriority;
 	if (def && !body.fields.some((f) => f.field === 'priority') && priorities(s).some((p) => p.id === def)) body.fields = [...body.fields, { field: 'priority', value: def }];
+	// No assignee given: the lead of the item's component (Components screen) gets it.
+	if (!body.assignees?.length) {
+		const lead = componentAssignee(s.config.components, body.labels);
+		if (lead) body.assignees = [lead];
+	}
 	const repo = s.repos.find((r) => r.repo_node_id === body.repo);
 	if (!repo) throw invalid('That repository is not linked to the space');
 	const marker = reqMarker(body.clientRequestId);

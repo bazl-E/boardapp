@@ -52,8 +52,10 @@ const lc = (s: string) => s.toLowerCase();
  */
 export function isFieldLabel(name: string): boolean {
 	const n = name.toLowerCase();
-	return n === FLAG_LABEL || n.startsWith(COMPONENT_PREFIX) || n.startsWith('type:');
+	return n === FLAG_LABEL || n.startsWith(COMPONENT_PREFIX) || n.startsWith('type:') || n.startsWith(AFFECTS_PREFIX);
 }
+/** Affects versions: `affects:<version>` labels (item Details panel). */
+export const AFFECTS_PREFIX = 'affects:';
 export function displayLabels<L extends { name: string }>(labels: L[]): L[] {
 	return labels.filter((l) => !isFieldLabel(l.name));
 }
