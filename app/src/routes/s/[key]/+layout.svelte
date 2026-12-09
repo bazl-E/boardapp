@@ -62,7 +62,10 @@
 		if (!sid) return;
 		if (h.t === 'items') {
 			qc.invalidateQueries({ queryKey: qk.items(sid) });
-			for (const id of h.ids) qc.invalidateQueries({ queryKey: qk.item(id) });
+			for (const id of h.ids) {
+				qc.invalidateQueries({ queryKey: qk.item(id) });
+				qc.invalidateQueries({ queryKey: qk.comments(id) });
+			}
 			if (h.by && h.by !== ui.me?.user.login) {
 				for (const id of h.ids) flashes.set(id, h.by);
 				setTimeout(() => h.ids.forEach((id) => flashes.delete(id)), 2500);

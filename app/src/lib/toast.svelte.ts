@@ -29,6 +29,7 @@ export function errorText(e: unknown): string {
 		if (e.code === 'rate_limited') return `GitHub asked us to slow down. Try again in ${e.retryAfter ?? 60} seconds.`;
 		return e.message || `Request failed (${e.status})`;
 	}
+	if (e instanceof TypeError) return 'Could not reach the server. Check your connection and try again.';
 	if (e instanceof Error) return e.message;
 	return 'Something went wrong';
 }
