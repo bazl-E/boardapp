@@ -1,4 +1,4 @@
-import { Item, type ItemDetail } from '@boardapp/shared';
+import type { Item } from '@boardapp/shared';
 import { api } from './api';
 import { qk, replaceItem } from './queries';
 
@@ -9,45 +9,44 @@ export interface SyncCache {
 	invalidateQueries(filters: { queryKey: readonly unknown[] }): Promise<void> | void;
 }
 
-/** More hinted ids than this and one list refetch is cheaper than one request per item. */
-export const MAX_SINGLE_REFETCH = 10;
+/** At most this many ids per `GET /spaces/:sid/items?ids=` (the Worker's limit); more and the list is refetched. */
+export const MAX_SINGLE_REFETCH = 100;
 
-const fetchDetail = (sid: string, iid: string): Promise<ItemDetail> => api('GET /items/:iid', { params: { iid }, query: { sid } });
+const fetchByIds = async (sid: string, ids: string[]): Promise<Item[]> =>
+	(await api('GET /spaces/:sid/items', { params: { sid }, query: { ids: ids.join(',') } })).items;
 
 /**
- * Refetch only the given items and merge them into the cached list (REV-13). Falls back to a full list
- * refetch when there are many ids, the list is not loaded, an id is not in the list yet (a new item: its
- * place in the order is unknown) or a read fails (for example the item left the space).
- * Returns what it did, for tests and logging.
+ * Refetch only the given items with one `GET /spaces/:sid/items?ids=` and merge them into the cached list
+ * (REV-13). An id missing from the answer has left the space and is removed. Falls back to a full list
+ * refetch when there are too many ids, the list is not loaded, an id is not in the list yet (a new item: its
+ * place in the order is unknown) or the read fails. Returns what it did, for tests.
  */
 export async function refreshItems(
 	cache: SyncCache,
 	sid: string,
 	ids: string[],
-	fetchOne: (sid: string, iid: string) => Promise<ItemDetail> = fetchDetail
+	fetchMany: (sid: string, ids: string[]) => Promise<Item[]> = fetchByIds
 ): Promise<'none' | 'merged' | 'full'> {
 	const unique = [...new Set(ids)];
 	if (!unique.length) return 'none';
+	for (const id of unique) void cache.invalidateQueries({ queryKey: qk.item(id) });
 	const list = cache.getQueryData<Item[]>(qk.items(sid));
 	const full = () => {
 		void cache.invalidateQueries({ queryKey: qk.items(sid) });
 		return 'full' as const;
 	};
-	if (!list || unique.length > MAX_SINGLE_REFETCH || unique.some((id) => !list.some((x) => x.id === id))) {
-		for (const id of unique) void cache.invalidateQueries({ queryKey: qk.item(id) });
-		return full();
-	}
-	let details: ItemDetail[];
+	if (!list || unique.length > MAX_SINGLE_REFETCH || unique.some((id) => !list.some((x) => x.id === id))) return full();
+	let fresh: Item[];
 	try {
-		details = await Promise.all(unique.map((id) => fetchOne(sid, id)));
+		fresh = await fetchMany(sid, unique);
 	} catch {
 		return full();
 	}
-	for (const d of details) {
-		// Item.parse drops the detail-only fields (body, timeline, ...) so the list cache keeps its shape.
-		const item = Item.parse(d);
-		cache.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, item));
-		cache.setQueryData<ItemDetail>(qk.item(d.id), d);
-	}
+	const got = new Set(fresh.map((x) => x.id));
+	cache.setQueryData<Item[]>(qk.items(sid), (old) => {
+		let next = old?.filter((x) => got.has(x.id) || !unique.includes(x.id));
+		for (const it of fresh) next = replaceItem(next, it);
+		return next;
+	});
 	return 'merged';
 }

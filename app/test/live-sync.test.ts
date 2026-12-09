@@ -29,38 +29,44 @@ function fakeCache(items: Item[]) {
 }
 
 describe('refreshItems (REV-13)', () => {
-	it('refetches only the hinted items and merges them, keeping list positions', async () => {
+	it('refetches only the hinted items with one ?ids= request and merges them, keeping list positions', async () => {
 		server.reset();
 		const items = await fetchAllItems(sid);
 		const c = fakeCache(items);
 		const target = items[3]!;
 		server.githubEdit(target.id, { title: 'Renamed on GitHub' });
-		const fetched: string[] = [];
-		const r = await refreshItems(c, sid, [target.id, target.id], (s, iid) => {
-			fetched.push(iid);
-			return api('GET /items/:iid', { params: { iid }, query: { sid: s } });
-		});
+		server.listCalls = 0;
+		server.idCalls = 0;
+		const r = await refreshItems(c, sid, [target.id, target.id, items[4]!.id]);
 		expect(r).toBe('merged');
-		expect(fetched).toEqual([target.id]);
-		expect(c.invalidated).toEqual([]); // no full list refetch
+		expect([server.listCalls, server.idCalls]).toEqual([0, 1]);
+		expect(c.invalidated).not.toContain(JSON.stringify(qk.items(sid))); // no full list refetch
+		expect(c.invalidated).toContain(JSON.stringify(qk.item(target.id))); // the open panel rereads
 		const merged = c.list().find((x) => x.id === target.id)!;
 		expect(merged.title).toBe('Renamed on GitHub');
 		expect(merged.position).toBe(target.position);
-		expect('body' in merged).toBe(false); // detail-only fields stay out of the list
-		expect(c.detail(target.id)?.title).toBe('Renamed on GitHub');
 		expect(c.list().length).toBe(items.length);
 	});
 
-	it('falls back to a full refetch for many ids, unknown ids and failed reads', async () => {
+	it('removes an item the answer leaves out (it left the space)', async () => {
 		server.reset();
 		const items = await fetchAllItems(sid);
-		const many = fakeCache(items);
-		expect(await refreshItems(many, sid, items.slice(0, MAX_SINGLE_REFETCH + 1).map((i) => i.id))).toBe('full');
+		const c = fakeCache(items);
+		const r = await refreshItems(c, sid, [items[0]!.id, items[1]!.id], async () => [items[1]!]);
+		expect(r).toBe('merged');
+		expect(c.list().map((x) => x.id)).not.toContain(items[0]!.id);
+		expect(c.list().length).toBe(items.length - 1);
+	});
+
+	it('falls back to a full refetch for too many ids, unknown ids and failed reads', async () => {
+		server.reset();
+		const items = await fetchAllItems(sid);
+		const big = Array.from({ length: MAX_SINGLE_REFETCH + 1 }, (_, i) => ({ ...items[0]!, id: `X_${i}` }));
+		const many = fakeCache(big);
+		expect(await refreshItems(many, sid, big.map((i) => i.id))).toBe('full');
 		expect(many.invalidated).toContain(JSON.stringify(qk.items(sid)));
-		const unknown = fakeCache(items);
-		expect(await refreshItems(unknown, sid, ['I_new'])).toBe('full');
-		const failing = fakeCache(items);
-		expect(await refreshItems(failing, sid, [items[0]!.id], async () => Promise.reject(new Error('gone')))).toBe('full');
+		expect(await refreshItems(fakeCache(items), sid, ['I_new'])).toBe('full');
+		expect(await refreshItems(fakeCache(items), sid, [items[0]!.id], async () => Promise.reject(new Error('gone')))).toBe('full');
 		expect(await refreshItems(fakeCache(items), sid, [])).toBe('none');
 	});
 });

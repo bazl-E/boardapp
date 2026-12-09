@@ -8,7 +8,8 @@ type MockWin = {
 		githubEdit(iid: string, patch: Record<string, unknown>): void;
 		touch(s: unknown, it: unknown, by?: string): void;
 		failNext: string | null;
-		listCalls?: number;
+		listCalls: number;
+		idCalls: number;
 		changesCalls: number;
 	};
 };
@@ -35,12 +36,8 @@ test.describe('live updates', () => {
 		await page.evaluate(
 			([sid]) => {
 				const m = (window as unknown as MockWin).__mock;
-				const orig = m.routes['GET /spaces/:sid/items']!;
 				m.listCalls = 0;
-				m.routes['GET /spaces/:sid/items'] = (i) => {
-					m.listCalls!++;
-					return orig(i);
-				};
+				m.idCalls = 0;
 				const s = m.spaces.get(sid!)!;
 				const it = s.items.find((x) => x.key === 'APP-9')!;
 				it.title = 'Renamed by a teammate';
@@ -49,7 +46,7 @@ test.describe('live updates', () => {
 			[SID]
 		);
 		await expect(card(page, 'APP-9')).toHaveAccessibleName(/Renamed by a teammate/);
-		expect(await page.evaluate(() => (window as unknown as MockWin).__mock.listCalls)).toBe(0);
+		expect(await page.evaluate(() => [(window as unknown as MockWin).__mock.listCalls, (window as unknown as MockWin).__mock.idCalls])).toEqual([0, 1]);
 	});
 
 	test('REV-21 a preview error is shown as text, not HTML', async ({ page }) => {
