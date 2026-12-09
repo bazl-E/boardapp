@@ -25,7 +25,6 @@ test.describe('F06/F09/F10 work item panel', () => {
 	});
 
 	test('F06-E3 Escape while editing the title cancels the edit', async ({ page }) => {
-		test.fail(true, 'BUG-03: Escape unmounts the input, its blur handler then saves the draft');
 		const p = await openItem(page, 'APP-7');
 		await p.getByRole('button', { name: 'Redirect loop after the token expires' }).click();
 		await p.getByRole('textbox', { name: 'Title' }).fill('Should not be saved');

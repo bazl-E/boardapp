@@ -50,6 +50,9 @@
 		editingTitle = true;
 	}
 	async function saveTitle() {
+		// Only an open edit saves: Escape (and Enter) close the editor first, and the blur that follows
+		// when the input unmounts must not save the draft again (BUG-03).
+		if (!editingTitle) return;
 		editingTitle = false;
 		const t = titleDraft.trim();
 		if (!it || !t || t === it.title) return;
