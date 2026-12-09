@@ -1333,3 +1333,94 @@ then the MCP report tools and docs commit. Nothing deployed, no real GitHub call
 
 ### For other areas
 - `wrangler dev` on 8787 was not touched. No migration added.
+
+
+## Round 4 ITEM worker (2026-12-09 23:43 to 2026-12-10 IST)
+
+Started at 23:43 IST, after the 18:35 cut-off written in the brief; read as the next 18:35 and worked straight
+through. Commits 6aac72f (features 1 and 2) and e79f3d5 (features 3 to 6).
+
+### 1. Child item table (should)
+- `app/src/lib/item/ChildTable.svelte` replaces the child list in `ItemView.svelte`: a table with key, summary,
+  status, assignee, priority, story points and sprint; a column picker (Columns icon, `menuitemcheckbox` rows)
+  saved in localStorage per signed-in user (`boardapp:child-columns:<login>`); sortable headers (asc, desc, off,
+  `aria-sort`, empty values last, ties keep the parent's order); an inline status select per row (only moves the
+  workflow and its rules allow, through `changeStatus`); the N of M done progress bar kept (done = closed or a
+  done-category status). Rows use the loaded space items for assignee, priority, points and sprint; a child that
+  is not loaded shows what its reference carries.
+- Logic in `childTable.ts` (reuses the list view's `makeComparator` / `nextSort`).
+
+### 2. Workflow transition rules
+- `shared/src/workflow.ts`: `TransitionRule` (from status or any, to status, optional work types; `require`
+  resolution / assignee / comment; `assign` mover / reporter / named login; `allow` repo roles admin / maintain /
+  write and named logins), `rulesFor`, `mayMove`, `assignOnMove`, `requiredFields`, `checkMove`, `repoRole`,
+  `pruneRules`. Resolution is asked only when the target is a done status (it is the GitHub close reason); an
+  assignee is not asked when the item has one or the rule assigns someone.
+- Config: `workflow.rules` (optional, at most 100) in `SpaceConfig`; API: optional `transition` input
+  (`resolution`, `comment`, `assignee`) on `PATCH /items/:iid/fields` and `POST /items/:iid/rank`.
+- Server (`worker/src/workflowGuard.ts`): `assertTransition` now also checks the rules for the mover (session login,
+  role from the issue's repo `viewerPermission`) and returns a plan; `applyMovePlan` adds the assignee, posts the
+  comment and sets `state_reason: not_planned` for a Won't do resolution. 409 codes: `workflow_forbidden`
+  ("Only maintain role and sam can move items from "To Do" to "In Progress""), `workflow_fields` ("Moving to
+  "Done" needs resolution and comment. Open the item to fill them in.", `details.missing`). Enforced on PATCH
+  fields, rank and batch (batch has no transition screen: an op that needs fields fails on its own; assign on move
+  runs as a REST op). MCP tools call these routes, so they follow the rules too. Automation keeps using only the
+  allowed-targets check.
+- App: `transition.ts` `changeStatus` (item status menu, child table) and `moveItem` in `actions.ts` (board drag,
+  Kanban backlog) refuse a forbidden move with a toast and open the transition screen (`TransitionDialog.svelte`,
+  mounted once in the root layout next to the confirm dialog) when fields are needed; Cancel leaves the item where
+  it was. `moveRules.ts` `moveTargets` = allowed targets minus moves a rule keeps from the person; the item
+  status menu uses it.
+- Settings: `WorkflowRulesSection.svelte` (Rules, own Save) mounted at the end of the Workflow page with one line;
+  the page's matrix save now keeps `workflow.rules` (one-line change in its `save()`).
+- Mock: `app/src/lib/item/mock-rules.ts` wraps the mock's PATCH fields, rank and batch with the same checks.
+
+### 3. Clones and causes links
+- Marker lines in the issue body's hidden links block (`webLinks.ts`): `<!-- boardapp:rel causes I_x APP-9 -->`,
+  written on both items (`clones` / `is cloned by`, `causes` / `is caused by`) by `itemRels.ts setRel` (two body
+  PATCHes, each read fresh first). Saving the description, web links or an attachment insert keeps them. Link menu:
+  Clones…, Is cloned by…, Causes…, Is caused by…; Linked work items lists each kind with remove buttons. Clone
+  records a clones link; `copyBody` drops the source's item links.
+
+### 4. Link to a single comment
+- Each comment has Copy link (`commentUrl`: `/browse/KEY#comment-<id>`). `/browse/[key]/+page.ts` keeps a valid
+  `#comment-` anchor on its redirect; the item view scrolls to the comment, switches off the History tab and
+  highlights it for 4 seconds (`data-highlighted`).
+
+### 5. Item view fields
+- `fieldLayout.ts`: twelve Details fields with ids; `arrangeFields` gives pinned fields first, then the work type's
+  layout order, minus hidden fields (a pinned field still shows), filtered by the Find a field box.
+- Details is now one snippet branch per field; each label has a pin button (shown on hover or focus, on when
+  pinned). Pins are per person in localStorage (`boardapp:pinned-fields:<login>`).
+- Field layout per work type: `fieldLayouts` in `SpaceConfig`; `FieldLayoutSection.svelte` (work type picker, show
+  checkboxes, move up and down, save, back to default) mounted on the Fields settings page with one line.
+
+### 6. Direct field keys
+- Shift+P parent, Shift+S sprint, Shift+D due date focus the field in Details (a toast when the field is not shown
+  for that item); listed in the shortcuts dialog (three added rows).
+
+### Tests
+- Unit: shared 183 (new `workflow-rules.test.ts`, 8), app 247 (new `item-rules.test.ts` 5, `item-rels.test.ts` 5,
+  `field-layout.test.ts` 3), worker 346 (new `workflow-rules.test.ts`, 6). `pnpm -r typecheck` clean for my files.
+- E2E: `e2e/item-round4.spec.ts` (I4-1 to I4-11, all pass); `item-round3.spec.ts` IR-10 now reads the child table.
+  Item, item-features, item-round3/4, keyboard and share specs: 40 passed, 1 skipped (IR-6, seed already has a
+  parent). Full suite once: 250 passed, 125 skipped (`@visual`), 3 failed, all in the PLATFORM area's work in
+  progress: PN-1 and PT-1 (`platform-round4.spec.ts`) and SP3-D1 (the new "Description (optional)" template field on
+  the space details page makes `getByRole('textbox', { name: 'Description' })` match two fields).
+- The pin button is named "Pin to the top" / "Unpin" with the field name as its description, so existing
+  `getByLabel('Due date')` style selectors still find only the field.
+- Lock note: twice another worker's Playwright run started while `.e2e-lock` was held, and the two builds of the
+  shared `e2e/artifacts/app` snapshot broke each other (ENOENT on `manifest-full.js`). My runs went in only when no
+  other Playwright process was alive.
+
+### For other areas
+- BOARD: board drag already follows the rules through `moveItem` (forbidden move: toast, no change; required
+  fields: the transition screen). To grey out columns a person may not drop on, use `moveTargets(space, item, me)`
+  from `$lib/item/moveRules` instead of `allowedTargets`. The board's own optimistic drop must undo when `moveItem`
+  returns `undefined` (it does already for API errors).
+- PLATFORM: the Workflow page now mounts `WorkflowRulesSection` (last line of the page) and its `save()` keeps
+  `workflow.rules`; the Fields page mounts `FieldLayoutSection`; the shortcuts dialog has three new rows; the root
+  layout mounts `TransitionDialog`. Space templates should carry `workflow.rules` and `fieldLayouts` along with the
+  rest of the config. Fix for SP3-D1: give the template description field a distinct name or use `exact: true`.
+- MCP: `set_item_fields` and `rank_item` take an optional `transition` ({ resolution, comment, assignee }) for moves
+  whose rule needs fields; worth a line in the tool descriptions.

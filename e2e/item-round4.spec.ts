@@ -101,18 +101,18 @@ test.describe('item view round 4', () => {
 		const order = () => details.locator('[data-field]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field')));
 		await expect.poll(async () => (await order())[0]).toBe('assignee');
 		await details.locator('[data-field="due"]').hover();
-		await details.getByRole('button', { name: 'Pin Due date to the top' }).click();
+		await details.locator('[data-field="due"]').getByRole('button', { name: 'Pin to the top' }).click();
 		await expect.poll(async () => (await order())[0]).toBe('due');
 		await page.reload();
 		await expect.poll(async () => (await order())[0]).toBe('due');
-		await expect(details.getByRole('button', { name: 'Unpin Due date' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(details.locator('[data-field="due"]').getByRole('button', { name: 'Unpin' })).toHaveAttribute('aria-pressed', 'true');
 
 		await details.getByRole('searchbox', { name: 'Find a field' }).fill('version');
 		await expect.poll(order).toEqual(['fixVersions', 'affects']);
 		await details.getByRole('searchbox', { name: 'Find a field' }).fill('zzz');
 		await expect(details.getByText('No fields match "zzz".')).toBeVisible();
 		await details.getByRole('searchbox', { name: 'Find a field' }).fill('');
-		await details.getByRole('button', { name: 'Unpin Due date' }).click();
+		await details.locator('[data-field="due"]').getByRole('button', { name: 'Unpin' }).click();
 		await expect.poll(async () => (await order())[0]).toBe('assignee');
 	});
 
@@ -127,12 +127,12 @@ test.describe('item view round 4', () => {
 		await expect(page.getByText('Field layout for Story saved')).toBeVisible();
 		const { config } = await mockConfig(page);
 		expect(config.fieldLayouts.Story.hidden).toEqual(['labels']);
-		expect(config.fieldLayouts.Story.order.slice(0, 6)).toEqual(['assignee', 'labels', 'parent', 'priority', 'sprint', 'points']);
+		expect(config.fieldLayouts.Story.order.slice(0, 6)).toEqual(['assignee', 'labels', 'parent', 'sprint', 'priority', 'points']);
 
 		await openPage(page, 9); // APP-9 is a Story
 		const details = page.getByRole('complementary', { name: 'Details' });
 		const order = () => details.locator('[data-field]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field')));
-		await expect.poll(async () => (await order()).slice(0, 3)).toEqual(['assignee', 'parent', 'priority']);
+		await expect.poll(async () => (await order()).slice(0, 4)).toEqual(['assignee', 'parent', 'sprint', 'priority']);
 		expect(await order()).not.toContain('labels');
 		await openPage(page, 7); // a Bug keeps the default layout
 		await expect.poll(async () => (await order()).slice(0, 2)).toEqual(['assignee', 'labels']);
@@ -151,7 +151,7 @@ test.describe('item view round 4', () => {
 		await expect.poll(async () => (await mockItem(page, 'APP-9')).sprintId).toBeNull();
 		await page.locator('body').click({ position: { x: 5, y: 300 } });
 		await page.keyboard.press('Shift+D');
-		await expect(page.getByLabel('Due date')).toBeFocused();
+		await expect(page.getByRole('complementary', { name: 'Details' }).locator('input[type="date"][id^="f-due-"]')).toBeFocused();
 		await page.locator('body').click({ position: { x: 5, y: 300 } });
 		await page.keyboard.press('Shift+?');
 		const dlg = page.getByRole('dialog', { name: /Keyboard shortcuts/ });

@@ -785,7 +785,8 @@
 
 {#snippet pinBtn(f: FieldId)}
 	{@const on = pinnedFields.includes(f)}
-	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? `Unpin ${fieldLabel(f)}` : `Pin ${fieldLabel(f)} to the top`} title={on ? 'Unpin' : 'Pin to the top'} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
+	<!-- The field name is the description, not the label, so "Due date" still names only the field itself. -->
+	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? 'Unpin' : 'Pin to the top'} aria-description={fieldLabel(f)} title={`${on ? 'Unpin' : 'Pin'} ${fieldLabel(f)}`} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
 {/snippet}
 
 {#snippet detailField(f: FieldId)}
