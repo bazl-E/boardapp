@@ -15,8 +15,8 @@ test.describe('states', () => {
 		await expect(column(page, 'To Do')).toBeVisible();
 		await expect(page.getByText('Drop work here')).toHaveCount(4);
 		await page.goto(`/s/${SPACE}/backlog`);
-		await expect(page.getByText('The backlog is empty. Create work to plan it.')).toBeVisible();
-		await expect(page.getByRole('region', { name: 'APP Sprint 1' })).toContainText('(0 items)');
+		await expect(page.getByTestId('empty-backlog')).toBeVisible();
+		await expect(page.getByRole('region', { name: 'APP Sprint 1' })).toContainText('(0 work items)');
 	});
 
 	test('ST-3 scrum board with no active sprint links to the backlog', async ({ page }) => {

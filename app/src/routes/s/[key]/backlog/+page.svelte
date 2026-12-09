@@ -17,6 +17,12 @@
 	import FilterBar from '$lib/filters/FilterBar.svelte';
 	import Row from '$lib/backlog/Row.svelte';
 	import BulkBar from '$lib/backlog/BulkBar.svelte';
+	import ContextMenu, { type CtxItem } from '$lib/board/ContextMenu.svelte';
+	import Avatar from '$lib/ui/Avatar.svelte';
+	import { ROW_FIELDS, loadBacklogView, saveBacklogView, sendToOps, workload, type BacklogView, type EditField, type RowField } from '$lib/backlog/bulk';
+	import { runBatch } from '$lib/batch';
+	import { encodeFilter, toggleIn } from '$lib/filterUrl';
+	import { toast } from '$lib/toast.svelte';
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
 	import { stepItem } from '$lib/item/jk';
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
@@ -27,7 +33,7 @@
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
-	import { ChevronDown, ChevronRight, Ellipsis, Plus } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Ellipsis, Plus, Settings2, TrendingUp } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -76,11 +82,13 @@
 		void lists;
 		tick().then(() => rendered++);
 	});
+	// Estimation: story points, or item counts when the board estimates by count (inventory 17).
+	const byCount = $derived(space.config.boards[0]?.estimation === 'count');
 	const totals = (sprintId: string | null) => {
 		const all = scope.filter((i) => (sprintId ? i.sprintId === sprintId : !i.sprintId));
 		// Jira's sprint header shows story points per status category: to do, in progress, done.
 		const cat = (i: Item) => space.statuses.find((s) => s.id === i.statusId)?.category ?? 'todo';
-		const pts = (c: string) => all.filter((i) => cat(i) === c).reduce((n, i) => n + (i.points ?? 0), 0);
+		const pts = (c: string) => all.filter((i) => cat(i) === c).reduce((n, i) => n + (byCount ? 1 : (i.points ?? 0)), 0);
 		return {
 			count: all.length,
 			points: all.reduce((n, i) => n + (i.points ?? 0), 0),
@@ -224,6 +232,116 @@
 		}
 	}
 
+	/* view settings, panels and insights (remembered in this browser) */
+	let view = $state<BacklogView>({ hidden: [], epicPanel: false, versionPanel: false, insights: false });
+	$effect(() => {
+		view = loadBacklogView();
+	});
+	function setView(p: Partial<BacklogView>) {
+		view = { ...view, ...p };
+		saveBacklogView(view);
+	}
+	const ROW_LABEL: Record<RowField, string> = { type: 'Work type', epic: 'Epic', labels: 'Labels', status: 'Status', estimate: 'Estimate', priority: 'Priority', assignee: 'Assignee' };
+	const people = $derived([...new Map(scope.flatMap((i) => i.assignees).map((a) => [a.login, a])).values()]);
+	const epicList = $derived([...epics.values()].sort(byPosition));
+	const versions = $derived([...new Set(scope.map((i) => i.milestone).filter((m): m is string => !!m))].sort());
+	function setFilter(p: Partial<typeof filter>) {
+		const sp = encodeFilter({ ...filter, ...p }, new URLSearchParams(page.url.search));
+		const qs = sp.toString();
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+	const focusSprint = $derived(sprints.find((s) => s.state === 'active') ?? sprints[0]);
+	const focusItems = $derived(focusSprint ? scope.filter((i) => i.sprintId === focusSprint.id) : []);
+	const loads = $derived(workload(focusItems, byCount));
+
+	/* epic panel: create an epic */
+	let newEpic = $state('');
+	async function createEpic() {
+		const title = newEpic.trim();
+		if (!title || !ctx.sid) return;
+		newEpic = '';
+		try {
+			const item = await api('POST /spaces/:sid/items', {
+				params: { sid: ctx.sid },
+				body: { repo: space.config.defaultRepo || space.repos[0]!.id, type: 'Epic', title, fields: [], clientRequestId: newRequestId() }
+			});
+			qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, item));
+		} catch (e) {
+			toastError(e, 'Could not create the epic');
+		}
+	}
+
+	/* select all in a sprint or the backlog */
+	function selectAll(cid: string, on: boolean) {
+		for (const it of lists[cid] ?? []) {
+			if (on) selected.add(it.id);
+			else selected.delete(it.id);
+		}
+	}
+
+	/* inline edit (inventory 8) */
+	let editing = $state<{ id: string; field: EditField } | null>(null);
+	async function saveEdit(it: Item, field: EditField, value: string | number | null) {
+		editing = null;
+		const sid = ctx.sid;
+		if (!sid) return;
+		try {
+			let r: Item | undefined;
+			if (field === 'title') r = await api('PATCH /items/:iid', { params: { iid: it.id }, body: { sid, title: String(value) } });
+			else if (field === 'assignee') r = await api('PATCH /items/:iid', { params: { iid: it.id }, body: { sid, assignees: value ? [String(value)] : [] } });
+			else if (field === 'priority') r = await api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid, field: 'priority', value: value as string | null } });
+			else if (field === 'points') r = await api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid, field: 'points', value: value as number | null } });
+			else {
+				if (it.parentId === value) return;
+				if (it.parentId) await api('DELETE /items/:iid/children/:cid', { params: { iid: it.parentId, cid: it.id }, query: { sid } });
+				if (value) await api('POST /items/:iid/children', { params: { iid: String(value) }, body: { sid, childId: it.id } });
+				qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.map((x) => (x.id === it.id ? { ...x, parentId: (value as string | null) ?? null } : x)));
+			}
+			if (r) qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, { ...r!, position: it.position }));
+		} catch (e) {
+			toastError(e, `Could not change ${it.key}`);
+		}
+	}
+
+	/* right-click menu (inventory 42) */
+	let menu = $state<{ x: number; y: number; item: Item } | null>(null);
+	async function sendOne(it: Item, where: 'top' | 'bottom') {
+		if (!ctx.sid) return;
+		try {
+			await runBatch(ctx.sid, sendToOps(scope, new Set([it.id]), where), () => {});
+			await qc.invalidateQueries({ queryKey: qk.items(ctx.sid) });
+			toast(`${it.key} sent to the ${where}`, 'success');
+		} catch (e) {
+			toastError(e, `Could not move ${it.key}`);
+		}
+	}
+	async function moveOne(it: Item, sprintId: string | null) {
+		if (!ctx.sid) return;
+		try {
+			const r = await api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid: ctx.sid, field: 'sprint', value: sprintId } });
+			qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, { ...r, position: it.position }));
+		} catch (e) {
+			toastError(e, `Could not move ${it.key}`);
+		}
+	}
+	function menuItems(it: Item): CtxItem[] {
+		const edit = (field: EditField) => () => (editing = { id: it.id, field });
+		const w = ctx.canWrite;
+		return [
+			{ label: 'Open', onclick: () => goto(`/s/${ctx.key}/item/${it.number}`) },
+			{ label: 'Copy link', onclick: () => navigator.clipboard?.writeText(`${location.origin}/browse/${it.key}`).then(() => toast('Link copied')).catch(() => {}) },
+			{ label: 'Edit summary', onclick: edit('title'), disabled: !w, separator: true },
+			{ label: 'Change assignee', onclick: edit('assignee'), disabled: !w },
+			{ label: 'Change priority', onclick: edit('priority'), disabled: !w },
+			{ label: 'Change parent', onclick: edit('parent'), disabled: !w },
+			{ label: 'Change estimate', onclick: edit('points'), disabled: !w },
+			{ label: 'Send to top', onclick: () => sendOne(it, 'top'), disabled: !w, separator: true },
+			{ label: 'Send to bottom', onclick: () => sendOne(it, 'bottom'), disabled: !w },
+			...sprints.filter((sp) => sp.id !== it.sprintId).map((sp) => ({ label: `Move to ${sp.title}`, onclick: () => moveOne(it, sp.id), disabled: !w })),
+			...(it.sprintId ? [{ label: 'Move to backlog', onclick: () => moveOne(it, null), disabled: !w }] : [])
+		];
+	}
+
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selected.size && !panelItem) selected.clear();
 		const next = stepItem(e, flat, panelItem);
@@ -239,9 +357,85 @@
 <svelte:head><title>Backlog · {space.name} · boardapp</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-auto px-4 pt-3 pb-24 max-sm:px-2">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
 	<h1 class="text-xl">Backlog</h1>
-	<FilterBar {space} items={scope} shown={visible.length} showSprints />
+	<div class="flex flex-wrap items-start gap-2">
+		<div class="min-w-0 flex-1">
+			<FilterBar {space} items={scope} shown={visible.length} showSprints>
+				{#snippet lead()}
+					<Menu label="Version" triggerClass="btn btn-sm {filter.versions?.length ? 'bg-selected text-link' : 'btn-subtle'}" width="w-56">
+						{#snippet trigger()}Version{filter.versions?.length ? ` (${filter.versions.length})` : ''} <ChevronDown size={14} />{/snippet}
+						{#snippet children()}
+							{#each versions as v (v)}
+								<label class="menu-item cursor-pointer"><input type="checkbox" checked={filter.versions?.includes(v) ?? false} onchange={() => setFilter({ versions: toggleIn(filter.versions, v) })} />{v}</label>
+							{/each}
+							<label class="menu-item cursor-pointer"><input type="checkbox" checked={filter.versions?.includes('none') ?? false} onchange={() => setFilter({ versions: toggleIn(filter.versions, 'none') })} />No version</label>
+						{/snippet}
+					</Menu>
+					<Menu label="Epic" triggerClass="btn btn-sm {filter.parents?.length ? 'bg-selected text-link' : 'btn-subtle'}" width="w-64">
+						{#snippet trigger()}Epic{filter.parents?.length ? ` (${filter.parents.length})` : ''} <ChevronDown size={14} />{/snippet}
+						{#snippet children()}
+							{#each epicList as e (e.id)}
+								<label class="menu-item cursor-pointer"><input type="checkbox" checked={filter.parents?.includes(e.id) ?? false} onchange={() => setFilter({ parents: toggleIn(filter.parents, e.id) })} /><span class="truncate">{e.key} {e.title}</span></label>
+							{/each}
+							<label class="menu-item cursor-pointer"><input type="checkbox" checked={filter.parents?.includes('none') ?? false} onchange={() => setFilter({ parents: toggleIn(filter.parents, 'none') })} />No epic</label>
+						{/snippet}
+					</Menu>
+				{/snippet}
+			</FilterBar>
+		</div>
+		<div class="mt-2 flex shrink-0 items-center gap-1">
+			<button class="btn btn-sm {view.insights ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={view.insights} onclick={() => setView({ insights: !view.insights })}><TrendingUp size={14} /> Insights</button>
+			<Menu label="View settings" align="right" triggerClass="icon-btn size-8" width="w-56">
+				{#snippet trigger()}<Settings2 size={16} />{/snippet}
+				{#snippet children()}
+					<div class="px-3 pt-1 text-xs font-semibold text-muted">Fields on rows</div>
+					{#each ROW_FIELDS as rf (rf)}
+						<label class="menu-item cursor-pointer"><input type="checkbox" checked={!view.hidden.includes(rf)} onchange={() => setView({ hidden: view.hidden.includes(rf) ? view.hidden.filter((x) => x !== rf) : [...view.hidden, rf] })} />{ROW_LABEL[rf]}</label>
+					{/each}
+					<div class="px-3 pt-2 text-xs font-semibold text-muted">Panels</div>
+					<label class="menu-item cursor-pointer"><input type="checkbox" checked={view.epicPanel} onchange={() => setView({ epicPanel: !view.epicPanel })} />Epic panel</label>
+					<label class="menu-item cursor-pointer"><input type="checkbox" checked={view.versionPanel} onchange={() => setView({ versionPanel: !view.versionPanel })} />Version panel</label>
+				{/snippet}
+			</Menu>
+			<Menu label="Backlog actions" align="right" triggerClass="icon-btn size-8" width="w-52">
+				{#snippet trigger()}<Ellipsis size={16} />{/snippet}
+				{#snippet children(close)}
+					{#if ctx.canWrite}<button role="menuitem" class="menu-item w-full" onclick={() => { close(); createSprint(); }}>Create sprint</button>{/if}
+					<a role="menuitem" class="menu-item" href={`/s/${ctx.key}/settings/board`}>Board settings</a>
+					<button role="menuitem" class="menu-item w-full" onclick={() => { close(); for (const c of containers) collapsed.add(c.id); }}>Collapse all</button>
+					<button role="menuitem" class="menu-item w-full" onclick={() => { close(); collapsed.clear(); }}>Expand all</button>
+				{/snippet}
+			</Menu>
+		</div>
+	</div>
+
+	{#if view.insights}
+		<section class="mb-3 grid gap-3 rounded-md border border-line p-3 sm:grid-cols-2" aria-label="Insights">
+			<div>
+				<h2 class="mb-1 text-sm font-semibold">Sprint progress{focusSprint ? `: ${focusSprint.title}` : ''}</h2>
+				{#if focusSprint}
+					{@const t = totals(focusSprint.id)}
+					{@const sum = t.byCat.todo + t.byCat.inprogress + t.byCat.done}
+					<div class="flex h-2 overflow-hidden rounded-pill bg-btn-secondary" role="img" aria-label={`${t.byCat.done} of ${sum} ${byCount ? 'items' : 'points'} done`}>
+						<span class="bg-success" style="width:{sum ? (t.byCat.done / sum) * 100 : 0}%"></span>
+						<span class="bg-accent" style="width:{sum ? (t.byCat.inprogress / sum) * 100 : 0}%"></span>
+					</div>
+					<p class="mt-1 text-xs text-muted">{t.byCat.done} done, {t.byCat.inprogress} in progress, {t.byCat.todo} to do ({byCount ? 'items' : 'story points'})</p>
+				{:else}<p class="text-sm text-muted">No open sprint.</p>{/if}
+			</div>
+			<div>
+				<h2 class="mb-1 text-sm font-semibold">Workload by assignee</h2>
+				<ul class="flex flex-col gap-1" aria-label="Workload by assignee">
+					{#each loads as l (l.user?.login ?? '')}
+						<li class="flex items-center gap-2 text-sm">
+							<Avatar user={l.user} size={20} /><span class="min-w-0 flex-1 truncate">{l.user ? (l.user.name ?? l.user.login) : 'Unassigned'}</span>
+							<span class="tabular-nums text-muted">{l.value} {byCount ? (l.value === 1 ? 'item' : 'items') : 'pts'}</span>
+						</li>
+					{:else}<li class="text-sm text-muted">Nothing planned yet.</li>{/each}
+				</ul>
+			</div>
+		</section>
+	{/if}
 
 	{#if ctx.itemsLoading}
 		<div class="flex flex-col gap-2" aria-busy="true">{#each [1, 2, 3, 4, 5] as i (i)}<div class="skeleton h-10"></div>{/each}</div>
@@ -251,12 +445,50 @@
 			<button class="btn btn-secondary" onclick={() => ctx.refetchItems()}>Try again</button>
 		</div>
 	{:else}
-		<div class="flex flex-col gap-4">
+		<div class="flex gap-3 max-md:flex-col">
+		{#if view.epicPanel || view.versionPanel}
+			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full" aria-label="Backlog panels">
+				{#if view.epicPanel}
+					<section class="rounded-md border border-line p-2" aria-label="Epics">
+						<h2 class="px-1 pb-1 text-sm font-semibold">Epics</h2>
+						<button class="menu-item w-full {!filter.parents?.length ? 'text-link' : ''}" onclick={() => setFilter({ parents: undefined })}>All work</button>
+						{#each epicList as e (e.id)}
+							{@const kids = scope.filter((i) => i.parentId === e.id)}
+							{@const done = kids.filter((i) => i.state === 'CLOSED').length}
+							<button class="menu-item w-full flex-col items-start gap-0.5 {filter.parents?.includes(e.id) ? 'bg-selected text-link' : ''}" aria-pressed={filter.parents?.includes(e.id) ?? false} onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}>
+								<span class="w-full truncate text-left">{e.title}</span>
+								<span class="h-1 w-full overflow-hidden rounded-pill bg-btn-secondary"><span class="block h-full bg-success" style="width:{kids.length ? (done / kids.length) * 100 : 0}%"></span></span>
+								<span class="text-xs text-muted">{e.key} · {done} of {kids.length} done</span>
+							</button>
+						{/each}
+						<button class="menu-item w-full {filter.parents?.includes('none') ? 'bg-selected text-link' : ''}" onclick={() => setFilter({ parents: filter.parents?.includes('none') ? undefined : ['none'] })}>Work without an epic</button>
+						{#if ctx.canWrite}
+							<form class="mt-1" onsubmit={(e) => { e.preventDefault(); createEpic(); }}>
+								<input class="input h-7 text-sm" placeholder="+ New epic, press Enter" aria-label="New epic name" bind:value={newEpic} />
+							</form>
+						{/if}
+					</section>
+				{/if}
+				{#if view.versionPanel}
+					<section class="rounded-md border border-line p-2" aria-label="Versions">
+						<h2 class="px-1 pb-1 text-sm font-semibold">Versions</h2>
+						<button class="menu-item w-full {!filter.versions?.length ? 'text-link' : ''}" onclick={() => setFilter({ versions: undefined })}>All versions</button>
+						{#each versions as v (v)}
+							<button class="menu-item w-full {filter.versions?.includes(v) ? 'bg-selected text-link' : ''}" aria-pressed={filter.versions?.includes(v) ?? false} onclick={() => setFilter({ versions: filter.versions?.includes(v) ? undefined : [v] })}>{v}</button>
+						{:else}<p class="px-2 text-xs text-muted">No versions yet. Add them on the Releases tab.</p>{/each}
+					</section>
+				{/if}
+			</aside>
+		{/if}
+		<div class="flex min-w-0 flex-1 flex-col gap-4">
 			{#each containers as c (c.id)}
 				{@const t = totals(c.sprint ? c.id : null)}
 				{@const open = !collapsed.has(c.id)}
+				{@const ids = (lists[c.id] ?? []).filter((x) => !x.isDndShadowItem)}
+				{@const allOn = ids.length > 0 && ids.every((x) => selected.has(x.id))}
 				<section class="rounded-md bg-sunken p-2" aria-labelledby={`h-${c.id}`}>
 					<header class="flex flex-wrap items-center gap-2 px-1 pb-2">
+						<input type="checkbox" class="ml-1" aria-label={`Select all in ${c.sprint ? c.sprint.title : 'Backlog'}`} checked={allOn} indeterminate={!allOn && ids.some((x) => selected.has(x.id))} disabled={!ids.length} onchange={() => selectAll(c.id, !allOn)} />
 						<button class="icon-btn size-6" aria-expanded={open} aria-label={open ? 'Collapse' : 'Expand'} onclick={() => (open ? collapsed.add(c.id) : collapsed.delete(c.id))}>
 							{#if open}<ChevronDown size={16} />{:else}<ChevronRight size={16} />{/if}
 						</button>
@@ -265,13 +497,13 @@
 							<span class="text-sm text-muted">{fmtDate(c.sprint.startDate)} to {fmtDate(sprintEnd(c.sprint))}</span>
 							{#if c.sprint.state === 'active'}<span class="rounded-xs bg-success-subtle px-1.5 text-xs font-semibold text-success-text">Active</span>{/if}
 						{/if}
-						<span class="text-sm text-muted">({t.count} {t.count === 1 ? 'item' : 'items'})</span>
+						<span class="text-sm text-muted">({t.count} work {t.count === 1 ? 'item' : 'items'})</span>
 						<span class="ml-auto flex items-center gap-2">
-							<span class="sr-only">{t.points} pts</span>
-							<span class="flex gap-1" aria-label={`Story points: ${t.byCat.todo} to do, ${t.byCat.inprogress} in progress, ${t.byCat.done} done`} role="img">
-								<span class="min-w-6 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums" title="To do (story points)">{t.byCat.todo}</span>
-								<span class="min-w-6 rounded-pill bg-accent-subtle px-1.5 text-center text-xs text-link tabular-nums" title="In progress (story points)">{t.byCat.inprogress}</span>
-								<span class="min-w-6 rounded-pill bg-success-subtle px-1.5 text-center text-xs text-success-text tabular-nums" title="Done (story points)">{t.byCat.done}</span>
+							<span class="sr-only">{byCount ? `${t.count} items` : `${t.points} pts`}</span>
+							<span class="flex gap-1" aria-label={`${byCount ? 'Work items' : 'Story points'}: ${t.byCat.todo} to do, ${t.byCat.inprogress} in progress, ${t.byCat.done} done`} role="img">
+								<span class="min-w-6 rounded-pill bg-btn-secondary px-1.5 text-center text-xs tabular-nums" title={`To do (${byCount ? 'work items' : 'story points'})`}>{t.byCat.todo}</span>
+								<span class="min-w-6 rounded-pill bg-accent-subtle px-1.5 text-center text-xs text-link tabular-nums" title={`In progress (${byCount ? 'work items' : 'story points'})`}>{t.byCat.inprogress}</span>
+								<span class="min-w-6 rounded-pill bg-success-subtle px-1.5 text-center text-xs text-success-text tabular-nums" title={`Done (${byCount ? 'work items' : 'story points'})`}>{t.byCat.done}</span>
 							</span>
 							{#if ctx.canWrite}
 								{#if c.sprint?.state === 'future'}
@@ -338,18 +570,26 @@
 											selected={selected.has(it.id)}
 											active={panelItem?.id === it.id}
 											flashBy={ctx.flashes.get(it.id)}
-											epic={it.parentId ? epics.get(it.parentId) : undefined}
-											onclick={(e) => onRow(it, e)}
-										/>
+												epic={it.parentId ? epics.get(it.parentId) : undefined}
+												onclick={(e) => onRow(it, e)}
+												hidden={view.hidden}
+												oncontextmenu={(e) => { e.preventDefault(); menu = { x: e.clientX, y: e.clientY, item: it }; }}
+												editing={editing?.id === it.id ? editing.field : null}
+												epics={epicList}
+												{people}
+												onedit={(field) => ctx.canWrite && (editing = { id: it.id, field })}
+												onsave={(field, v) => saveEdit(it, field, v)}
+												oncancel={() => (editing = null)}
+											/>
 									{/if}
 								</div>
 							{/each}
 						</div>
-						{#if (lists[c.id] ?? []).length === 0}
-							<p class="px-2 py-3 text-center text-sm text-muted">
-								{c.sprint ? 'Plan this sprint: drag work here from the backlog.' : 'The backlog is empty. Create work to plan it.'}
-							</p>
-						{/if}
+							{#if (lists[c.id] ?? []).length === 0}
+								<div class="mt-1 rounded-sm border-2 border-dashed border-line px-3 py-4 text-center text-sm text-muted" data-testid={`empty-${c.sprint ? 'sprint' : 'backlog'}`}>
+									{c.sprint ? 'Nothing planned yet. Drag work here from the backlog, or create it below.' : 'The backlog is empty. Work you create shows up here, ready to plan into a sprint.'}
+								</div>
+							{/if}
 						{#if ctx.canWrite}
 							{#if creatingIn === c.id}
 								<form class="mt-1" onsubmit={(e) => { e.preventDefault(); inlineCreate(c.id); }}>
@@ -364,11 +604,16 @@
 				</section>
 			{/each}
 		</div>
+		</div>
 	{/if}
 </div>
 
 {#if ctx.sid}
-	<BulkBar sid={ctx.sid} {space} {selected} people={[...new Map(scope.flatMap((i) => i.assignees).map((a) => [a.login, a])).values()]} />
+	<BulkBar sid={ctx.sid} {space} {selected} {people} items={scope} canDelete={ctx.isAdmin} />
+{/if}
+
+{#if menu}
+	<ContextMenu x={menu.x} y={menu.y} label={`${menu.item.key} actions`} items={menuItems(menu.item)} onclose={() => (menu = null)} />
 {/if}
 
 {#if panelItem && ctx.sid}

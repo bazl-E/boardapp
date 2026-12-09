@@ -5,7 +5,7 @@ import { test, expect, gotoBacklog, row, cardKeys, mockItem, drag, SPACE } from 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
 /** An empty sprint's drop area: the list right above its "Plan this sprint" hint. */
-const emptyZone = (sprint: Locator) => sprint.getByText('Plan this sprint: drag work here from the backlog.').locator('xpath=preceding-sibling::div[1]');
+const emptyZone = (sprint: Locator) => sprint.getByTestId('empty-sprint').locator('xpath=preceding-sibling::div[1]');
 
 async function completeSprint1(page: Page, dest: 'Backlog' | 'APP Sprint 2' | 'A new sprint') {
 	await region(page, 'APP Sprint 1').getByRole('button', { name: 'Complete sprint' }).click();
@@ -23,8 +23,8 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		const s1 = region(page, 'APP Sprint 1');
 		await expect(s1.getByText('Active')).toBeVisible();
 		// Sub-tasks are not rows: the active sprint shows APP-4 to APP-12.
-		await expect(s1).toContainText('(9 items)');
-		await expect(region(page, 'Backlog')).toContainText('(6 items)');
+		await expect(s1).toContainText('(9 work items)');
+		await expect(region(page, 'Backlog')).toContainText('(6 work items)');
 		await expect(row(region(page, 'Backlog'), 'APP-19')).toBeVisible();
 		await expect(region(page, 'APP Sprint 2').getByRole('button', { name: 'Start sprint' })).toBeDisabled();
 	});
@@ -34,16 +34,16 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await region(page, 'Backlog').getByRole('button', { name: 'Create sprint' }).click();
 		const s4 = region(page, 'APP Sprint 4');
 		await expect(s4).toBeVisible();
-		await expect(s4).toContainText('(0 items)');
+		await expect(s4).toContainText('(0 work items)');
 		await drag(page, row(region(page, 'Backlog'), 'APP-19'), emptyZone(s4));
 		await expect(row(s4, 'APP-19')).toBeVisible();
-		await expect(s4).toContainText('(1 item)');
+		await expect(s4).toContainText('(1 work item)');
 		const it = await mockItem(page, 'APP-19');
 		expect(it.sprintId).toMatch(/^it_/);
 		expect(it.sprintId).not.toBe('it_2');
 		// A second item, dropped below the first.
 		await drag(page, row(region(page, 'Backlog'), 'APP-20'), row(s4, 'APP-19'), 'bottom');
-		await expect(s4).toContainText('(2 items)');
+		await expect(s4).toContainText('(2 work items)');
 	});
 
 	test('F04-H2 drag rows to rank within the backlog', async ({ page }) => {
@@ -62,7 +62,7 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await completeSprint1(page, 'Backlog');
 		await expect(region(page, 'APP Sprint 1')).toBeHidden();
 		await expect(row(region(page, 'Backlog'), 'APP-7')).toBeVisible();
-		await expect(region(page, 'Backlog')).toContainText('(14 items)');
+		await expect(region(page, 'Backlog')).toContainText('(14 work items)');
 		expect((await mockItem(page, 'APP-4')).sprintId).toBe('it_1'); // done work stays in the closed sprint
 		await page.goto(`/s/${SPACE}/board`);
 		await expect(page.getByRole('heading', { name: 'No sprint is running' })).toBeVisible();
@@ -75,7 +75,7 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		const s3 = region(page, 'APP Sprint 3');
 		await expect(s3).toBeVisible();
 		await expect(row(s3, 'APP-7')).toBeVisible();
-		await expect(s3).toContainText('(8 items)');
+		await expect(s3).toContainText('(8 work items)');
 	});
 
 	test('REV-02 completing into a new sprint follows the cursor and creates only one sprint', async ({ page }) => {
@@ -83,7 +83,7 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await page.evaluate(() => ((window as unknown as { __mock: { completeChunk: number } }).__mock.completeChunk = 4));
 		await completeSprint1(page, 'A new sprint');
 		const s3 = region(page, 'APP Sprint 3');
-		await expect(s3).toContainText('(8 items)');
+		await expect(s3).toContainText('(8 work items)');
 		await expect(region(page, 'APP Sprint 4')).toHaveCount(0);
 		const calls = await page.evaluate(() => (window as unknown as { __mock: { completeCalls: { destination: string; cursor: string | null }[] } }).__mock.completeCalls);
 		expect(calls.length).toBeGreaterThan(1);

@@ -19,8 +19,9 @@
 		items,
 		shown,
 		showSprints = false,
+		lead,
 		extra
-	}: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean; extra?: import('svelte').Snippet } = $props();
+	}: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean; lead?: import('svelte').Snippet; extra?: import('svelte').Snippet } = $props();
 
 	const f = $derived(decodeFilter(page.url.searchParams));
 	const ctx = getSpaceCtx();
@@ -95,6 +96,7 @@
 		</div>
 	{/if}
 
+	{@render lead?.()}
 	<CustomFilters {f} {patch} {custom} />
 	<FilterPopover {space} {items} allItems={ctx?.items ?? items} {f} {set} {count} {showSprints} />
 	{@render extra?.()}

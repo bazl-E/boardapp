@@ -1,33 +1,50 @@
-<!-- Bulk actions for selected items (backlog and list): move to sprint, priority, assign. Runs through /batch with progress. -->
+<!--
+	Bulk actions for selected items (backlog, list, search): move to sprint, status, priority, assign, send to
+	top or bottom, bulk edit labels or assignees with a review step, close as not planned, delete (admins).
+	Field changes run through /batch with progress; close and delete run one item at a time.
+-->
 <script lang="ts">
 	import type { BatchOp, Item, SpaceDetail } from '@boardapp/shared';
+	import { isFieldLabel } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { SvelteSet } from 'svelte/reactivity';
+	import { api } from '$lib/api';
 	import { runBatch, type BatchProgress } from '$lib/batch';
 	import { qk } from '$lib/queries';
 	import { toast, toastError } from '$lib/toast.svelte';
-	import { X } from '@lucide/svelte';
+	import Modal from '$lib/ui/Modal.svelte';
+	import { planBulkEdit, planOps, sendToOps, type BulkField, type BulkMode } from './bulk';
+	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
 
-	let { sid, space, selected, people }: { sid: string; space: SpaceDetail; selected: SvelteSet<string>; people: Item['assignees'] } = $props();
+	let {
+		sid,
+		space,
+		selected,
+		people,
+		items = [],
+		canDelete = false,
+		rank = true
+	}: { sid: string; space: SpaceDetail; selected: SvelteSet<string>; people: Item['assignees']; items?: Item[]; canDelete?: boolean; rank?: boolean } = $props();
 	const qc = useQueryClient();
 	const sprints = $derived(
 		space.sprints
 			.filter((s) => s.state !== 'closed')
 			.sort((a, b) => (a.state === 'active' ? -1 : b.state === 'active' ? 1 : a.startDate.localeCompare(b.startDate)))
 	);
+	const chosen = $derived(items.filter((i) => selected.has(i.id)));
+	const allLabels = $derived([...new Set(items.flatMap((i) => i.labels.map((l) => l.name)).filter((n) => !isFieldLabel(n)))].sort());
 
 	let progress = $state<BatchProgress | null>(null);
-	async function bulk(make: (id: string) => BatchOp, label: string) {
-		if (!selected.size) return;
-		const ids = [...selected];
+	async function runOps(ops: BatchOp[], label: string, n = selected.size) {
+		if (!ops.length) return;
 		try {
-			const res = await runBatch(sid, ids.map(make), (p) => (progress = p));
+			const res = await runBatch(sid, ops, (p) => (progress = p));
 			// The server sends the changed items back: merge them (keeping list positions) and skip the refetch.
-			if (res.complete && res.items.length) {
+			if (res.complete && res.items.length && ops[0]!.op !== 'rank') {
 				const byId = new Map(res.items.map((i) => [i.id, i]));
-				qc.setQueryData<Item[]>(qk.items(sid), (list) => list?.map((x) => { const n = byId.get(x.id); return n ? { ...n, position: x.position } : x; }));
+				qc.setQueryData<Item[]>(qk.items(sid), (list) => list?.map((x) => { const v = byId.get(x.id); return v ? { ...v, position: x.position } : x; }));
 			} else await qc.invalidateQueries({ queryKey: qk.items(sid) });
-			toast(res.failed ? `${label}: ${ids.length - res.failed} done, ${res.failed} failed` : `${label}: ${ids.length} items updated`, res.failed ? 'error' : 'success');
+			toast(res.failed ? `${label}: ${n - res.failed} done, ${res.failed} failed` : `${label}: ${n} ${n === 1 ? 'item' : 'items'} updated`, res.failed ? 'error' : 'success');
 			selected.clear();
 		} catch (e) {
 			toastError(e, label);
@@ -36,6 +53,57 @@
 			progress = null;
 		}
 	}
+	const bulk = (make: (id: string) => BatchOp, label: string) => runOps([...selected].map(make), label);
+	const sendTo = (where: 'top' | 'bottom') => runOps(sendToOps(items, new Set(selected), where), where === 'top' ? 'Sent to top' : 'Sent to bottom');
+
+	/* close as not planned, delete: one call per item */
+	let confirmOpen = $state<'close' | 'delete' | null>(null);
+	async function each(kind: 'close' | 'delete') {
+		const ids = [...selected];
+		confirmOpen = null;
+		let failed = 0;
+		progress = { done: 0, total: ids.length, failed: 0, waiting: 0 };
+		for (const [i, id] of ids.entries()) {
+			try {
+				if (kind === 'close') await api('POST /items/:iid/close', { params: { iid: id }, body: { sid, reason: 'not_planned' } });
+				else await api('DELETE /items/:iid', { params: { iid: id }, query: { sid } });
+			} catch {
+				failed++;
+			}
+			progress = { done: i + 1, total: ids.length, failed, waiting: 0 };
+		}
+		progress = null;
+		await qc.invalidateQueries({ queryKey: qk.items(sid) });
+		const what = kind === 'close' ? 'Closed as not planned' : 'Deleted';
+		toast(failed ? `${what}: ${ids.length - failed} done, ${failed} failed` : `${what}: ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, failed ? 'error' : 'success');
+		selected.clear();
+	}
+
+	/* bulk edit with a review step */
+	let editOpen = $state(false);
+	let step = $state<'edit' | 'review'>('edit');
+	let field = $state<BulkField>('labels');
+	let mode = $state<BulkMode>('add');
+	let valuesText = $state('');
+	const values = $derived(valuesText.split(',').map((v) => v.trim()).filter(Boolean));
+	const plan = $derived(planBulkEdit(chosen, field, mode, values, isFieldLabel));
+	const MODES: [BulkMode, string][] = [
+		['add', 'Add'],
+		['remove', 'Find and remove'],
+		['replace', 'Replace all with'],
+		['clear', 'Remove all']
+	];
+	function openEdit() {
+		step = 'edit';
+		valuesText = '';
+		editOpen = true;
+	}
+	async function applyEdit() {
+		const ops = planOps(plan, field);
+		editOpen = false;
+		await runOps(ops, field === 'labels' ? 'Labels' : 'Assignees', plan.length);
+	}
+	let moreOpen = $state(false);
 </script>
 
 {#if selected.size > 0}
@@ -52,6 +120,10 @@
 				{#each sprints as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
 				<option value="backlog">Backlog</option>
 			</select>
+			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set status" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'status', value: v } }), 'Status'); }}>
+				<option value="">Status…</option>
+				{#each space.statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+			</select>
 			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v } }), 'Priority'); }}>
 				<option value="">Priority…</option>
 				{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
@@ -60,7 +132,92 @@
 				<option value="">Assign…</option>
 				{#each people as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
 			</select>
+			{#if items.length}
+				<button class="rounded-sm px-1.5 py-1 text-sm hover:bg-inverse-muted/30" onclick={openEdit}>Edit labels or people…</button>
+				{#if rank}
+					<button class="rounded-sm p-1 hover:bg-inverse-muted/30" aria-label="Send to top" title="Send to top" onclick={() => sendTo('top')}><ArrowUpToLine size={16} /></button>
+					<button class="rounded-sm p-1 hover:bg-inverse-muted/30" aria-label="Send to bottom" title="Send to bottom" onclick={() => sendTo('bottom')}><ArrowDownToLine size={16} /></button>
+				{/if}
+			{/if}
+			<span class="relative">
+				<button class="rounded-sm p-1 hover:bg-inverse-muted/30" aria-label="More bulk actions" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}><Ellipsis size={16} /></button>
+				{#if moreOpen}
+					<div role="menu" class="absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
+						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; confirmOpen = 'close'; }}>Close as not planned</button>
+						{#if canDelete}<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => { moreOpen = false; confirmOpen = 'delete'; }}>Delete</button>{/if}
+					</div>
+				{/if}
+			</span>
 			<button class="rounded-sm p-1 text-inverse-muted hover:text-inverse-text" aria-label="Clear selection" onclick={() => selected.clear()}><X size={16} /></button>
 		{/if}
 	</div>
 {/if}
+
+<Modal open={confirmOpen !== null} title={confirmOpen === 'delete' ? `Delete ${selected.size} items?` : `Close ${selected.size} items as not planned?`} onclose={() => (confirmOpen = null)}>
+	<p class="mb-4 text-sm">
+		{confirmOpen === 'delete'
+			? 'The issues are deleted on GitHub for good. This cannot be undone.'
+			: 'The issues are closed with the reason "not planned". You can reopen them later.'}
+	</p>
+	<div class="flex justify-end gap-2">
+		<button class="btn btn-subtle" onclick={() => (confirmOpen = null)}>Cancel</button>
+		<button class="btn {confirmOpen === 'delete' ? 'btn-danger' : 'btn-primary'}" onclick={() => confirmOpen && each(confirmOpen)}>{confirmOpen === 'delete' ? 'Delete' : 'Close items'}</button>
+	</div>
+</Modal>
+
+<Modal open={editOpen} title={step === 'edit' ? `Bulk edit ${chosen.length} items` : 'Review the changes'} onclose={() => (editOpen = false)}>
+	{#if step === 'edit'}
+		<div class="flex flex-col gap-3">
+			<label class="flex flex-col gap-1 text-sm">
+				Field
+				<select class="input" bind:value={field}>
+					<option value="labels">Labels</option>
+					<option value="assignees">Assignees</option>
+				</select>
+			</label>
+			<fieldset class="flex flex-col gap-1 text-sm">
+				<legend class="mb-1">Change</legend>
+				{#each MODES as [m, l] (m)}
+					<label class="flex items-center gap-2"><input type="radio" name="bulk-mode" value={m} checked={mode === m} onchange={() => (mode = m)} />{l}</label>
+				{/each}
+			</fieldset>
+			{#if mode !== 'clear'}
+				<label class="flex flex-col gap-1 text-sm">
+					{field === 'labels' ? 'Labels' : 'People (logins)'}, separated by commas
+					<input class="input" list="bulk-values" bind:value={valuesText} placeholder={field === 'labels' ? 'ux, backend' : 'riya-k'} />
+				</label>
+				<datalist id="bulk-values">
+					{#each field === 'labels' ? allLabels : people.map((p) => p.login) as v (v)}<option value={v}></option>{/each}
+				</datalist>
+			{/if}
+			<div class="flex justify-end gap-2">
+				<button class="btn btn-subtle" onclick={() => (editOpen = false)}>Cancel</button>
+				<button class="btn btn-primary" disabled={mode !== 'clear' && !values.length} onclick={() => (step = 'review')}>Review</button>
+			</div>
+		</div>
+	{:else}
+		<div class="flex flex-col gap-3">
+			{#if plan.length}
+				<p class="text-sm">{plan.length} of {chosen.length} items change:</p>
+				<ul class="max-h-72 overflow-auto rounded-sm border border-line text-sm" aria-label="Changes">
+					{#each plan as c (c.item.id)}
+						<li class="flex flex-col gap-0.5 border-b border-line px-2 py-1.5 last:border-b-0">
+							<span><span class="font-mono text-xs text-muted">{c.item.key}</span> {c.item.title}</span>
+							<span class="text-xs">
+								{#if c.add.length}<span class="text-success-text">Adds {c.add.join(', ')}</span>{/if}
+								{#if c.add.length && c.remove.length}; {/if}
+								{#if c.remove.length}<span class="text-danger-text">Removes {c.remove.join(', ')}</span>{/if}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-muted">Nothing would change. Go back and pick other values.</p>
+			{/if}
+			<div class="flex justify-end gap-2">
+				<button class="btn btn-subtle" onclick={() => (step = 'edit')}>Back</button>
+				<button class="btn btn-primary" disabled={!plan.length} onclick={applyEdit}>Apply changes</button>
+			</div>
+		</div>
+	{/if}
+</Modal>

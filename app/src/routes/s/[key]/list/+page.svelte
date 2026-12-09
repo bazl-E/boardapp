@@ -353,7 +353,7 @@
 </div>
 
 {#if ctx.sid}
-	<BulkBar sid={ctx.sid} {space} {selected} {people} />
+	<BulkBar sid={ctx.sid} {space} {selected} {people} items={all} canDelete={ctx.isAdmin} />
 {/if}
 
 {#if panelItem && ctx.sid}
