@@ -1632,3 +1632,34 @@ Commits: b8c21a2 (aria), d9d08ea (search data), 295c606 (MCP), c3fcbaf (small wi
 ### For other areas
 - BOARD/REPORTS: the board filter could pass `versions` too (search now does).
 - DEPLOY: nothing new (no migration, no secret).
+
+## Bug fix: second backlog drag into a new sprint was lost (F04-H1 flake)
+
+### Root cause
+- Instrumented (temporary console logs on consider / finalize / the lists effect, svelte-dnd-action debug mode,
+  zone node identities and rects at press and release). The drop zones were the same DOM nodes throughout and no
+  refetch replaced the lists mid-drag, so a re-render was not the cause.
+- svelte-dnd-action decides which zone the dragged row is over in a 200 ms polling loop, and only re-decides after
+  the row moved 10 px since the last poll; the reference point is the dragged element's centre, which trails the
+  pointer by one mousemove. F04-H1's second drop lands 6 px above the bottom of Sprint 4's one-row list. When a poll
+  sampled the row a few px below that edge and the pointer then moved less than 10 px, the library never saw the
+  row enter Sprint 4 and finalized with `droppedOutsideOfAny`. Our own pointer hit test (the sprint highlight) said
+  Sprint 4, but finalize returned early (same sprint, same rank), so no request was sent and the row snapped back.
+  A user releasing near a sprint's edge after a quick drag hits the same thing.
+
+### Fix
+- Backlog `finalize`: when the library reports `droppedOutsideOfAny` but the pointer is over a sprint or the
+  backlog, the pointer wins: the row goes into that list at the pointer's height (`indexAtY` over row centres) and
+  the normal move path runs, so the drop sends exactly one sprint change and/or rank. With no zone under the
+  pointer the row snaps back as before.
+- New `$lib/board/dragHold.ts` (`DragHold`, `mergeById`): from the pointer press on a backlog row until the drop
+  (or the release of a press that never became a drag), refetch results and live hints are queued, keyed by item
+  id, instead of replacing the items the lists are built from; the merged result is applied after the drop. The
+  board does the same with a `pressed` flag on its column effect. Keyed each blocks are unchanged.
+- Tests: `app/test/drag-hold.test.ts` (queue, merge, index); e2e `F04-H1b` drags three rows quickly in a row
+  into a new sprint.
+
+### Runs
+- `F04-H1` (with H1b) `--repeat-each=20`: 40 passed. Before the fix: 8 of 10 F04-H1 runs failed on this machine.
+- backlog, backlog-wave2, drag-calm, board-round3, board `--repeat-each=3`: 165 passed.
+- svelte-check: 0 errors. App unit tests: 268 passed.

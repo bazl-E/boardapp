@@ -3,8 +3,9 @@
 	import { featureOn } from '$lib/settings/tabs';
 	import type { BatchOp, Item, Sprint } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { tick } from 'svelte';
-	import { dndzone, type DndEvent } from 'svelte-dnd-action';
+	import { tick, untrack } from 'svelte';
+	import { dndzone, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
+	import { DragHold, indexAtY } from '$lib/board/dragHold';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -49,9 +50,34 @@
 	const me = $derived(ui.me?.user.login);
 	const kb = $derived(kanbanSplit(space.config.boards[0]!));
 	const filter = $derived(decodeFilter(page.url.searchParams));
-	const scope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && i.type !== 'Subtask'));
+	// The items the lists are built from. While a pointer is down on a row (a drag may be starting or running), refetches
+	// and live hints are queued in `hold` instead, so the drag library's lists stay put, and applied after the drop.
+	const hold = new DragHold<Item>();
+	let holding = $state(false);
+	let shown = $state.raw<Item[] | undefined>(untrack(() => ctx.items));
+	$effect(() => {
+		const cur = ctx.items;
+		if (untrack(() => holding)) hold.offerAll(cur ?? []);
+		else shown = cur;
+	});
+	function beginHold() {
+		if (holding) return;
+		hold.begin();
+		holding = true;
+		// A press that never became a drag (a click) ends the hold on release; a drag ends it after its drop.
+		const up = () => setTimeout(() => !dragging && endHold(), 0);
+		window.addEventListener('mouseup', up, { once: true, capture: true });
+		window.addEventListener('touchend', up, { once: true, capture: true });
+	}
+	function endHold() {
+		if (!holding) return;
+		holding = false;
+		const q = hold.end(shown ?? []);
+		if (q) shown = q;
+	}
+	const scope = $derived((shown ?? []).filter((i) => i.type !== 'Epic' && i.type !== 'Subtask'));
 	const visible = $derived(applyFilter(scope, filter, space, me));
-	const epics = $derived(new Map((ctx.items ?? []).filter((i) => i.type === 'Epic').map((e) => [e.id, e])));
+	const epics = $derived(new Map((shown ?? []).filter((i) => i.type === 'Epic').map((e) => [e.id, e])));
 	const sprints = $derived(sortOpenSprints(space.sprints, space.config.sprints));
 	const completed = $derived(completedSprints(space.sprints, space.config.sprints));
 	let showCompleted = $state(false);
@@ -82,6 +108,7 @@
 	const motion = !prefersReducedMotion();
 	const flipMs = motion ? DRAG_MS : 0;
 	let hoverBox = $state<string | null>(null);
+	let pointerY: number | null = null;
 	let stopTrack: (() => void) | undefined;
 	const lift = (el?: HTMLElement) => el?.classList.add('drag-lift');
 	// Re-run svelte-dnd-action's setup after new rows render (it wires listeners on existing children only).
@@ -145,7 +172,12 @@
 
 	/* drag and drop */
 	function consider(cid: string, e: CustomEvent<DndEvent<DItem>>) {
-		if (!stopTrack) stopTrack = trackPointer((x, y) => (hoverBox = hitContainer(x, y)?.key ?? null));
+		if (!stopTrack)
+			stopTrack = trackPointer((x, y) => {
+				pointerY = y;
+				hoverBox = hitContainer(x, y)?.key ?? null;
+			});
+		beginHold();
 		dragging = true;
 		lists = { ...lists, [cid]: e.detail.items };
 	}
@@ -154,17 +186,43 @@
 		const w = scopeChangeWarning(space.sprints, ctx.items ?? [], ids, target);
 		if (w) toast(w, 'info', undefined, 8000);
 	}
-	function finalize(cid: string, e: CustomEvent<DndEvent<DItem>>) {
-		const list = e.detail.items;
+	/**
+	 * The drag library looks for the zone under the dragged row every 200 ms and only after it moved 10 px, so a row
+	 * released near a zone's edge can be reported as dropped outside every zone although the pointer (and the
+	 * highlight) is on a sprint. The pointer wins: the row goes into the zone under it, at the pointer's height.
+	 */
+	function dropUnderPointer(item: DItem | undefined, target: string): DItem[] | null {
+		const id = item?.id;
+		const zone = document.querySelector<HTMLElement>(`[data-drop-key="${CSS.escape(target)}"]`);
+		if (!item || !zone || pointerY === null) return null;
+		const others = (lists[target] ?? []).filter((x) => x.id !== id && !x.isDndShadowItem);
+		const centers = others.map((x) => {
+			const r = zone.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(x.id)}"]`)?.getBoundingClientRect();
+			return r ? r.top + r.height / 2 : Number.NEGATIVE_INFINITY;
+		});
+		const at = indexAtY(centers, pointerY);
+		return [...others.slice(0, at), item, ...others.slice(at)];
+	}
+	function finalize(zoneId: string, e: CustomEvent<DndEvent<DItem>>) {
+		let cid = zoneId;
+		let list = e.detail.items;
 		const target = hoverBox;
-		lists = { ...lists, [cid]: list };
+		const id = e.detail.info.id;
+		const rescue =
+			e.detail.info.trigger === TRIGGERS.DROPPED_OUTSIDE_OF_ANY && target && target !== cid && target in lists ? dropUnderPointer(list.find((x) => x.id === id && !x.isDndShadowItem), target) : null;
+		if (rescue) {
+			lists = { ...lists, [cid]: list.filter((x) => x.id !== id), [target!]: rescue };
+			cid = target!;
+			list = rescue;
+		} else lists = { ...lists, [cid]: list };
 		setTimeout(() => {
 			dragging = false;
 			stopTrack?.();
 			stopTrack = undefined;
 			hoverBox = null;
+			pointerY = null;
+			endHold();
 		}, 0);
-		const id = e.detail.info.id;
 		// Dropped on an epic in the epic panel: set the parent (of every selected row when the row is selected).
 		if (target?.startsWith('epic:')) {
 			if (!dropDone.has(id)) {
@@ -778,6 +836,8 @@
 								dropAnimationDisabled: !motion,
 								transformDraggedElement: lift
 							}}
+							onmousedowncapture={() => ctx.canWrite && beginHold()}
+							ontouchstartcapture={() => ctx.canWrite && beginHold()}
 							onconsider={(e) => consider(c.id, e)}
 							onfinalize={(e) => finalize(c.id, e)}
 						>

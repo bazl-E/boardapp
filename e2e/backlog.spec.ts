@@ -46,6 +46,21 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await expect(s4).toContainText('(2 work items)');
 	});
 
+	test('F04-H1b three rows dragged quickly in a row each land in the new sprint', async ({ page }) => {
+		await gotoBacklog(page);
+		await region(page, 'Backlog').getByRole('button', { name: 'Create sprint' }).click();
+		const s4 = region(page, 'APP Sprint 4');
+		await expect(s4).toContainText('(0 work items)');
+		// No waiting between drags: each starts while the previous drop's write and refetch may still be landing.
+		await drag(page, row(region(page, 'Backlog'), 'APP-19'), emptyZone(s4));
+		await drag(page, row(region(page, 'Backlog'), 'APP-20'), row(s4, 'APP-19'), 'bottom');
+		await drag(page, row(region(page, 'Backlog'), 'APP-21'), row(s4, 'APP-20'), 'bottom');
+		await expect(s4).toContainText('(3 work items)');
+		// Order within the sprint follows the library's would-be index; what matters here is that no drop was lost.
+		await expect.poll(async () => (await s4.getByRole('link').allTextContents()).map((t) => t.match(/APP-\d+/)![0]).sort()).toEqual(['APP-19', 'APP-20', 'APP-21']);
+		for (const k of ['APP-19', 'APP-20', 'APP-21']) expect((await mockItem(page, k)).sprintId).toBe((await mockItem(page, 'APP-19')).sprintId);
+	});
+
 	test('F04-H2 drag rows to rank within the backlog', async ({ page }) => {
 		await gotoBacklog(page);
 		const bl = region(page, 'Backlog');

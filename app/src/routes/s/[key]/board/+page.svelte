@@ -133,6 +133,7 @@
 	/** Cards per lane, then per column. Without swimlanes there is one lane. */
 	let cols = $state.raw<DItem[][][]>([]);
 	let dragging = $state(false);
+	let pressed = $state(false);
 	// A drop stays where it was dropped (optimistic) until the server's order has landed (see $lib/board/drag).
 	let pins = $state.raw<Pin[]>([]);
 	$effect(() => {
@@ -141,7 +142,9 @@
 			const pinned = applyPins(Object.fromEntries(lists.map((c, ci) => [`${li}:${ci}`, c])), pins);
 			return lists.map((_, ci) => pinned[`${li}:${ci}`]!);
 		});
-		if (!dragging) cols = next;
+		// While a card is pressed or dragged the lists stay as the drag library has them; this effect re-runs with the
+		// latest data when `pressed` and `dragging` clear, so nothing that arrived meanwhile is lost.
+		if (!dragging && !pressed) cols = next;
 	});
 	// svelte-dnd-action wires its listeners on the zone's children when its options change, which runs
 	// before Svelte renders new cards. Re-run it once the DOM has caught up.
@@ -163,6 +166,12 @@
 	function grab(e: Event) {
 		const el = (e.target as HTMLElement | null)?.closest?.('[data-card-id]');
 		if (el) grabH = el.getBoundingClientRect().height;
+		if (!el || !ctx.canWrite || pressed) return;
+		// From the press on, refetches and live hints wait (the column effect skips them) until the drop or release.
+		pressed = true;
+		const up = () => setTimeout(() => !dragging && (pressed = false), 0);
+		window.addEventListener('mouseup', up, { once: true, capture: true });
+		window.addEventListener('touchend', up, { once: true, capture: true });
 	}
 	function startDrag(id: string, ci: number) {
 		const it = (ctx.items ?? []).find((x) => x.id === id);
@@ -321,6 +330,7 @@
 		const overBlocked = hoverCi >= 0 && hoverCi !== ci && blocked(hoverCi);
 		setTimeout(() => {
 			dragging = false;
+			pressed = false;
 			endDrag();
 		}, 0);
 		if (!list.some((x) => x.id === id)) return; // the source column
