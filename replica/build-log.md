@@ -356,3 +356,55 @@ read-back). Notifications: 3 D1 reads + 1 batch per event, up to 10 watcher chec
 `pnpm --filter worker test` 129 passed (both include tests other sessions added meanwhile). Another session
 committed and is still editing Worker files (repo issue import, work types) in parallel; only this worker's
 files were staged in these commits.
+
+## App fix worker (2026-12-09, 13:22 to 13:45 IST)
+
+Fixed the app side of the review findings (`replica/review.md`) and the items in `replica/review-app-followups.md`.
+Only `app/`, `e2e/`, `replica/review.md` (one "App status" line per fixed finding) and this log were touched.
+
+### Commits
+- `f565179` REV-14: `runBatch` catches a 429/502/503 on `/batch` itself, puts the chunk back at the front,
+  waits `retryAfter` (or 2, 4, 8 s, doubling), shows the pause in the progress bar, gives up after 5 failed
+  requests in a row; other errors still end the job.
+- `cfa9207` REV-15: `optimisticItem` (board drag, field edits, item patches, backlog moves). A failure puts back
+  only the fields that change touched, and only where the cache still holds the optimistic value, so other
+  cards, later edits of the same card and refetches that landed in between are kept.
+- `e93a3f1` REV-21: Markdown preview errors render as text in their own branch. Audit: the app has three
+  `{@html}`, all now `{@html sanitize(...)}` (DOMPurify); a Vitest test fails on any new one that is not.
+- `0943c2d`, `f973159` REV-17: notification links use the server's `route`, else keep the repo segment of the
+  key (`APP-api-7` -> `/item/api-7`); the item page matches repo and number, a bare number prefers the default repo.
+- `091bb40`, `f973159` REV-04, REV-13: `lib/changePoll.ts` polls `GET /spaces/:sid/changes` every 30 s while the
+  tab is visible (whatever the socket state; only for `syncMode: 'poll'` spaces) and once on `visibilitychange`;
+  `full` refetches the list, ids go to `lib/liveSync.ts` `refreshItems`. A live `items` hint (and the poll)
+  reads only the hinted ids with one `GET /spaces/:sid/items?ids=` and merges them; ids missing from the answer
+  are removed; full refetch only for ids not in the list yet (new items), more than 100 ids or a failed read.
+  If the changes route fails, a full refetch at most every 60 s. Mock: `/changes`, `?ids=`, `githubEdit()`
+  (an edit with no hint), seed space now `syncMode: 'poll'` like every real space, and the create hint names
+  the parent like the Worker does (a Playwright test caught the sub-task count otherwise).
+- `0ee433f` REV-02: status delete and sprint completion send the cursor back; sprint completion loops with
+  `r.target ?? 'backlog'` (never `new` twice). Mock matches the Worker for REV-08 (`deletes`), REV-23 (key
+  conflict with `details.key`, any case), REV-24 (10 repos), REV-01 (comment summary without the excerpt).
+  Create-space stops at 10 repos with a note and shows "That key is already used by another space";
+  push subscribe 400/409 shows "Push could not be turned on for this browser" (REV-22).
+- `ec63724` REV-06: sign-in page `safeNext` with the Worker's rule; REV-33: `?error=` message as text;
+  REV-11: `app/static/_headers` and a hashed CSP meta through SvelteKit `kit.csp` (checked in the e2e build:
+  the meta carries the bootstrap script hash; the full Playwright suite runs clean under it, so no CSP
+  console errors).
+
+### Tests added
+- Vitest: `test/live-sync.test.ts` (6: `?ids=` merge, removal, fallbacks, poll timing and visibility, route
+  fallback, mock route), `test/html-audit.test.ts` (1), `test/sign-in.test.ts` (3), and new cases in
+  `batch.test.ts` (2), `logic.test.ts` (2), `notifications.test.ts` (4 assertions), `contract-mock.test.ts` (2).
+- Playwright: `e2e/live.spec.ts` (github.com edit shows up via the poll, a hint reads only the hinted item,
+  preview error as text) and REV-02 sprint completion through several cursor chunks in `backlog.spec.ts`.
+
+### Not done or left open
+- REV-15 has no Playwright test (the mock cannot delay a single request); covered by Vitest.
+- REV-25: no app screen sends label ops through `/batch`, so nothing to split yet; rate-limited ops were
+  already retried. REV-30: config write errors already show the server's message.
+- Service worker registration and real avatars under the new CSP were not checked against real GitHub
+  (mock only); the Worker smoke run should confirm.
+
+### Checks (at `ec63724`)
+`pnpm --filter app typecheck` 0 errors; `pnpm --filter app test` 86 passed (12 files);
+`npx playwright test --workers=2` 90 passed.

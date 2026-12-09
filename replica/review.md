@@ -22,6 +22,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: `scanItems` stops after 15 pages and does not report that it stopped, so `pendingMoves` counts only the scanned items, and the option is then deleted on GitHub.
 - Failure scenario: a space with 2,400 items, 300 of them in "In Review". The admin deletes "In Review" with moveTo "In Progress". Only items in the first 1,500 are moved; `pendingMoves` reaches 0; `updateProjectV2Field` drops the option and the remaining items silently lose their status (they show as unmapped and the value is gone on GitHub too). Completing a sprint in the same space leaves open items beyond item 1,500 in the closed sprint.
 - Fix: have `scanPages` return whether it was truncated; for statuses, continue from the cursor across requests (return `pendingMoves` with a cursor, or refuse the delete while the scan is incomplete). For sprint completion return a cursor too, or let the browser compute open items from its full item list. Better still, use `ProjectV2.items(query: "status:...")` / `sprint:` filters so only matching items are read.
+- App status (app fix worker, 2026-12-09): App part fixed in `0ee433f` (status delete and sprint completion send the cursor back; sprint completion loops with the target, never `new` twice; e2e with a chunking mock).
 
 ### REV-03 (high): search mixes every user's repos into one GitHub query
 - Status (server fix worker, 2026-12-09): Fixed in `7b302ec` (Projects and repos checked with the caller token; 20 repos per search through a group cursor; a refused group is skipped as partial).
@@ -36,6 +37,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: the 60-second refetch only runs when the live socket is `down`, but every space is in `poll` mode (webhook registration is not built), so nothing tells an open board about changes made on github.com.
 - Failure scenario: a teammate closes an issue, edits a title or changes Status on github.com. Everyone with the board open keeps seeing the old state indefinitely (live hints only come from writes made through our Worker) and may drag the stale card, overwriting the newer value.
 - Fix: poll every 60 seconds while the tab is visible when `space.data.syncMode === 'poll'`, regardless of socket state (as architecture.md "Live updates" step 2 says), and also refetch on `visibilitychange` to visible.
+- App status (app fix worker, 2026-12-09): App part fixed in `091bb40` (`GET /spaces/:sid/changes` every 30 s while the tab is visible, whatever the socket state, and once on `visibilitychange`; `full` refetches the list, ids refetch only those items; falls back to a full refetch every 60 s if the route fails).
 
 ## Medium
 
@@ -52,6 +54,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: `safeNext` accepts `/\t/evil.example` (or `\n`), and browsers strip ASCII tab and newline when parsing the `Location` header, turning it into `//evil.example`.
 - Failure scenario: a phishing link `https://app/api/auth/login?next=%2F%09%2Fevil.example%2Flogin` goes through the real GitHub consent screen, then the callback answers `302 Location: /\t/evil.example/login` and the browser lands on the attacker's look-alike page right after a genuine sign-in.
 - Fix: parse with `new URL(next, origin)` and accept only when the resulting `origin` equals ours, then redirect to `pathname + search + hash` of that URL; reject any control characters and backslashes.
+- App status (app fix worker, 2026-12-09): App part fixed in `ec63724` (sign-in page uses the same `safeNext` rule as the Worker).
 
 ### REV-07 (medium): config writes lose concurrent changes
 - Status (server fix worker, 2026-12-09): Fixed in `3496b39` (README re-read right before the write, rev checked against it, read back after; one re-apply on a same-rev clash, then 409).
@@ -66,6 +69,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: every current option missing from the request is passed as an explicit delete, so the `dropped_id` guard never fires and there is no `rev` or staleness check.
 - Failure scenario: a teammate adds priority "Blocker" on github.com and sets it on 40 items. An admin whose settings page was loaded earlier renames "Low"; the request omits "Blocker", which is deleted, and the 40 items lose their priority on GitHub.
 - Fix: require deletes to be named explicitly in the body (like statuses' `moves`), and answer 409 with the fresh list when the request does not mention an existing option.
+- App status (app fix worker, 2026-12-09): App part: mock applies the same `deletes` rule in `0ee433f` (no app screen calls the route yet).
 
 ### REV-09 (medium): resuming `POST /spaces` with any `spaceId` rewrites that space's statuses
 - Status (server fix worker, 2026-12-09): Fixed in `a0bd860` (resume only by the creator; Status options are not replaced once the config block exists).
@@ -87,6 +91,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: architecture.md promises a strict CSP, but neither the SPA nor `/api` responses send `Content-Security-Policy`, `frame-ancestors`/`X-Frame-Options`, `X-Content-Type-Options` or `Referrer-Policy`.
 - Failure scenario: another site frames the board and tricks a signed-in user into clicks (clickjacking: "Delete", "Close as won't do", bulk moves). Any future gap in sanitising (see REV-21) has no CSP backstop, and private-image URLs inside `bodyHTML` (signed `private-user-images` links) leak through the `Referer` header.
 - Fix: add `app/static/_headers` (or set headers in the Worker for both assets and API) with `Content-Security-Policy: default-src 'self'; img-src 'self' https://*.githubusercontent.com https://github.com data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; or use SvelteKit's `kit.csp` with hashes for the inline bootstrap script.
+- App status (app fix worker, 2026-12-09): App part fixed in `ec63724` (`app/static/_headers` plus a hashed CSP meta through SvelteKit `kit.csp`, same list as `appCsp()`).
 
 ### REV-12 (medium): notifications overrun the per-request limits and drop recipients
 - Status (server fix worker, 2026-12-09): Fixed in `90b8d44` (fixed D1 statement count per event: one read of recent rows, one batch of writes; pushes capped at 20 per event with one read and one batch). `sprint_started` still scans 10 item pages in `waitUntil` (10 + 20 pushes + route calls stay under 50).
@@ -101,6 +106,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: an `items` hint invalidates `qk.items(sid)`, so each open board runs `fetchAllItems` (all pages; each page is one Worker request with 11 GitHub calls) instead of refetching the hinted ids.
 - Failure scenario: 10 people have a 3,000-item board open and one person drags 20 cards in a minute: 20 hints x 10 browsers x 3 pages = 600 Worker requests and about 6,600 GitHub calls in that minute. That eats the 100,000/day Worker budget (architecture assumes about 650 calls per user per day) and each user's GraphQL points, and boards flicker as full lists replace optimistic state.
 - Fix: fetch only the hinted items (a `GET /spaces/:sid/items?ids=` route using `IssuesByIds`, which `/batch` already has) and merge them with `replaceItem`; keep full refetches for `sprints`/`config` hints and the poll.
+- App status (app fix worker, 2026-12-09): App part fixed in `091bb40` and `f973159` (an `items` hint reads only the hinted ids with one `GET /spaces/:sid/items?ids=` and merges them; ids missing from the answer are removed; full refetch only for new ids, more than 100 ids or a failed read).
 
 ### REV-14 (medium): a rate-limited `/batch` request aborts the whole bulk job
 - Status (server fix worker, 2026-12-09): App follow-up (app only): replica/review-app-followups.md.
@@ -108,6 +114,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: `runBatch` only handles `retryAfter` inside a 200 response; when `/batch` itself fails (for example the first GitHub read in `loadSpace` gets a secondary rate limit, which the Worker returns as HTTP 429 with `retryAfter`), the `await api(...)` throws and the loop exits.
 - Failure scenario: completing a sprint with 120 open items: after about 80 the 429 arrives on `loadSpace`; `runBatch` rejects, the remaining 40 items stay in the closed sprint, and the progress bar stops with no resume.
 - Fix: catch `ApiRequestError` with status 429 (and 502), wait `retryAfter` (or back off), put the chunk back at the front of the queue and continue; give up only after `maxTries`.
+- App status (app fix worker, 2026-12-09): Fixed in `f565179` (a 429/502/503 on `/batch` puts the chunk back at the front, waits `retryAfter` or 2, 4, 8 s, shows the pause in the progress bar, gives up after 5 failed requests in a row).
 
 ### REV-15 (medium): a failed optimistic update rolls back other changes too
 - Status (server fix worker, 2026-12-09): App follow-up (app only): replica/review-app-followups.md.
@@ -115,6 +122,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: rollback restores the full list snapshot taken before the request, not just the changed item.
 - Failure scenario: the user drags card A (request 1) and then card B (request 2, succeeds). Request 1 fails and restores the list from before both drags, so card B jumps back although GitHub has it in the new column; a refetch from a live hint that landed in between is also thrown away. The board stays wrong until the next hint or reload.
 - Fix: roll back only the fields of the item that failed (keep its old copy and patch it into the current cache), or invalidate the list after a failure instead of restoring a snapshot.
+- App status (app fix worker, 2026-12-09): Fixed in `cfa9207` (`optimisticItem`: a failure puts back only the fields that change touched, and only where the cache still holds the optimistic value).
 
 ### REV-16 (medium): `fieldValues(first: 20)` can hide our fields
 - Status (server fix worker, 2026-12-09): Fixed in `9e288c2` (`fieldValues(first: 50)` in item, scan and search reads).
@@ -129,6 +137,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: links are built as `/s/KEY/item/<number>` from the trailing digits of `APP-web-123`, dropping the repo segment, and the item page then resolves the number against the first linked repo.
 - Failure scenario: a space with repos `web` and `api`; a comment on `APP-api-7` notifies Riya, whose click (inbox or push) opens `APP-web-7`, a different issue.
 - Fix: store the route segment (`api-7`) or the repo name with the notification and build the link with `itemRouteSegment`; in `GET /items/by-number` use `config.defaultRepo` rather than `repos[0]` when no repo is given.
+- App status (app fix worker, 2026-12-09): App part fixed in `0943c2d` and `f973159` (links use the notification `route`, else keep the repo segment of the key; the item page matches repo and number, bare numbers use the default repo).
 
 ### REV-18 (medium): a failed status write after a close leaves the issue closed
 - Status (server fix worker, 2026-12-09): Fixed in `26f4e9e` (close or reopen plus the field write in one aliased mutation; on failure the state is read and put back).
@@ -159,6 +168,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: `html = \`<p>Preview failed: ${message}</p>\`` is rendered with `{@html}` without escaping; `message` comes from the server or from GitHub's error text.
 - Failure scenario: an error message containing markup (for example a proxy error page or a future error that echoes input) is executed as HTML in the app's origin.
 - Fix: render the error as text in a separate branch instead of building HTML.
+- App status (app fix worker, 2026-12-09): Fixed in `e93a3f1` (preview error rendered as text in its own branch; a Vitest audit checks every `{@html}` in the app goes through `sanitize()`).
 
 ### REV-22 (low): push subscription upsert takes over an existing endpoint
 - Status (server fix worker, 2026-12-09): Fixed in `ef3cc63` (endpoint never moves to another account, 409; only browser push service hosts accepted).
@@ -166,6 +176,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: `on conflict (endpoint) do update set user_id = excluded.user_id`, and the endpoint is any URL (`z.string().url()`).
 - Failure scenario: someone who learns another user's endpoint URL re-registers it under their own account with their own keys, so the victim's notifications stop arriving. Arbitrary endpoint URLs also let a user make the Worker POST to any host.
 - Fix: on conflict only update when `user_id` matches (otherwise 409), and accept only known push service hosts (fcm.googleapis.com, updates.push.services.mozilla.com, *.notify.windows.com, web.push.apple.com).
+- App status (app fix worker, 2026-12-09): App part fixed in `0ee433f` (400/409 from push subscribe shows "Push could not be turned on for this browser").
 
 ### REV-23 (low): space keys are not unique
 - Status (server fix worker, 2026-12-09): Fixed in `ef3cc63` (case-insensitive key check on create, adopt and key change, 409). Not added as a unique index: existing installs may already hold duplicates, and the migration would fail on them.
@@ -173,6 +184,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: create, adopt and key changes do not check for an existing key, and the app finds the space by key.
 - Failure scenario: two teams on one install both create key `APP`; anyone who can read both only ever opens the first one, and links `/s/APP/...` are ambiguous.
 - Fix: unique index on `upper(key)` with a 409, or route by space id.
+- App status (app fix worker, 2026-12-09): App part fixed in `0ee433f` (create-space shows "That key is already used by another space"; mock matches).
 
 ### REV-24 (low): `POST /spaces` has no cap on `repoIds`
 - Status (server fix worker, 2026-12-09): Fixed in `a0bd860` (`repoIds` max 10 in the shared schema).
@@ -180,6 +192,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: one `linkProjectV2ToRepository` call per repo, and `ProjectF` reads only `repositories(first: 20)`.
 - Failure scenario: creating a space with 40 repos needs about 50 GitHub calls and fails part way; a resume re-links repos beyond the first 20 because they are not in the read.
 - Fix: `max(10)` (the same `MAX_REPOS` the other routes use) in the schema.
+- App status (app fix worker, 2026-12-09): App part fixed in `0ee433f` (create-space stops at 10 repos with a note; mock refuses more than 10).
 
 ### REV-25 (low): batch label and assignee ops can exceed 50 subrequests
 - Status (server fix worker, 2026-12-09): Fixed in `fe7fe6d` (30-call REST budget per /batch; ops past it answer `rate_limited` with `retryAfter: 1`; add and remove lists max 10).
@@ -243,6 +256,7 @@ Counts: 4 high, 14 medium, 15 low.
 - Defect: when the user clicks Cancel on GitHub, the callback gets `error=access_denied` without `code`, and zod answers `400 Invalid query` as raw JSON.
 - Failure scenario: a user who declines consent lands on a JSON error page instead of the sign-in screen with a message.
 - Fix: make `code` optional, and redirect to `/?error=<error>` when `error` is present.
+- App status (app fix worker, 2026-12-09): App part fixed in `ec63724` (sign-in page shows the cancelled or failed message from `?error=`, as text).
 
 ## Checked and fine
 
