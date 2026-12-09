@@ -27,6 +27,10 @@
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
+	import ContextMenu, { type CtxItem } from '$lib/board/ContextMenu.svelte';
+	import { sendToOps } from '$lib/backlog/bulk';
+	import { runBatch } from '$lib/batch';
+	import { toast } from '$lib/toast.svelte';
 	import { ArrowDownToLine, Check, Rows3, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -152,6 +156,53 @@
 	const selectedN = $derived(page.url.searchParams.get('item'));
 	const selected = $derived(selectedN ? (ctx.items ?? []).find((i) => String(i.number) === selectedN || i.key === selectedN) : undefined);
 
+	/* right-click menu on cards (inventory 42) */
+	let cardMenu = $state<{ x: number; y: number; item: Item } | null>(null);
+	function onContext(e: MouseEvent) {
+		const id = (e.target as HTMLElement | null)?.closest?.('[data-card-id]')?.getAttribute('data-card-id');
+		const it = id ? (ctx.items ?? []).find((x) => x.id === id) : undefined;
+		if (!it) return;
+		e.preventDefault();
+		cardMenu = { x: e.clientX, y: e.clientY, item: it };
+	}
+	async function cardAction(it: Item, run: (sid: string) => Promise<Item | void>, fail: string) {
+		const sid = ctx.sid;
+		if (!sid) return;
+		try {
+			const r = await run(sid);
+			if (r) qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, { ...r, position: it.position }));
+			else await qc.invalidateQueries({ queryKey: qk.items(sid) });
+		} catch (err) {
+			toastError(err, fail);
+		}
+	}
+	function cardItems(it: Item): CtxItem[] {
+		const w = ctx.canWrite;
+		const ci = columns.findIndex((c) => !!it.statusId && c.statuses.includes(it.statusId));
+		const colItems = ci >= 0 ? scope.filter((x) => !!x.statusId && columns[ci]!.statuses.includes(x.statusId)) : scope;
+		return [
+			{ label: 'Open', onclick: () => goto(`/s/${ctx.key}/item/${it.number}`) },
+			{ label: 'Copy link', onclick: () => navigator.clipboard?.writeText(`${location.origin}/browse/${it.key}`).then(() => toast('Link copied')).catch(() => {}) },
+			{
+				label: it.assignees.some((a) => a.login === me) ? 'Unassign me' : 'Assign to me',
+				disabled: !w || !me,
+				separator: true,
+				onclick: () =>
+					cardAction(it, (sid) => api('PATCH /items/:iid', { params: { iid: it.id }, body: { sid, assignees: it.assignees.some((a) => a.login === me) ? it.assignees.filter((a) => a.login !== me).map((a) => a.login) : [...it.assignees.map((a) => a.login), me!] } }), `Could not change ${it.key}`)
+			},
+			{ label: 'Top of column', disabled: !w, onclick: () => cardAction(it, (sid) => runBatch(sid, sendToOps(colItems, new Set([it.id]), 'top'), () => {}).then(() => undefined), `Could not move ${it.key}`) },
+			{ label: 'Bottom of column', disabled: !w, onclick: () => cardAction(it, (sid) => runBatch(sid, sendToOps(colItems, new Set([it.id]), 'bottom'), () => {}).then(() => undefined), `Could not move ${it.key}`) },
+			...columns
+				.map((c, i) => ({ c, i }))
+				.filter(({ c, i }) => i !== ci && c.statuses.length > 0)
+				.map(({ c }) => ({
+					label: `Move to ${c.name}`,
+					disabled: !w,
+					onclick: () => cardAction(it, (sid) => api('PATCH /items/:iid/fields', { params: { iid: it.id }, body: { sid, field: 'status', value: c.statuses[0]! } }), `Could not move ${it.key}`)
+				}))
+		];
+	}
+
 	function hrefFor(it: Item) {
 		return `/s/${ctx.key}/item/${it.number}`;
 	}
@@ -249,7 +300,8 @@
 <svelte:window onkeydown={onKey} />
 <svelte:head><title>{board.name} · boardapp</title></svelte:head>
 
-<div class="flex min-h-0 flex-1 flex-col px-4 pt-3 max-sm:px-2">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="flex min-h-0 flex-1 flex-col px-4 pt-3 max-sm:px-2" oncontextmenu={onContext}>
 	<div class="flex flex-wrap items-start justify-between gap-2">
 		<div class="min-w-0">
 			<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
@@ -462,6 +514,10 @@
 
 {#if sprint && ctx.sid}
 	<CompleteSprintDialog bind:open={completeOpen} sid={ctx.sid} {space} {sprint} items={ctx.items ?? []} />
+{/if}
+
+{#if cardMenu}
+	<ContextMenu x={cardMenu.x} y={cardMenu.y} label={`${cardMenu.item.key} actions`} items={cardItems(cardMenu.item)} onclose={() => (cardMenu = null)} />
 {/if}
 
 <style>

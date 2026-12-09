@@ -23,8 +23,19 @@
 		people,
 		items = [],
 		canDelete = false,
-		rank = true
-	}: { sid: string; space: SpaceDetail; selected: SvelteSet<string>; people: Item['assignees']; items?: Item[]; canDelete?: boolean; rank?: boolean } = $props();
+		rank = true,
+		ondone
+	}: {
+		sid: string;
+		space: SpaceDetail;
+		selected: SvelteSet<string>;
+		people: Item['assignees'];
+		items?: Item[];
+		canDelete?: boolean;
+		rank?: boolean;
+		/** Called after every bulk change (the search page refetches its results). */
+		ondone?: () => void;
+	} = $props();
 	const qc = useQueryClient();
 	const sprints = $derived(
 		space.sprints
@@ -51,6 +62,7 @@
 			qc.invalidateQueries({ queryKey: qk.items(sid) });
 		} finally {
 			progress = null;
+			ondone?.();
 		}
 	}
 	const bulk = (make: (id: string) => BatchOp, label: string) => runOps([...selected].map(make), label);
@@ -77,6 +89,7 @@
 		const what = kind === 'close' ? 'Closed as not planned' : 'Deleted';
 		toast(failed ? `${what}: ${ids.length - failed} done, ${failed} failed` : `${what}: ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, failed ? 'error' : 'success');
 		selected.clear();
+		ondone?.();
 	}
 
 	/* bulk edit with a review step */

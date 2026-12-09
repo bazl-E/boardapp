@@ -15,12 +15,23 @@
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import { isFilterEmpty, makeItemFilter } from '@boardapp/shared';
 	import { FILTER_PARAMS, decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '$lib/filterUrl';
-	import MoreFilters from '$lib/filters/MoreFilters.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
+	import FilterPopover from '$lib/filters/FilterPopover.svelte';
+	import BulkBar from '$lib/backlog/BulkBar.svelte';
+	import { toCsv } from '$lib/backlog/bulk';
+	import { compileMiniQuery } from '$lib/board';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { Download } from '@lucide/svelte';
 	import { ui } from '$lib/ui.svelte';
 
 	const q = $derived(page.url.searchParams.get('q') ?? '');
 	const mode = $derived(page.url.searchParams.get('mode') === 'query' ? 'query' : 'basic');
+
+	// Autocomplete values come from the spaces you can open (details are usually cached already).
+	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
+	const details = createQueries(() => ({
+		queries: (spaces.data?.spaces ?? []).slice(0, 8).map((s) => ({ queryKey: qk.space(s.id), queryFn: () => fetchSpace(s.id), staleTime: 300_000 }))
+	}));
+	const loaded = $derived(details.map((d) => d.data).filter((d): d is SpaceDetail => !!d));
 
 	// Basic mode narrows the word results with the board's filters (Reporter, Created, Updated, Resolution, Watching, Story points).
 	// They share the board's URL params; `q` stays the search words.
@@ -38,9 +49,70 @@
 	});
 	const results = $derived.by(() => {
 		const all = res.data?.results ?? [];
-		if (mode !== 'basic' || isFilterEmpty(sf)) return all;
+		if (mode !== 'basic' || (isFilterEmpty(sf) && !sf.query?.trim())) return all;
 		const pred = makeItemFilter(sf, { me: ui.me?.user.login });
-		return all.filter((r) => pred(r.item));
+		let out = all.filter((r) => pred(r.item));
+		if (sf.query?.trim() && filterSpace) {
+			const qf = compileMiniQuery(sf.query, filterSpace, ui.me?.user.login, out.map((r) => r.item));
+			out = out.filter((r) => qf(r.item));
+		}
+		return out;
+	});
+	// The Filter popover's field values come from the space of the results (the first one when they span several).
+	const filterSpace = $derived.by(() => {
+		const key = res.data?.results[0]?.spaceKey;
+		return key ? loaded.find((d) => d.key === key) : loaded[0];
+	});
+	const setSf = (next: UrlFilter) => {
+		const sp = encodeFilter({ ...next, text: undefined }, new URLSearchParams(page.url.search));
+		if (q) sp.set('q', q);
+		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true, noScroll: true, replaceState: true });
+	};
+
+	/* export the results as CSV (inventory 29) */
+	function exportCsv() {
+		const status = (r: (typeof results)[number]) => loaded.find((d) => d.key === r.spaceKey)?.statuses.find((x) => x.id === r.item.statusId)?.name ?? '';
+		const rows = [
+			['Key', 'Summary', 'Work type', 'Status', 'Assignee', 'Points', 'Sprint', 'Version', 'Labels', 'Updated', 'Space'],
+			...results.map((r) => [
+				r.item.key,
+				r.item.title,
+				r.item.type ?? '',
+				status(r),
+				r.item.assignees.map((a) => a.login).join(' '),
+				r.item.points ?? '',
+				loaded.find((d) => d.key === r.spaceKey)?.sprints.find((x) => x.id === r.item.sprintId)?.title ?? '',
+				r.item.milestone ?? '',
+				r.item.labels.map((l) => l.name).join(' '),
+				r.item.updatedAt,
+				r.spaceKey
+			])
+		];
+		const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `search-${new Date().toISOString().slice(0, 10)}.csv`;
+		document.body.append(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+
+	/* bulk edit from the results (inventory 30): one space at a time */
+	const selected = new SvelteSet<string>();
+	const selSpaceKey = $derived(results.find((r) => selected.has(r.item.id))?.spaceKey);
+	const selSpace = $derived(selSpaceKey ? loaded.find((d) => d.key === selSpaceKey) : undefined);
+	const selItems = $derived(results.filter((r) => r.spaceKey === selSpaceKey).map((r) => r.item));
+	function toggleSel(r: (typeof results)[number]) {
+		if (selected.has(r.item.id)) selected.delete(r.item.id);
+		else {
+			if (selSpaceKey && r.spaceKey !== selSpaceKey) selected.clear();
+			selected.add(r.item.id);
+		}
+	}
+	$effect(() => {
+		void q;
+		selected.clear();
 	});
 	let draft = $state('');
 	let saveOpen = $state(false);
@@ -48,12 +120,6 @@
 		draft = q;
 	});
 
-	// Autocomplete values come from the spaces you can open (details are usually cached already).
-	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces'), enabled: mode === 'query' }));
-	const details = createQueries(() => ({
-		queries: (spaces.data?.spaces ?? []).slice(0, 8).map((s) => ({ queryKey: qk.space(s.id), queryFn: () => fetchSpace(s.id), staleTime: 300_000 }))
-	}));
-	const loaded = $derived(details.map((d) => d.data).filter((d): d is SpaceDetail => !!d));
 	const qctx = $derived(completionContext(loaded));
 
 	/** Syntax check while typing (values are checked by the server against each space). */
@@ -112,11 +178,10 @@
 		</form>
 		<div class="-mt-4 mb-4 flex flex-wrap items-center gap-2">
 			<button class="btn btn-sm {sf.reporters?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={sf.reporters?.includes('me') ?? false} onclick={() => patchSf({ reporters: toggleIn(sf.reporters, 'me') })}>Reported by me</button>
-			<Menu label="Filter" triggerClass="btn btn-sm {sfCount ? 'bg-selected text-link' : 'btn-subtle'}" width="w-72">
-				{#snippet trigger()}<ListFilter size={14} /> Filter{sfCount ? ` (${sfCount})` : ''}{/snippet}
-				{#snippet children()}<MoreFilters f={sf} patch={patchSf} {reporters} /><div class="h-1"></div>{/snippet}
-			</Menu>
-			{#if !isFilterEmpty(sf)}<button class="btn btn-sm btn-subtle" onclick={() => patchSf(Object.fromEntries(Object.keys(sf).map((k) => [k, undefined])))}><X size={14} /> Clear filters</button>{/if}
+			{#if filterSpace}
+				<FilterPopover space={filterSpace} items={(res.data?.results ?? []).map((r) => r.item)} f={sf} set={setSf} count={sfCount} showSprints />
+			{/if}
+			{#if !isFilterEmpty(sf) || sf.query}<button class="btn btn-sm btn-subtle" onclick={() => patchSf(Object.fromEntries(Object.keys(sf).map((k) => [k, undefined])))}><X size={14} /> Clear filters</button>{/if}
 		</div>
 	{:else}
 		<form role="search" class="mb-6 flex flex-col gap-2" onsubmit={submit}>
@@ -130,7 +195,8 @@
 	{#if q.trim()}
 		<div class="mb-2 flex items-center">
 			{#if res.data}<p class="text-sm text-muted" aria-live="polite">{results.length} results{res.data.partial ? ' (some spaces could not be searched)' : ''}</p>{/if}
-			<button class="btn btn-subtle btn-sm ml-auto" onclick={() => (saveOpen = true)} disabled={mode === 'query' && !!serverProblem}><Bookmark size={14} /> Save as filter</button>
+			<button class="btn btn-subtle btn-sm ml-auto" onclick={exportCsv} disabled={!results.length}><Download size={14} /> Export CSV</button>
+			<button class="btn btn-subtle btn-sm" onclick={() => (saveOpen = true)} disabled={mode === 'query' && !!serverProblem}><Bookmark size={14} /> Save as filter</button>
 		</div>
 	{/if}
 	{#if !q.trim()}
@@ -147,8 +213,9 @@
 	{:else}
 		<ul class="divide-y divide-line rounded-md border border-line">
 			{#each results as r (r.item.id)}
-				<li>
-					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex items-center gap-3 px-4 py-2.5 hover:bg-hover">
+				<li class="flex items-center {selected.has(r.item.id) ? 'bg-selected' : ''}">
+					<input type="checkbox" class="ml-3" aria-label={`Select ${r.item.key}`} checked={selected.has(r.item.id)} onchange={() => toggleSel(r)} />
+					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 hover:bg-hover">
 						<TypeIcon type={r.item.type} />
 						<span class="w-20 shrink-0 font-mono text-xs text-muted {r.item.state === 'CLOSED' ? 'line-through' : ''}">{r.item.key}</span>
 						<span class="min-w-0 flex-1 truncate">{r.item.title}</span>
@@ -162,3 +229,15 @@
 </main>
 
 <SaveFilterDialog bind:open={saveOpen} query={q} />
+
+{#if selSpace}
+	<BulkBar
+		sid={selSpace.id}
+		space={selSpace}
+		{selected}
+		people={[...new Map(selItems.flatMap((i) => i.assignees).map((a) => [a.login, a])).values()]}
+		items={selItems}
+		rank={false}
+		ondone={() => res.refetch()}
+	/>
+{/if}
