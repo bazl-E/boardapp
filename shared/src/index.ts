@@ -6,3 +6,4 @@ export * from './filters';
 export * from './keys';
 export * from './attachments';
 export * from './query';
+export * from './workflow';
