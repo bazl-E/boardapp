@@ -600,3 +600,68 @@ Scope: board, backlog, filters, cards, rows, list bulk bar, search page, space l
 - An e2e run and fixes from it (the new specs were written blind).
 - Board column totals in item counts (columns already show counts; no points per column yet).
 - Epic panel drag is by pointer hit test over the panel; keyboard users set the parent from the row menu.
+
+## Item view worker (2026-12-09, 14:09 to 15:05 IST)
+
+Commits: `c4749d9` (attachments and share wired in), `e0ed621` (flag comment, reactions, relates to, move),
+`85504b9` (Priorities and Labels screens, theme switch), `d95d574` (Development panel).
+
+### Wired and built
+- Attachments in the item view: an Attachments section under the description (`AttachmentList`), an Attach
+  button in the action row (file picker, several files), and `AttachmentDropzone` around the item body (drop files
+  anywhere). The description editor and the comment boxes use `pasteUpload` through a new `paste` prop on
+  `MarkdownEditor`: pasted or dropped files upload and insert Markdown at the cursor.
+- `item/attachmentHtml.ts` `renderBody()`: `sanitize()` first, then `rewriteAttachmentUrls()`, then known
+  attachments point at their own URL (a `blob:` URL in mock mode) and links to videos become a `<video controls>`
+  player. Used for descriptions, comments and the Markdown preview. The `{@html}` audit test allows `renderBody(`.
+- CSP: `media-src 'self' blob:` added to both the app meta policy (`svelte.config.js`) and the Worker header
+  (`headers.ts`); without it videos are blocked.
+- Share: `ShareMenu` in the item header; the copy-link icon and the More actions Copy link both copy
+  `<origin>/browse/KEY-123`.
+- Create dialog: an Attachments drop area (or browse); the files upload right after the item is created, with a
+  toast. Jira's field order test now expects Attachments after Description.
+- Mock: `api.ts` installs `installAttachmentMock` and `installItemMock` (new `item/mock.ts`: reactions, transfer,
+  symmetric relates to, Development data for APP-7). Mock Markdown renders `![alt](url)` as an image.
+- Flag asks for an optional comment (posted as "Flag added" plus the text). Reactions: an emoji row under each
+  comment plus an Add a reaction picker (8 GitHub reactions; adding only, GitHub's route has no remove here).
+  Link work item has Relates to... and the link shows on both items. More actions has Move... with a confirm dialog
+  that lists the space's other linked repositories (the Worker's transfer route only moves within the space's
+  repos; with one repo the dialog says to link another first).
+- Space settings: `/s/KEY/settings/priorities` (add, rename, recolour, reorder with up and down buttons, delete with a
+  move-to choice: items on the deleted priority are moved by `PATCH /items/:iid/fields` before `PUT /priorities`)
+  and `/s/KEY/settings/labels` (create, rename, recolour, delete; field labels hidden). Tabs between Board,
+  Priorities and Labels; on the board settings page the links sit on the breadcrumb line so its layout (and the
+  drag test F03-H1) does not move.
+- Theme: Light, Dark, Match the system in the avatar menu (`lib/theme.ts`, saved in localStorage, `data-theme` on
+  `<html>`; applied when the top bar module loads, so the first paint can flash the system theme).
+- Development panel: `GET /items/:iid/development` (one GraphQL query, validated by `graphql-schema.test.ts`):
+  closing PRs (`closedByPullRequestsReferences`), PRs from `ConnectedEvent` and `CrossReferencedEvent` (closes when
+  `willCloseTarget`), and `linkedBranches`. The item view's right column lists each PR with Open, Draft, Merged or
+  Closed and a link, then branches. Contract change noted in `shared/CHANGES.md`.
+- `app.html` favicon is `/favicon.svg` (it was relative, so deep links asked for `/s/APP/favicon.svg` and got a 404;
+  real Chrome logs that as a console error).
+
+### Tests
+- Unit: shared 116, app 139 (new `item-mock.test.ts`: reactions, symmetric relates, transfer), worker 193 (new
+  `development.test.ts`). `pnpm -r typecheck` clean.
+- e2e (new): `attachments.spec.ts` (AT-1 to AT-5 picker, drag onto the item, paste into a comment, a video made in
+  the page with MediaRecorder plays, delete, create dialog; SH-4 and SH-5 share links), `item-features.spec.ts`
+  (IV-1 to IV-8: flag comment, reactions, relates to, move, one-repo move, due date set and clear, delete as admin,
+  Development panel), `settings-iv.spec.ts` (priorities, name checks, labels, theme, create a Kanban space and use
+  its board, edit and delete a future sprint from the sprint menu). All pass.
+- Last full run at 14:56: 159 passed, 9 failed, all in the board workers' specs (backlog-wave2 BW-5 and BW-7,
+  board F06-H20, features SF-H1, filters F11-H8, settings F03-H5, toolbar TB-1, TB-2, TB-4); F03-H5 fails the
+  same without my changes.
+- How I ran e2e: port 4174 was busy with another worker and the Playwright Chromium cache was deleted mid-session
+  (disk cleanup), so I used a private config in `e2e/artifacts/iv/` (gitignored): port 4176, `channel: 'chrome'`
+  (the installed Google Chrome, no download), and a snapshot built from `git archive HEAD app` plus my own
+  uncommitted files, so other workers' half-saved edits do not break the build.
+
+### Left
+- Priorities: "set default" is not built. There is no default-priority field in `SpaceConfig` and `shared/src/domain.ts`
+  had another worker's uncommitted edits, so I did not add one.
+- Reactions can be added but not removed (no remove route); the count is not per user.
+- Comment-level attachments are uploaded to the item (GitHub has no per-comment storage), so they all appear in
+  the item's Attachments section.
+- The theme is applied from JavaScript (the CSP has no room for an inline script without a hash), so a dark-theme
+  user can see a light flash on load.
