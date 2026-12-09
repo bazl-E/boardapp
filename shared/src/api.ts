@@ -305,7 +305,16 @@ export const routes = {
 	}),
 	'PATCH /spaces/:sid/sprints/:spid': r({
 		params: z.object({ sid: z.string(), spid: z.string() }),
-		body: z.object({ name: z.string().optional(), start: IsoDate.optional(), end: IsoDate.optional(), goal: z.string().nullable().optional() }),
+		body: z.object({
+			name: z.string().optional(),
+			start: IsoDate.optional(),
+			end: IsoDate.optional(),
+			goal: z.string().nullable().optional(),
+			/** Config only (GitHub iterations stay): reopen a completed sprint ('active'), order of future sprints, hide a completed sprint. */
+			state: z.literal('active').optional(),
+			order: z.number().optional(),
+			hidden: z.boolean().optional()
+		}),
 		response: Sprint
 	}),
 	'DELETE /spaces/:sid/sprints/:spid': r({ params: z.object({ sid: z.string(), spid: z.string() }), response: NoContent }),

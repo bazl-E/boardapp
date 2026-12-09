@@ -177,7 +177,7 @@ export const SpaceConfig = z.object({
 	boards: z.array(Board),
 	sprints: z.record(
 		z.string(),
-		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable(), order: z.number().optional() })
+		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable(), order: z.number().optional(), hidden: z.boolean().optional() })
 	),
 	components: z.record(
 		z.string(),
