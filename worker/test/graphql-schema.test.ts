@@ -48,7 +48,9 @@ function dynamicDocs(): Record<string, string> {
 	});
 	build('ResetStatus', (mb) => addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' }));
 	build('BatchResetStatus', (mb) => {
+		addReopen(mb, 'c0', 'I');
 		addFieldWrite(mb, 's0', c, 'P', 'I', { field: 'status', value: 'opt' });
+		addClose(mb, 'c3', 'I2', 'COMPLETED');
 		addFieldWrite(mb, 's3', c, 'P', 'I2', { field: 'status', value: 'opt2' });
 	});
 	build('Batch', (mb) => {
@@ -73,6 +75,18 @@ function dynamicDocs(): Record<string, string> {
 	build('ReopenAndSet', (mb) => {
 		addReopen(mb, 'state', 'I');
 		addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
+	build('FixClose', (mb) => {
+		addClose(mb, 'state', 'I', 'COMPLETED');
+		addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
+	build('FixReopen', (mb) => {
+		addReopen(mb, 'state', 'I');
+		addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
+	build('MoveStatusSettle', (mb) => {
+		addClose(mb, 'c0', 'I', 'COMPLETED');
+		addFieldWrite(mb, 's0', c, 'P', 'I', { field: 'status', value: 'opt' });
 	});
 	build('UndoClose', (mb) => addReopen(mb, 'undo', 'I'));
 	build('UndoReopen', (mb) => addClose(mb, 'undo', 'I', 'NOT_PLANNED'));

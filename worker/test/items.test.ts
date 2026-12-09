@@ -155,6 +155,7 @@ describe('items', () => {
 		const gh = mockGitHub()
 			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog' }), issue(2, { statusId: 'st_todo' })] })
 			.graphql('Batch', { c0: {}, o0: {}, o1: {} })
+			.graphql('IssueStates', { nodes: [{ id: 'I_1', state: 'CLOSED' }] })
 			.graphql('BatchResetStatus', { s0: {} });
 		const res = await call('/api/batch', {
 			method: 'POST',
@@ -162,10 +163,94 @@ describe('items', () => {
 			body: json({ sid, ops: [{ op: 'field', itemId: 'I_1', write: { field: 'status', value: 'st_done' } }, { op: 'field', itemId: 'I_2', write: { field: 'priority', value: 'pr_high' } }] })
 		});
 		expect(res.status).toBe(200);
-		expect(gh.ops()).toEqual(['Space', 'Batch', 'BatchResetStatus', 'IssuesByIds']);
+		expect(gh.ops()).toEqual(['Space', 'Batch', 'IssueStates', 'BatchResetStatus', 'IssuesByIds']);
 		const again = gh.gqlCalls('BatchResetStatus')[0]!;
 		expect(again.query).toContain('s0: updateProjectV2ItemFieldValue');
-		expect(again.query).not.toContain('s1:');
+		expect(again.query).not.toMatch(/s1:|closeIssue|reopenIssue/);
+	});
+
+	it('stale read: a closed issue read as OPEN still ends OPEN after moving to In Progress', async () => {
+		const { cookie, sid } = await setup();
+		// GitHub served the pre-close state: the item reads OPEN in Done, but the issue is CLOSED.
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_done' })] })
+			.graphql('SetField', {})
+			.graphql('Issue', { node: issue(1, { statusId: 'st_prog', state: 'CLOSED' }) })
+			.graphql('FixReopen', { state: { issue: { id: 'I_1', state: 'OPEN' } }, set: { clientMutationId: null } });
+		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_prog' }) });
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'SetField', 'Issue', 'FixReopen']);
+		const fix = gh.gqlCalls('FixReopen')[0]!;
+		expect(fix.query.indexOf('reopenIssue')).toBeLessThan(fix.query.indexOf('updateProjectV2ItemFieldValue'));
+		expect(Object.values(fix.variables)).toEqual(['I_1', expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_prog' }]);
+		expect(await res.json()).toMatchObject({ state: 'OPEN', statusId: 'st_prog' });
+	});
+
+	it('stale read: an open issue read as CLOSED still ends CLOSED after moving to Done (rank with status too)', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog', state: 'CLOSED' })] })
+			.graphql('SetField', {})
+			.graphql('Rank', { pos: { items: { nodes: [{ id: 'PVTI_1' }] } } })
+			.graphql('Issue', { node: issue(1, { statusId: 'st_done' }) })
+			.graphql('FixClose', { state: { issue: { id: 'I_1', state: 'CLOSED' } }, set: { clientMutationId: null } });
+		const res = await call('/api/items/I_1/rank', { method: 'POST', cookie, body: json({ sid, afterItemId: null, statusOptionId: 'st_done' }) });
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'SetField', 'Rank', 'Issue', 'FixClose']);
+		const fix = gh.gqlCalls('FixClose')[0]!;
+		expect(fix.query.indexOf('closeIssue')).toBeLessThan(fix.query.indexOf('updateProjectV2ItemFieldValue'));
+		expect(fix.variables).toMatchObject({ v0: 'I_1', v1: 'COMPLETED' });
+		expect(await res.json()).toMatchObject({ state: 'CLOSED', statusId: 'st_done' });
+	});
+
+	it('no second reopen when the read-back already shows OPEN', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_done', state: 'CLOSED' })] })
+			.graphql('ReopenAndSet', { state: { issue: { id: 'I_1', state: 'OPEN' } }, set: { clientMutationId: null } })
+			.graphql('Issue', { node: issue(1, { statusId: 'st_prog' }) });
+		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_prog' }) });
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'ReopenAndSet', 'Issue']);
+		expect(gh.calls.filter((c) => c.kind === 'graphql' && c.query.includes('reopenIssue'))).toHaveLength(1);
+	});
+
+	it('batch status ops follow the same rule: stale reads are fixed after the read-back, correct ones left alone', async () => {
+		const { cookie, sid } = await setup();
+		// I_1 reads OPEN but is CLOSED (moving to In Progress); I_2 reads CLOSED but is OPEN (moving to Done);
+		// I_3 reads correctly and ends OPEN.
+		const gh = mockGitHub()
+			.graphql('Space', {
+				project: project(),
+				issues: [issue(1, { statusId: 'st_done' }), issue(2, { statusId: 'st_prog', state: 'CLOSED' }), issue(3, { statusId: 'st_todo' })]
+			})
+			.graphql('Batch', { o0: {}, o1: {}, o2: {} })
+			.graphql('IssueStates', { nodes: [{ id: 'I_1', state: 'CLOSED' }, { id: 'I_2', state: 'OPEN' }, { id: 'I_3', state: 'OPEN' }] })
+			.graphql('BatchResetStatus', {})
+			.graphql('IssuesByIds', { nodes: [] });
+		const res = await call('/api/batch', {
+			method: 'POST',
+			cookie,
+			body: json({
+				sid,
+				ops: [
+					{ op: 'field', itemId: 'I_1', write: { field: 'status', value: 'st_prog' } },
+					{ op: 'field', itemId: 'I_2', write: { field: 'status', value: 'st_done' } },
+					{ op: 'field', itemId: 'I_3', write: { field: 'status', value: 'st_prog' } }
+				]
+			})
+		});
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'Batch', 'IssueStates', 'BatchResetStatus', 'IssuesByIds']);
+		const batch = gh.gqlCalls('Batch')[0]!.query;
+		expect(batch).not.toMatch(/closeIssue|reopenIssue/);
+		expect(gh.gqlCalls('IssueStates')[0]!.variables.ids).toEqual(['I_1', 'I_2', 'I_3']);
+		const fix = gh.gqlCalls('BatchResetStatus')[0]!.query;
+		expect(fix).toContain('c0: reopenIssue');
+		expect(fix).toContain('c1: closeIssue');
+		expect(fix.indexOf('c0: reopenIssue')).toBeLessThan(fix.indexOf('s0: updateProjectV2ItemFieldValue'));
+		expect(fix).toContain('s1: updateProjectV2ItemFieldValue');
+		expect(fix).not.toMatch(/c2:|s2:/);
 	});
 
 	it('a non-status field or a move inside open statuses does not close or reopen', async () => {

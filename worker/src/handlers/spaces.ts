@@ -9,7 +9,7 @@ import { conflict, HttpError, invalid, notFound } from '../errors';
 import { GitHubError, type GitHub } from '../github';
 import { gh } from '../ctx';
 import { addClose, addFieldWrite, addReopen, MutationBuilder } from '../gql';
-import { stateChangeFor } from './items';
+import { settleStates, stateChangeFor, type StatusWrite } from './items';
 import { implement } from '../routes';
 import { resolveWorkTypes } from '../workTypes';
 import {
@@ -408,6 +408,7 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 			cursor: body.cursor
 		});
 		const now = scan.matches;
+		const moved: StatusWrite[] = [];
 		for (let i = 0; i < now.length; i += 10) {
 			const mb = new MutationBuilder();
 			now.slice(i, i + 10).forEach((it, j) => {
@@ -418,9 +419,12 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 				if (change === 'close') addClose(mb, `c${j}`, it.issue.id, 'COMPLETED');
 				else if (change === 'reopen') addReopen(mb, `c${j}`, it.issue.id);
 				addFieldWrite(mb, `m${j}`, s.config, s.project.id, it.values.id, w);
+				moved.push({ issueId: it.issue.id, projectItemId: it.values.id, status: w.value, sent: !!change });
 			});
 			await s.github.graphql(mb.build('MoveStatus'), mb.vars);
 		}
+		// Self-healing done rule: one read-back of the moved issues fixes closes or reopens a stale read missed.
+		await settleStates(s, moved, 'MoveStatusSettle').catch(() => undefined);
 		if (now.length) itemsHint(c, s.row.id, session, now.map((it) => it.issue.id));
 		if (!scan.done) return { statuses: statuses(s), pendingMoves: Math.max(1, scan.leftover), cursor: scan.cursor };
 	}

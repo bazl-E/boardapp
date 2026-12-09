@@ -71,11 +71,83 @@ implement('GET /spaces/:sid/items', async (c, { params, query, session }) => {
  */
 export function stateChangeFor(s: SpaceCtx, issue: GhIssue, w: FieldWrite): 'close' | 'reopen' | null {
 	if (w.field !== 'status' || w.value === null) return null;
-	const cat: StatusCategory | null = categoryOf(s, w.value);
-	if (!cat) throw invalid(`Unknown status ${w.value}`);
-	if (cat === 'done' && issue.state === 'OPEN') return 'close';
-	if (cat !== 'done' && issue.state === 'CLOSED') return 'reopen';
-	return null;
+	const want = wantedState(s, w.value);
+	if (want === issue.state) return null;
+	return want === 'CLOSED' ? 'close' : 'reopen';
+}
+
+/** The issue state a status asks for, from the TARGET status category only: done means CLOSED, anything else OPEN. */
+export function wantedState(s: SpaceCtx, statusId: string): 'OPEN' | 'CLOSED' {
+	const cat: StatusCategory | null = categoryOf(s, statusId);
+	if (!cat) throw invalid(`Unknown status ${statusId}`);
+	return cat === 'done' ? 'CLOSED' : 'OPEN';
+}
+
+/**
+ * Self-healing done rule after a status write. The close or reopen above is decided from the issue
+ * state read just before the write, and GitHub can serve that read stale for a second or two after a
+ * close or reopen (a quick Done > In Progress left the issue closed). So after every status write the
+ * issue is read back: when its state still differs from the wanted one, the close or reopen is sent
+ * now, followed by the status once more (GitHub's built-in workflow may have changed it). When no
+ * fix is needed but a state change was sent, the status is re-asserted as before (reassertStatus).
+ */
+export async function settleStatus(s: SpaceCtx, iid: string, wanted: string, sent: boolean): Promise<Item> {
+	const item = await fetchItem(s, iid);
+	const want = wantedState(s, wanted);
+	if (item.state === want) {
+		if (!sent || item.statusId === wanted) return item;
+		const mb = new MutationBuilder();
+		addFieldWrite(mb, 'set', s.config, s.project.id, item.projectItemId, { field: 'status', value: wanted });
+		await s.github.graphql(mb.build('ResetStatus'), mb.vars);
+		return { ...item, statusId: wanted };
+	}
+	const mb = new MutationBuilder();
+	if (want === 'CLOSED') addClose(mb, 'state', item.id, 'COMPLETED');
+	else addReopen(mb, 'state', item.id);
+	addFieldWrite(mb, 'set', s.config, s.project.id, item.projectItemId, { field: 'status', value: wanted });
+	await s.github.graphql(mb.build(want === 'CLOSED' ? 'FixClose' : 'FixReopen'), mb.vars);
+	return { ...item, statusId: wanted, state: want, stateReason: want === 'CLOSED' ? 'COMPLETED' : null };
+}
+
+export interface StatusWrite {
+	issueId: string;
+	projectItemId: string;
+	status: string;
+	/** A close or reopen went out with the write (its status is re-asserted). */
+	sent: boolean;
+}
+
+/**
+ * settleStatus for many writes (/batch, status-delete moves): ONE read of the issue states, then ONE
+ * aliased mutation with the missing closes or reopens and the status re-asserts. Best effort: a failed
+ * read still re-asserts the statuses whose state change was sent. Returns the issue ids it fixed.
+ */
+export async function settleStates(s: SpaceCtx, writes: StatusWrite[], name = 'BatchResetStatus'): Promise<string[]> {
+	const last = new Map<string, StatusWrite>();
+	for (const w of writes) last.set(w.issueId, w); // the last write of an issue wins
+	if (!last.size) return [];
+	const now = new Map<string, 'OPEN' | 'CLOSED'>();
+	try {
+		const d = await s.github.graphql<{ nodes: ({ id?: string; state?: 'OPEN' | 'CLOSED' } | null)[] }>(DOCS.IssueStates, { ids: [...last.keys()] }, { allowPartial: true });
+		for (const n of d?.nodes ?? []) if (n?.id && n.state) now.set(n.id, n.state);
+	} catch {
+		/* no read-back: only the re-asserts below */
+	}
+	const mb = new MutationBuilder();
+	const fixed: string[] = [];
+	[...last.values()].forEach((w, i) => {
+		const want = wantedState(s, w.status);
+		const cur = now.get(w.issueId);
+		const fix = cur !== undefined && cur !== want;
+		if (fix) {
+			if (want === 'CLOSED') addClose(mb, `c${i}`, w.issueId, 'COMPLETED');
+			else addReopen(mb, `c${i}`, w.issueId);
+			fixed.push(w.issueId);
+		}
+		if (fix || w.sent) addFieldWrite(mb, `s${i}`, s.config, s.project.id, w.projectItemId, { field: 'status', value: w.status });
+	});
+	if (mb.size) await s.github.graphql(mb.build(name), mb.vars, { allowPartial: true });
+	return fixed;
 }
 
 /**
@@ -136,8 +208,9 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
 	const { sid: _sid, ...w } = body;
-	const change = await writeField(s, issue, pi, w as FieldWrite);
-	const item = change ? await reassertStatus(s, params.iid, (w as FieldWrite).value as string) : await fetchItem(s, params.iid);
+	const fw = w as FieldWrite;
+	const change = await writeField(s, issue, pi, fw);
+	const item = fw.field === 'status' && fw.value ? await settleStatus(s, params.iid, fw.value as string, !!change) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	notifyField(c, s, params.iid, w as FieldWrite);
 	return item;
@@ -387,7 +460,7 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 	const mb = new MutationBuilder();
 	addPosition(mb, 'pos', s.project.id, pi.id, afterId, true);
 	const d = await s.github.graphql<{ pos?: unknown }>(mb.build('Rank'), mb.vars);
-	const item = change ? await reassertStatus(s, params.iid, body.statusOptionId!) : await fetchItem(s, params.iid);
+	const item = body.statusOptionId ? await settleStatus(s, params.iid, body.statusOptionId, !!change) : await fetchItem(s, params.iid);
 	item.position = positionFrom(d?.pos, pi.id);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return item;
@@ -570,7 +643,7 @@ implement('POST /batch', async (c, { body, session }) => {
 	const mb = new MutationBuilder();
 	const aliasOf = new Map<string, number>(); // alias -> op index
 	const rest: { i: number; cost: number; run: () => Promise<unknown> }[] = [];
-	const reassert: { i: number; itemId: string; write: FieldWrite }[] = [];
+	const settle: (StatusWrite & { i: number })[] = [];
 
 	body.ops.forEach((op, i) => {
 		try {
@@ -580,10 +653,8 @@ implement('POST /batch', async (c, { body, session }) => {
 				const change = stateChangeFor(s, issue, op.write);
 				if (change === 'close') addClose(mb, `c${i}`, issue.id);
 				if (change === 'reopen') addReopen(mb, `c${i}`, issue.id);
-				if (change) {
-					aliasOf.set(`c${i}`, i);
-					reassert.push({ i, itemId: pi.id, write: op.write });
-				}
+				if (change) aliasOf.set(`c${i}`, i);
+				if (op.write.field === 'status' && op.write.value) settle.push({ i, issueId: issue.id, projectItemId: pi.id, status: op.write.value as string, sent: !!change });
 				addFieldWrite(mb, `o${i}`, s.config, s.project.id, pi.id, op.write);
 				aliasOf.set(`o${i}`, i);
 			} else if (op.op === 'rank') {
@@ -620,14 +691,9 @@ implement('POST /batch', async (c, { body, session }) => {
 				const i = aliasOf.get(String(err.path?.[0]));
 				if (i !== undefined) results[i] = { ok: false, error: err.message };
 			}
-			// Closes and reopens can trigger GitHub's built-in status workflows (see reassertStatus):
-			// write those statuses once more, after the state changes completed. Best effort.
-			const again = reassert.filter((r) => results[r.i]!.ok);
-			if (again.length) {
-				const mb2 = new MutationBuilder();
-				for (const r of again) addFieldWrite(mb2, `s${r.i}`, s.config, s.project.id, r.itemId, r.write);
-				await s.github.graphql(mb2.build('BatchResetStatus'), mb2.vars, { allowPartial: true }).catch(() => undefined);
-			}
+			// The done rule, self-healing (settleStates): read the states back, send closes or reopens a
+			// stale read missed, and re-assert statuses GitHub's built-in workflows may change. Best effort.
+			await settleStates(s, settle.filter((r) => results[r.i]!.ok)).catch(() => undefined);
 		} catch (e) {
 			if (e instanceof GitHubError && e.status === 429) retryAfter = e.retryAfter ?? 60;
 			for (const i of new Set(aliasOf.values())) results[i] = { ok: false, error: e instanceof GitHubError ? e.code : (e as Error).message };

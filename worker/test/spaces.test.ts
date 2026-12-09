@@ -198,6 +198,9 @@ describe('spaces', () => {
 			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
 			.graphql('Items', itemsPage([issue(1, { statusId: 'st_prog' }), issue(2, { statusId: 'st_todo' })]))
 			.graphql('MoveStatus', { m0: { clientMutationId: null } })
+			// Stale read: I_1 read OPEN but is CLOSED; the read-back after the move reopens it.
+			.graphql('IssueStates', { nodes: [{ id: 'I_1', state: 'CLOSED' }] })
+			.graphql('MoveStatusSettle', {})
 			.graphql('UpdateField', (c) => {
 				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
 				return { updateProjectV2Field: { projectV2Field: { id: 'F_status', name: 'Status', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `new${i}` })) } } };
@@ -225,6 +228,10 @@ describe('spaces', () => {
 		expect(Object.values(move.variables)).toContain('PVTI_1');
 		expect(Object.values(move.variables)).not.toContain('PVTI_2');
 		expect(Object.values(move.variables)).toContainEqual({ singleSelectOptionId: 'st_todo' });
+		expect(ops.indexOf('MoveStatusSettle')).toBeLessThan(ops.indexOf('UpdateField'));
+		const settle = gh.gqlCalls('MoveStatusSettle')[0]!;
+		expect(settle.query.indexOf('c0: reopenIssue')).toBeLessThan(settle.query.indexOf('s0: updateProjectV2ItemFieldValue'));
+		expect(Object.values(settle.variables)).toEqual(['I_1', expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_todo' }]);
 		const sent = (gh.gqlCalls('UpdateField')[0]!.variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions.map((o) => o.id);
 		expect(sent).toEqual(['st_todo', 'st_done', undefined]);
 		const cfg = decodeConfig(p.readme);

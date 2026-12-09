@@ -145,6 +145,7 @@ ${REF_F}`,
 	AddRelatesTo: `mutation AddRelatesTo($id: ID!, $other: ID!) { addRelatesTo(input: { issueId: $id, relatedIssueId: $other }) { clientMutationId } }`,
 	/** State after a failed combined close/reopen + field write (items.ts, REV-18). */
 	IssueState: `query IssueState($id: ID!) { node(id: $id) { ... on Issue { id state } } }`,
+	IssueStates: `query IssueStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id state } } }`,
 	IssueUrl: `query IssueUrl($id: ID!) { node(id: $id) { ... on Issue { url } } }`,
 	Relates: `mutation Relates($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`,
 	Comments: `query Comments($id: ID!, $after: String) { node(id: $id) { ... on Issue { comments(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { ...CommentF } } } } }\n${COMMENT_F}`,
