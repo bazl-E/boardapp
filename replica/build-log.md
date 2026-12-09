@@ -539,3 +539,64 @@ Scope: `shared/src/query/`, the For you page, recently viewed, inbox filters, e2
 - Worker: `GET /search` should pass `watchers` (or set `watching` on rows) and `closedAt` so `watcher =` and
   `resolved` match on the real backend; until then Watching on For you is empty there.
 - `app/test/swimlanes.test.ts` fails on a `story` lane mode (board worker's change, not this one).
+
+## Board wave 2 worker (2026-12-09, 14:26 to 14:50 IST)
+
+Scope: board, backlog, filters, cards, rows, list bulk bar, search page, space layout and navigation, e2e.
+
+### Toolbar and navigation (`ba9a95e`)
+- Filter popover (`app/src/lib/filters/FilterPopover.svelte`, `fields.ts`) on board, backlog, list and search,
+  tabs Basic / Advanced / Query. Basic: field list with Space pinned, then Parent, Assignee, Status, Work type,
+  Labels; drag handle to reorder, pin toggle, "..." with Remove field, "Add field" (Reporter, Priority, Sprint,
+  Version, Component, Created, Updated, Due date, Resolution, Story points, Flagged, Watching); the selected
+  field's values on the right with a search box (dates and points use pickers); "All fields" shows every
+  section at once (what the older tests use); Clear all. Layout per browser in `boardapp:filter-fields`.
+  Advanced: field / is or is not / value rows joined with AND or OR; AND rows (and OR on one field) become
+  facets, OR across fields becomes query text. Query: the query input with autocomplete. New URL param `jq=`
+  (`UrlFilter.query`) holds query text and is applied with `compileMiniQuery`; switching to Query converts the
+  facets the language can say (`facetsToQuery`), switching to Advanced turns single-value facets into rows.
+- Custom filters dropdown (`CustomFilters.svelte`) replaces the button row: search, Assigned to me, Reported by
+  me, Recently updated and the board's custom filters as checkboxes (AND), "Manage custom filters" link.
+- Group button replaces the Lanes select: None, Assignee, Parent (epic), Sub-tasks under their parent (new
+  `story` lane mode in `swimlanes.ts`), Query lanes.
+- Space layout: horizontal tabs under the space title (Backlog, Board or "Active sprint" on scrum, List,
+  Releases, Components, Space settings), a copy-link button and a "..." menu; tabs scroll sideways on phones.
+  The sidebar now lists spaces and starred filters only (nav "Spaces").
+
+### Backlog (`053e363`, `65f5fbb`)
+- Toolbar: Version and Epic dropdowns before Custom filters; Insights toggle (sprint progress bar and
+  workload per assignee, inventory 19), View settings (show or hide row fields, epic panel, version panel,
+  kept in `boardapp:backlog-view`), "..." (Create sprint, Board settings, Collapse or Expand all).
+- Headers: select-all checkbox, "(N work items)", pills in item counts when the board's estimation is
+  `count` (17). Empty sprint and empty backlog are dashed boxes (`data-testid` empty-sprint / empty-backlog).
+- Bulk bar: Status (7), Send to top / bottom (4, rank ops through /batch), "Edit labels or people..." with Add,
+  Find and remove, Replace all with, Remove all and a review step listing each item's change (9; field labels
+  are never removed), "..." with Close as not planned and Delete for admins (20, per-item close and delete).
+  The list view gets the same bar.
+- Rows: double-click edits the summary; the right-click menu (42) has Open, Copy link, Edit summary, Change
+  assignee / priority / parent / estimate (8, an inline form over the row, Enter saves, Escape cancels),
+  Send to top / bottom, Move to a sprint or the backlog.
+- Drag several selected rows at once (4): the others follow the dragged row, in order. Epic panel (14):
+  epics with progress, click to filter, "+ New epic", drop rows (or a selection) on an epic to set the parent.
+
+### Search and board (`0fca3df`)
+- Search: the Filter popover replaces the old Filter menu (field pickers, 1; values from the results' space),
+  Export CSV (29, client side, `toCsv`), checkboxes on results and the bulk bar for one space at a time (30).
+- Board: right-click a card for Open, Copy link, Assign to me, Top or Bottom of column, Move to a column.
+
+### Tests
+- Unit: `app/test/filter-fields.test.ts` (5: pin order, reorder, facets to query, Advanced AND and OR, story
+  lanes), `app/test/backlog-bulk.test.ts` (5: send to top and bottom, the four bulk edit modes, workload, CSV);
+  `swimlanes.test.ts` expects the `story` mode (the note above about it failing was a moment between edits).
+  Final: shared 116, app 139, worker 191, all passing; `pnpm -r typecheck` clean.
+- Playwright written, not run: `toolbar.spec.ts` (TB-1 to TB-7), `backlog-wave2.spec.ts` (BW-1 to BW-12),
+  `search-wave2.spec.ts` (SW-1 to SW-4). Updated selectors in `filters`, `filters-jira`, `features`, `states`,
+  `backlog` specs and the new helpers `quickFilter`, `openFilter`, `groupBy` in `fixtures.ts`.
+  `e2e/quick-recent.spec.ts` (another worker's, uncommitted) was updated in place for the dropdown and left
+  for its owner to commit. The Chromium build was still missing from the Playwright cache at 14:50, so no
+  e2e run happened: run `npx playwright test --workers=2` once it is back.
+
+### Left (in order)
+- An e2e run and fixes from it (the new specs were written blind).
+- Board column totals in item counts (columns already show counts; no points per column yet).
+- Epic panel drag is by pointer hit test over the panel; keyboard users set the parent from the row menu.
