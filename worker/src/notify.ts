@@ -1,6 +1,9 @@
 import type { NotificationKind, NotificationPrefs } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
+import { decryptString } from './crypto';
 import type { AppEnv, Env } from './env';
+import { GitHub } from './github';
+import { DOCS } from './gql-docs';
 import { sendPush, type PushPayload, type VapidKeys } from './webpush';
 
 /**
@@ -133,6 +136,32 @@ export interface NotifyOptions {
 	now?: number;
 	/** Replaces sending (tests). */
 	push?: (userId: string, payload: PushPayload) => Promise<number>;
+	/** Replaces the per-watcher GitHub access check (tests). */
+	access?: (userId: string, issueId: string) => Promise<boolean | null>;
+}
+
+/** Watchers checked against GitHub per event (one GraphQL call each, inside the 50-subrequest budget). */
+export const MAX_WATCHER_CHECKS = 10;
+
+/**
+ * Can this user still read the issue on GitHub? Uses the user's own newest live session token.
+ * true: readable. false: GitHub says the node is not visible to them. null: unknown (no session,
+ * token expired, GitHub error), so we neither notify nor drop the watch.
+ */
+export async function userCanReadIssue(env: Env, userId: string, issueId: string): Promise<boolean | null> {
+	const row = await env.DB.prepare(
+		'select token_ciphertext from sessions where user_id = ?1 and revoked_at is null and expires_at > ?2 order by last_seen_at desc limit 1'
+	)
+		.bind(userId, new Date().toISOString())
+		.first<{ token_ciphertext: string }>();
+	if (!row) return null;
+	try {
+		const token = await decryptString(row.token_ciphertext, env.SESSION_KEY);
+		const d = await new GitHub(token).graphql<{ node: { id?: string } | null }>(DOCS.WatchAccess, { id: issueId }, { allowPartial: true });
+		return !!d.node?.id;
+	} catch {
+		return null;
+	}
 }
 
 export function itemUrl(ev: Pick<NotifyEvent, 'spaceKey' | 'number'>): string {
@@ -148,8 +177,26 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 
 	let watchers: string[] = [];
 	if (!ev.targets && ev.includeWatchers !== false) {
-		const w = await db.prepare('select u.login from watches w join users u on u.id = w.user_id where w.issue_node_id = ?1').bind(ev.issueId).all<{ login: string }>();
-		watchers = w.results.map((r) => r.login);
+		const w = await db
+			.prepare('select u.id, u.login from watches w join users u on u.id = w.user_id where w.issue_node_id = ?1')
+			.bind(ev.issueId)
+			.all<{ id: string; login: string }>();
+		// Watching is not proof of access (REV-01): people who are not on the item through GitHub
+		// itself (assignee, author) are re-checked with their own token; gone access drops the watch.
+		const onItem = new Set([...(ev.assignees ?? []), ev.author ?? ''].map(lc));
+		const check = opts.access ?? ((uid: string, iid: string) => userCanReadIssue(env, uid, iid));
+		let checks = 0;
+		for (const r of w.results) {
+			if (onItem.has(lc(r.login))) {
+				watchers.push(r.login);
+				continue;
+			}
+			if (lc(r.login) === lc(ev.actor) || checks >= MAX_WATCHER_CHECKS) continue;
+			checks++;
+			const ok = await check(r.id, ev.issueId);
+			if (ok) watchers.push(r.login);
+			else if (ok === false) await db.prepare('delete from watches where user_id = ?1 and issue_node_id = ?2').bind(r.id, ev.issueId).run();
+		}
 	}
 	const logins = selectRecipients(ev, watchers);
 	if (!logins.length) return result;
@@ -292,14 +339,17 @@ export function mentionEvent(f: ItemFacts, actor: string, mentions: string[], wh
 	return { ...base(f, actor), kind: 'mentioned', targets: mentions, summary: `mentioned you in ${where === 'comment' ? 'a comment on' : 'the description of'} ${f.key}` };
 }
 
-/** A comment: assignees, author and watchers hear "commented"; people it mentions get "mentioned" instead. */
+/**
+ * A comment: assignees, author and watchers hear "commented"; people it mentions get "mentioned" instead.
+ * The summary carries no comment text (REV-01): the inbox and push are not access-checked per read,
+ * so the text is fetched with the reader's own token when they open the item.
+ */
 export function commentEvents(f: ItemFacts, actor: string, body: string): NotifyEvent[] {
 	const mentions = extractMentions(body);
-	const excerpt = body.replace(/\s+/g, ' ').trim().slice(0, 120);
 	const out: NotifyEvent[] = [];
 	const m = mentionEvent(f, actor, mentions, 'comment');
 	if (m) out.push(m);
-	out.push({ ...base(f, actor), kind: 'commented', summary: `commented on ${f.key}: ${excerpt}`, exclude: mentions });
+	out.push({ ...base(f, actor), kind: 'commented', summary: `commented on ${f.key}`, exclude: mentions });
 	return out;
 }
 

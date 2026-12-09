@@ -3,7 +3,7 @@ import { routes } from '@boardapp/shared/api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../src/index';
 import { implementedRoutes } from '../src/routes';
-import { config, project, seedSpace } from './fixtures';
+import { config, issue, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 import { decodeConfig } from '@boardapp/shared/config';
 
@@ -63,9 +63,20 @@ describe('user data (D1)', () => {
 		expect(n).toEqual({ n: 1, k: 'k2' });
 	});
 
+	it('REV-01: watching an issue the caller cannot read on GitHub (or not in the space) is a 404', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		mockGitHub().graphql('Space', { project: project(), issues: [null] }, { project: project(), issues: [{ ...issue(2), projectItems: { nodes: [] } }] });
+		expect((await call('/api/items/I_secret/watch', { method: 'PUT', cookie, body: json({ sid }) })).status).toBe(404);
+		expect((await call('/api/items/I_2/watch', { method: 'PUT', cookie, body: json({ sid }) })).status).toBe(404);
+		const w = await env.DB.prepare('select count(*) as n from watches where user_id = ?1').bind(userId).first<{ n: number }>();
+		expect(w!.n).toBe(0);
+	});
+
 	it('watch is stored per user and DELETE /me removes the user rows', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);
+		mockGitHub().graphql('Space', { project: project(), issues: [issue(1)] });
 		expect((await call('/api/items/I_1/watch', { method: 'PUT', cookie, body: json({ sid }) })).status).toBe(200);
 		const w = await env.DB.prepare('select count(*) as n from watches where user_id = ?1').bind(userId).first<{ n: number }>();
 		expect(w!.n).toBe(1);

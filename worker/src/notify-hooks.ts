@@ -84,7 +84,7 @@ export function notifyCreated(c: Context<AppEnv>, session: Session, s: SpaceLike
 	notifyItem(c, session, s, iid, (f) => {
 		const out: (NotifyEvent | null)[] = [...assigneeEvents(f, actor, [], assignees, f.title).filter((e) => e.kind === 'assigned')];
 		out.push(mentionEvent(f, actor, newMentions('', body), 'description'));
-		if (parentId) out.push({ kind: 'created', spaceId: f.spaceId, spaceKey: f.spaceKey, issueId: parentId, issueKey: f.key, number: f.number, actor, summary: `added ${f.key} under an item you watch: ${f.title}`, includeWatchers: true });
+		if (parentId) out.push({ kind: 'created', spaceId: f.spaceId, spaceKey: f.spaceKey, issueId: parentId, issueKey: f.key, number: f.number, actor, summary: `added ${f.key} under an item you watch`, includeWatchers: true });
 		return out;
 	});
 }

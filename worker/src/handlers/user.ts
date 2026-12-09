@@ -3,7 +3,7 @@ import { deleteCookie } from 'hono/cookie';
 import { HttpError, notFound } from '../errors';
 import { implement } from '../routes';
 import { cookieName, isLocalHttp } from '../session';
-import { getSpaceRow } from '../space';
+import { loadSpace, requireIssue, requireProjectItem } from '../space';
 
 /* ---------- DELETE /me ---------- */
 
@@ -34,7 +34,9 @@ implement('DELETE /me', async (c, { session }) => {
 /* ---------- watch ---------- */
 
 implement('PUT /items/:iid/watch', async (c, { params, body, session }) => {
-	await getSpaceRow(c, body.sid);
+	// The caller must be able to read the issue on GitHub, and it must be in this space (REV-01).
+	const s = await loadSpace(c, session, body.sid, [params.iid]);
+	requireProjectItem(s, requireIssue(s, params.iid));
 	await c.env.DB.prepare('insert or ignore into watches (user_id, space_id, issue_node_id) values (?1, ?2, ?3)').bind(session.user.id, body.sid, params.iid).run();
 	return { ok: true as const };
 });

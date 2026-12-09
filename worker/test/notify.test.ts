@@ -118,12 +118,41 @@ describe('notify (D1)', () => {
 			assignees: [bobLogin.toUpperCase(), actorLogin, mutedLogin, 'nobody-here'],
 			author: null
 		};
-		const r = await notify(env, ev, { push: async (u) => (pushes.push(u), 1) });
+		const r = await notify(env, ev, { push: async (u) => (pushes.push(u), 1), access: async () => true });
 		expect(r.inserted.sort()).toEqual([bob.userId, watcher.userId].sort());
 		expect(await rows(actor.userId)).toEqual([]);
 		expect(await rows(muted.userId)).toEqual([]);
 		expect(await rows(bob.userId)).toMatchObject([{ kind: 'status_changed', burst_count: 1, summary: 'moved APP-7 to Done' }]);
 		expect(pushes.sort()).toEqual([bob.userId, watcher.userId].sort());
+	});
+
+	it('REV-01: a watcher who can no longer read the issue gets nothing and loses the watch', async () => {
+		const actor = await signIn(uniq('act'));
+		const actorLogin = (await env.DB.prepare('select login from users where id = ?1').bind(actor.userId).first<{ login: string }>())!.login;
+		const goneLogin = uniq('gone');
+		const gone = await signIn(goneLogin, 'gho_gone');
+		const keepLogin = uniq('keep');
+		const keep = await signIn(keepLogin, 'gho_keep');
+		const sid = await seedSpace(actor.userId);
+		const iid = uniq('I_');
+		for (const u of [gone, keep]) await env.DB.prepare('insert into watches (user_id, space_id, issue_node_id) values (?1, ?2, ?3)').bind(u.userId, sid, iid).run();
+		// The real check: each watcher's own token asks GitHub for the node.
+		const gh = mockGitHub().graphql('WatchAccess', (c) => ({ node: c.kind === 'graphql' && c.variables.id === iid && tokens.at(-1) === 'gho_keep' ? { id: iid } : null }));
+		const tokens: string[] = [];
+		const inner = gh.fetch;
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			tokens.push(new Request(input as RequestInfo, init).headers.get('authorization')?.replace(/^(bearer|token) /i, '') ?? '');
+			return inner(input, init);
+		});
+		const ev = commentEvents({ spaceId: sid, spaceKey: 'APP', issueId: iid, key: 'APP-3', number: 3, assignees: [], author: null }, actorLogin, 'secret plans for the merger');
+		const r = await notify(env, ev[0]!, { push: async () => 1 });
+		expect(r.inserted).toEqual([keep.userId]);
+		expect(await rows(gone.userId)).toEqual([]);
+		const left = await env.DB.prepare('select user_id from watches where issue_node_id = ?1').bind(iid).all<{ user_id: string }>();
+		expect(left.results.map((x) => x.user_id)).toEqual([keep.userId]);
+		// No comment text in the stored summary.
+		expect((await rows(keep.userId))[0]!.summary).toBe('commented on APP-3');
+		expect(gh.gqlCalls('WatchAccess')).toHaveLength(2);
 	});
 
 	it('folds repeats on the same item and kind within 60 seconds, then starts a new row', async () => {

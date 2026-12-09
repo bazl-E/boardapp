@@ -153,6 +153,9 @@ ${REF_F}`,
 	/* notifications (notify-hooks.ts): who to tell about an item */
 	NotifyIssue: `query NotifyIssue($id: ID!) { node(id: $id) { ... on Issue { id number title author { login } assignees(first: 20) { nodes { login } } repository { id } } } }`,
 
+	/** A watcher's access check, with the watcher's own token (notify.ts). */
+	WatchAccess: `query WatchAccess($id: ID!) { node(id: $id) { ... on Issue { id } } }`,
+
 	/* live and search (handlers/live.ts) */
 	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,
 	Search: `query Search($q: String!, $after: String) {
