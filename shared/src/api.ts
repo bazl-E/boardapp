@@ -36,6 +36,13 @@ const NoContent = z.null();
 const Redirect = z.null();
 const Sid = z.object({ sid: z.string() });
 const Iid = z.object({ iid: z.string() });
+const FieldOptionInput = z.object({ id: z.string().optional(), name: z.string().min(1).max(100), color: z.string().optional() });
+export const FieldInput = z.object({
+	name: z.string().trim().min(1).max(100),
+	dataType: z.enum(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT']),
+	options: z.array(FieldOptionInput).optional()
+});
+export const FieldPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), options: z.array(FieldOptionInput).optional() });
 const DevPull = z.object({
 	id: z.string(),
 	number: z.number().int(),
@@ -140,6 +147,10 @@ export const routes = {
 	'PATCH /spaces/:sid/config': r({ params: Sid, body: z.object({ rev: z.number().int(), patch: SpaceConfig.partial().omit({ v: true, rev: true }) }), response: z.object({ config: SpaceConfig }) }),
 	// Removes the space from the app only: our README config block and D1 rows. The GitHub Project and issues stay.
 	'DELETE /spaces/:sid': r({ params: Sid, response: NoContent }),
+	// Fields screen: create, rename (and edit single select options, ids kept) and delete GitHub Project custom fields.
+	'POST /spaces/:sid/fields': r({ params: Sid, body: FieldInput, response: CustomField }),
+	'PATCH /spaces/:sid/fields/:fid': r({ params: z.object({ sid: z.string(), fid: z.string() }), body: FieldPatch, response: CustomField }),
+	'DELETE /spaces/:sid/fields/:fid': r({ params: z.object({ sid: z.string(), fid: z.string() }), response: NoContent }),
 	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1) }), response: z.object({ repos: z.array(Repo) }) }),
 	'PUT /spaces/:sid/statuses': r({
 		params: Sid,

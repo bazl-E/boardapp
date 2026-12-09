@@ -61,6 +61,35 @@ test.describe('SP3 space details', () => {
 	});
 });
 
+test.describe('SP3 fields', () => {
+	test('SP3-F1 create, rename and delete a custom field', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/fields`);
+		await expect(page.getByRole('heading', { level: 1, name: 'Fields' })).toBeVisible();
+		await expect(page.getByRole('cell', { name: 'Team', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Create field' }).click();
+		const box = page.getByRole('dialog', { name: 'Create field' });
+		await box.getByRole('textbox', { name: 'Name' }).fill('Risk');
+		await box.getByLabel('Type').selectOption({ label: 'Single select' });
+		await box.getByRole('textbox', { name: 'Option 1' }).fill('Low');
+		await box.getByRole('button', { name: 'Add option' }).click();
+		await box.getByRole('textbox', { name: 'Option 2' }).fill('High');
+		await box.getByRole('button', { name: 'Create', exact: true }).click();
+		await expect(page.getByText('Field Risk created')).toBeVisible();
+		await expect(page.getByRole('cell', { name: 'Low, High' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Edit Risk' }).click();
+		const edit = page.getByRole('dialog', { name: 'Edit Risk' });
+		await edit.getByRole('textbox', { name: 'Name' }).fill('Danger');
+		await edit.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByRole('cell', { name: 'Danger', exact: true })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Delete Danger' }).click();
+		await page.getByRole('dialog', { name: 'Delete Danger' }).getByRole('button', { name: 'Delete field' }).click();
+		await expect(page.getByText('Field Danger deleted')).toBeVisible();
+		await expect(page.getByRole('cell', { name: 'Danger', exact: true })).toHaveCount(0);
+	});
+});
+
 test.describe('SP3 workflow', () => {
 	test('SP3-W1 a restricted workflow is saved and the server refuses moves it does not list', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/settings/workflow`);

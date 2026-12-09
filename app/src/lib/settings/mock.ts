@@ -1,5 +1,7 @@
 // Mock routes for the space settings screens added in feature round 3 (space removal, fields, import).
+import type { CustomField } from '@boardapp/shared';
 import { MockError, type MockServer } from '../mock/server';
+import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from '../item/mock-custom';
 
 type R = Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
 
@@ -10,6 +12,55 @@ export function installSpaceMock(server: MockServer): void {
 		const s = server.st(params.sid!);
 		if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can remove a space');
 		server.spaces.delete(params.sid!);
+		return null;
+	};
+
+	// Custom fields per space (the item mock's list is the seed); created, renamed and deleted from the Fields screen.
+	const fieldsOf = (sid: string): CustomField[] => {
+		const s = server.st(sid) as ReturnType<MockServer['st']> & { customFields?: CustomField[] };
+		return (s.customFields ??= structuredClone(MOCK_CUSTOM_FIELDS));
+	};
+	installCustomFieldMock(server, fieldsOf);
+	const nameTaken = (sid: string, name: string, except?: string) => {
+		if (fieldsOf(sid).some((f) => f.id !== except && f.name.toLowerCase() === name.trim().toLowerCase()))
+			throw new MockError(409, 'conflict', `The Project already has a field named "${name.trim()}"`);
+	};
+	const findField = (sid: string, fid: string) => {
+		const f = fieldsOf(sid).find((x) => x.id === fid);
+		if (!f) throw new MockError(404, 'not_found', 'No such custom field in this Project');
+		return f;
+	};
+	let seq = 0;
+	const oid = () => `o_${Date.now().toString(36)}${seq++}`;
+	r['POST /spaces/:sid/fields'] = ({ params, body }) => {
+		nameTaken(params.sid!, body.name);
+		if (body.dataType === 'SINGLE_SELECT' && !body.options?.length) throw new MockError(400, 'invalid', 'A single select field needs at least one option');
+		const f: CustomField = {
+			id: `F_${Date.now().toString(36)}${seq++}`,
+			name: body.name.trim(),
+			dataType: body.dataType,
+			...(body.dataType === 'SINGLE_SELECT' ? { options: body.options.map((o: { name: string; color?: string }) => ({ id: oid(), name: o.name, color: o.color ?? 'GRAY' })) } : {})
+		};
+		fieldsOf(params.sid!).push(f);
+		return structuredClone(f);
+	};
+	r['PATCH /spaces/:sid/fields/:fid'] = ({ params, body }) => {
+		const f = findField(params.sid!, params.fid!);
+		if (body.name) {
+			nameTaken(params.sid!, body.name, f.id);
+			f.name = body.name.trim();
+		}
+		if (body.options) {
+			const cur = new Map((f.options ?? []).map((o) => [o.id, o]));
+			f.options = body.options.map((o: { id?: string; name: string; color?: string }) => ({ id: o.id && cur.has(o.id) ? o.id : oid(), name: o.name, color: o.color ?? cur.get(o.id ?? '')?.color ?? 'GRAY' }));
+		}
+		return structuredClone(f);
+	};
+	r['DELETE /spaces/:sid/fields/:fid'] = ({ params }) => {
+		const list = fieldsOf(params.sid!);
+		const f = findField(params.sid!, params.fid!);
+		list.splice(list.indexOf(f), 1);
+		for (const it of server.st(params.sid!).items) if (it.custom) delete it.custom[f.id];
 		return null;
 	};
 

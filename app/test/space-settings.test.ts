@@ -49,6 +49,18 @@ describe('space settings on the mock', () => {
 		const { spaces } = await api('GET /spaces');
 		expect(spaces.some((s) => s.id === sid)).toBe(false);
 	});
+	it('creates, renames (keeping option ids) and deletes custom fields', async () => {
+		const { api } = setup();
+		const f = await api('POST /spaces/:sid/fields', { params: { sid }, body: { name: 'Risk', dataType: 'SINGLE_SELECT', options: [{ name: 'Low' }, { name: 'High' }] } });
+		expect(f.options!.map((o) => o.name)).toEqual(['Low', 'High']);
+		await expect(api('POST /spaces/:sid/fields', { params: { sid }, body: { name: 'risk', dataType: 'TEXT' } })).rejects.toMatchObject({ status: 409 });
+		const low = f.options![0]!.id;
+		const g = await api('PATCH /spaces/:sid/fields/:fid', { params: { sid, fid: f.id }, body: { name: 'Danger', options: [{ id: low, name: 'Minor' }] } });
+		expect(g).toMatchObject({ name: 'Danger', options: [{ id: low, name: 'Minor' }] });
+		await api('DELETE /spaces/:sid/fields/:fid', { params: { sid, fid: f.id } });
+		const { fields } = await api('GET /spaces/:sid/custom-fields', { params: { sid } });
+		expect(fields.some((x) => x.id === f.id)).toBe(false);
+	});
 	it('the mock refuses a move the restricted workflow does not allow', async () => {
 		const { api, server } = setup();
 		const s = server.st(sid);
