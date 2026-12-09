@@ -1,0 +1,369 @@
+import { z } from 'zod';
+import {
+	Comment,
+	Component,
+	IsoDate,
+	Item,
+	ItemDetail,
+	Label,
+	Me,
+	Notification,
+	NotificationPrefs,
+	Priority,
+	Repo,
+	SavedFilter,
+	Space,
+	SpaceConfig,
+	SpaceDetail,
+	Sprint,
+	StatusOption,
+	User,
+	Version,
+	WorkType
+} from './domain';
+
+/**
+ * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
+ * Paths are relative to `/api`. `params` are path params, `query` the search params,
+ * `body` the JSON body, `response` the JSON body of a success (null for 204 and redirects).
+ */
+
+const none = z.object({}).strict();
+const Ok = z.object({ ok: z.literal(true) });
+const NoContent = z.null();
+const Redirect = z.null();
+const Sid = z.object({ sid: z.string() });
+const Iid = z.object({ iid: z.string() });
+const Cid = z.object({ cid: z.string() });
+const Cursor = z.object({ cursor: z.string().optional() });
+const Paged = <T extends z.ZodTypeAny>(t: T) => z.object({ items: z.array(t), cursor: z.string().nullable() });
+
+export const FieldName = z.enum(['status', 'priority', 'sprint', 'points', 'due']);
+export type FieldName = z.infer<typeof FieldName>;
+
+/** One field write. `value` null clears the field. */
+export const FieldWrite = z.discriminatedUnion('field', [
+	z.object({ field: z.literal('status'), value: z.string().nullable() }),
+	z.object({ field: z.literal('priority'), value: z.string().nullable() }),
+	z.object({ field: z.literal('sprint'), value: z.string().nullable() }),
+	z.object({ field: z.literal('points'), value: z.number().nullable() }),
+	z.object({ field: z.literal('due'), value: IsoDate.nullable() })
+]);
+export type FieldWrite = z.infer<typeof FieldWrite>;
+
+export const StepLog = z.array(
+	z.object({ step: z.string(), status: z.enum(['done', 'skipped', 'failed', 'pending']), detail: z.string().optional() })
+);
+
+export const BatchOp = z.discriminatedUnion('op', [
+	z.object({ op: z.literal('field'), itemId: z.string(), write: FieldWrite }),
+	z.object({ op: z.literal('rank'), itemId: z.string(), afterItemId: z.string().nullable() }),
+	z.object({ op: z.literal('labels'), itemId: z.string(), add: z.array(z.string()).default([]), remove: z.array(z.string()).default([]) }),
+	z.object({ op: z.literal('assignees'), itemId: z.string(), add: z.array(z.string()).default([]), remove: z.array(z.string()).default([]) })
+]);
+export type BatchOp = z.infer<typeof BatchOp>;
+
+export const StatusInput = StatusOption.extend({ id: z.string().optional() });
+export const PriorityInput = Priority.extend({ id: z.string().optional() });
+
+export const SearchResult = z.object({ spaceId: z.string(), spaceKey: z.string(), item: Item });
+
+export const PushSubscriptionInput = z.object({
+	endpoint: z.string().url(),
+	keys: z.object({ p256dh: z.string(), auth: z.string() }),
+	deviceLabel: z.string().optional()
+});
+
+type RouteDef = {
+	params: z.ZodTypeAny;
+	query: z.ZodTypeAny;
+	body: z.ZodTypeAny;
+	response: z.ZodTypeAny;
+};
+const r = <P extends z.ZodTypeAny, Q extends z.ZodTypeAny, B extends z.ZodTypeAny, R extends z.ZodTypeAny>(d: {
+	params?: P;
+	query?: Q;
+	body?: B;
+	response: R;
+}) =>
+	({
+		params: (d.params ?? none) as P,
+		query: (d.query ?? none) as Q,
+		body: (d.body ?? none) as B,
+		response: d.response
+	}) satisfies RouteDef;
+
+export const routes = {
+	/* ---- auth (5) ---- */
+	'GET /auth/login': r({ query: z.object({ next: z.string().optional() }), response: Redirect }),
+	'GET /auth/callback': r({ query: z.object({ code: z.string(), state: z.string() }), response: Redirect }),
+	'POST /auth/logout': r({ response: NoContent }),
+	'GET /me': r({ response: Me }),
+	'DELETE /me': r({ body: z.object({ confirm: z.literal(true) }), response: NoContent }),
+
+	/* ---- spaces and settings (21) ---- */
+	'GET /spaces': r({ response: z.object({ spaces: z.array(Space) }) }),
+	'GET /repos': r({ query: z.object({ q: z.string().optional(), owner: z.string().optional() }), response: z.object({ repos: z.array(Repo) }) }),
+	'POST /spaces': r({
+		body: z.object({
+			name: z.string().min(1),
+			key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/),
+			owner: z.string(),
+			repoIds: z.array(z.string()).min(1),
+			template: z.enum(['scrum', 'kanban']),
+			spaceId: z.string().optional() // resume a half-finished create
+		}),
+		response: z.object({ space: Space.nullable(), steps: StepLog, spaceId: z.string() })
+	}),
+	'POST /spaces/adopt': r({ body: z.object({ projectId: z.string(), key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/) }), response: z.object({ space: Space }) }),
+	'GET /spaces/:sid': r({ params: Sid, response: SpaceDetail }),
+	'PATCH /spaces/:sid/config': r({ params: Sid, body: z.object({ rev: z.number().int(), patch: SpaceConfig.partial().omit({ v: true, rev: true }) }), response: z.object({ config: SpaceConfig }) }),
+	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1) }), response: z.object({ repos: z.array(Repo) }) }),
+	'PUT /spaces/:sid/statuses': r({
+		params: Sid,
+		body: z.object({ options: z.array(StatusInput).min(1), moves: z.record(z.string(), z.string()).default({}) }),
+		response: z.object({ statuses: z.array(StatusOption), pendingMoves: z.number().int().default(0) })
+	}),
+	'PUT /spaces/:sid/priorities': r({ params: Sid, body: z.object({ options: z.array(PriorityInput).min(1) }), response: z.object({ priorities: z.array(Priority) }) }),
+	'GET /spaces/:sid/labels': r({ params: Sid, response: z.object({ labels: z.array(Label) }) }),
+	'PUT /spaces/:sid/labels': r({
+		params: Sid,
+		body: z.object({
+			ops: z.array(
+				z.discriminatedUnion('op', [
+					z.object({ op: z.literal('create'), name: z.string(), color: z.string(), description: z.string().optional() }),
+					z.object({ op: z.literal('rename'), name: z.string(), newName: z.string(), color: z.string().optional() }),
+					z.object({ op: z.literal('delete'), name: z.string() })
+				])
+			)
+		}),
+		response: z.object({ labels: z.array(Label) })
+	}),
+	'GET /spaces/:sid/work-types': r({ params: Sid, response: z.object({ workTypes: z.array(WorkType), mode: z.enum(['native', 'label']) }) }),
+	'GET /spaces/:sid/components': r({ params: Sid, response: z.object({ components: z.array(Component) }) }),
+	'POST /spaces/:sid/components': r({ params: Sid, body: Component, response: Component }),
+	'PATCH /spaces/:sid/components': r({ params: Sid, body: Component.partial().extend({ name: z.string(), newName: z.string().optional() }), response: Component }),
+	'DELETE /spaces/:sid/components': r({ params: Sid, body: z.object({ name: z.string() }), response: NoContent }),
+	'GET /spaces/:sid/versions': r({ params: Sid, response: z.object({ versions: z.array(Version) }) }),
+	'POST /spaces/:sid/versions': r({
+		params: Sid,
+		body: z.object({ title: z.string().min(1), description: z.string().optional(), dueOn: IsoDate.nullable().optional() }),
+		response: Version
+	}),
+	'PATCH /spaces/:sid/versions': r({
+		params: Sid,
+		body: z.object({ title: z.string(), newTitle: z.string().optional(), description: z.string().optional(), dueOn: IsoDate.nullable().optional(), state: z.enum(['open', 'closed']).optional() }),
+		response: Version
+	}),
+	'DELETE /spaces/:sid/versions': r({ params: Sid, body: z.object({ title: z.string() }), response: NoContent }),
+	'GET /spaces/:sid/members': r({ params: Sid, query: z.object({ q: z.string().optional() }), response: z.object({ users: z.array(User) }) }),
+
+	/* ---- work items (23) ---- */
+	'GET /spaces/:sid/items': r({ params: Sid, query: Cursor, response: Paged(Item) }),
+	'POST /spaces/:sid/items': r({
+		params: Sid,
+		body: z.object({
+			repo: z.string(), // repo node id
+			type: z.string().nullable().optional(),
+			title: z.string().min(1).max(256),
+			body: z.string().default(''),
+			fields: z.array(FieldWrite).default([]),
+			assignees: z.array(z.string()).optional(),
+			labels: z.array(z.string()).optional(),
+			parentId: z.string().nullable().optional(),
+			afterItemId: z.string().nullable().optional(),
+			clientRequestId: z.string().uuid()
+		}),
+		response: Item
+	}),
+	'GET /items/:iid': r({ params: Iid, query: z.object({ sid: z.string() }), response: ItemDetail }),
+	'PATCH /items/:iid': r({
+		params: Iid,
+		body: z.object({
+			sid: z.string(),
+			title: z.string().min(1).max(256).optional(),
+			body: z.string().optional(),
+			assignees: z.array(z.string()).optional(), // logins, replaces the set
+			labels: z.array(z.string()).optional(), // names, replaces the set
+			milestone: z.string().nullable().optional(), // version title
+			type: z.string().nullable().optional()
+		}),
+		response: Item
+	}),
+	'PATCH /items/:iid/fields': r({ params: Iid, body: z.object({ sid: z.string() }).and(FieldWrite), response: Item }),
+	'POST /items/:iid/rank': r({
+		params: Iid,
+		body: z.object({ sid: z.string(), afterItemId: z.string().nullable(), statusOptionId: z.string().optional() }),
+		response: Item
+	}),
+	'POST /items/:iid/children': r({ params: Iid, body: z.object({ sid: z.string(), childId: z.string() }), response: Ok }),
+	'DELETE /items/:iid/children/:cid': r({ params: z.object({ iid: z.string(), cid: z.string() }), query: z.object({ sid: z.string() }), response: Ok }),
+	'POST /items/:iid/blocked-by': r({ params: Iid, body: z.object({ sid: z.string(), issueId: z.string() }), response: Ok }),
+	'DELETE /items/:iid/blocked-by': r({ params: Iid, body: z.object({ sid: z.string(), issueId: z.string() }), response: Ok }),
+	'POST /items/:iid/relates': r({ params: Iid, body: z.object({ sid: z.string(), issueId: z.string() }), response: Ok }),
+	'POST /items/:iid/close': r({
+		params: Iid,
+		body: z.object({ sid: z.string(), reason: z.enum(['completed', 'not_planned', 'duplicate']), duplicateOf: z.string().optional() }),
+		response: Item
+	}),
+	'POST /items/:iid/transfer': r({ params: Iid, body: z.object({ sid: z.string(), repoId: z.string() }), response: Item }),
+	'DELETE /items/:iid': r({ params: Iid, query: z.object({ sid: z.string() }), response: NoContent }),
+	'GET /items/:iid/comments': r({ params: Iid, query: Cursor, response: Paged(Comment) }),
+	'POST /items/:iid/comments': r({ params: Iid, body: z.object({ sid: z.string(), body: z.string().min(1) }), response: Comment }),
+	'PATCH /comments/:cid': r({ params: Cid, body: z.object({ body: z.string().min(1) }), response: Comment }),
+	'DELETE /comments/:cid': r({ params: Cid, response: NoContent }),
+	'POST /comments/:cid/reactions': r({
+		params: Cid,
+		body: z.object({ content: z.enum(['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']) }),
+		response: Ok
+	}),
+	'PUT /items/:iid/watch': r({ params: Iid, body: z.object({ sid: z.string() }), response: Ok }),
+	'DELETE /items/:iid/watch': r({ params: Iid, response: Ok }),
+	'POST /batch': r({
+		body: z.object({ sid: z.string(), ops: z.array(BatchOp).min(1).max(10) }),
+		response: z.object({
+			results: z.array(z.object({ ok: z.boolean(), item: Item.optional(), error: z.string().optional() })),
+			retryAfter: z.number().optional()
+		})
+	}),
+	'POST /markdown': r({ body: z.object({ text: z.string(), repo: z.string().optional() }), response: z.object({ html: z.string() }) }),
+
+	/* ---- sprints (5) ---- */
+	'POST /spaces/:sid/sprints': r({
+		params: Sid,
+		body: z.object({ name: z.string().min(1), start: IsoDate, duration: z.number().int().positive() }),
+		response: Sprint
+	}),
+	'PATCH /spaces/:sid/sprints/:spid': r({
+		params: z.object({ sid: z.string(), spid: z.string() }),
+		body: z.object({ name: z.string().optional(), start: IsoDate.optional(), end: IsoDate.optional(), goal: z.string().nullable().optional() }),
+		response: Sprint
+	}),
+	'DELETE /spaces/:sid/sprints/:spid': r({ params: z.object({ sid: z.string(), spid: z.string() }), response: NoContent }),
+	'POST /spaces/:sid/sprints/:spid/start': r({
+		params: z.object({ sid: z.string(), spid: z.string() }),
+		body: z.object({ name: z.string().min(1), start: IsoDate, end: IsoDate, goal: z.string().nullable().optional() }),
+		response: Sprint
+	}),
+	'POST /spaces/:sid/sprints/:spid/complete': r({
+		params: z.object({ sid: z.string(), spid: z.string() }),
+		body: z.object({ destination: z.union([z.literal('backlog'), z.literal('new'), z.string()]) }), // a future sprint id, 'new' or 'backlog'
+		response: z.object({ openItemIds: z.array(z.string()), target: z.string().nullable(), sprint: Sprint })
+	}),
+
+	/* ---- search, filters, notifications, live (13) ---- */
+	'GET /search': r({
+		query: z.object({ q: z.string(), spaces: z.string().optional(), cursor: z.string().optional() }), // spaces: comma-separated ids
+		response: z.object({ results: z.array(SearchResult), cursor: z.string().nullable(), partial: z.boolean() })
+	}),
+	'GET /filters': r({ response: z.object({ filters: z.array(SavedFilter) }) }),
+	'POST /filters': r({ body: SavedFilter.omit({ id: true }).partial({ starred: true }), response: SavedFilter }),
+	'PATCH /filters': r({ body: SavedFilter.partial().extend({ id: z.string() }), response: SavedFilter }),
+	'DELETE /filters': r({ body: z.object({ id: z.string() }), response: NoContent }),
+	'GET /notifications': r({ query: Cursor, response: z.object({ items: z.array(Notification), cursor: z.string().nullable(), unread: z.number().int() }) }),
+	'POST /notifications/read': r({ body: z.object({ ids: z.array(z.string()).optional(), all: z.boolean().optional() }), response: Ok }),
+	'GET /me/notification-prefs': r({ response: NotificationPrefs }),
+	'PUT /me/notification-prefs': r({ body: NotificationPrefs, response: NotificationPrefs }),
+	'POST /push/subscriptions': r({ body: PushSubscriptionInput, response: Ok }),
+	'DELETE /push/subscriptions': r({ body: z.object({ endpoint: z.string() }), response: Ok }),
+	'GET /spaces/:sid/live': r({ params: Sid, response: z.null() }), // WebSocket upgrade; messages are LiveHint
+	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) })
+} as const;
+
+export type Routes = typeof routes;
+export type RouteKey = keyof Routes;
+export type RouteParams<K extends RouteKey> = z.input<Routes[K]['params']>;
+export type RouteQuery<K extends RouteKey> = z.input<Routes[K]['query']>;
+export type RouteBody<K extends RouteKey> = z.input<Routes[K]['body']>;
+export type RouteResponse<K extends RouteKey> = z.output<Routes[K]['response']>;
+
+/** Fill `:name` params into a path. */
+export function buildPath(path: string, params: Record<string, string> = {}): string {
+	return path.replace(/:([a-zA-Z]+)/g, (_, name: string) => {
+		const v = params[name];
+		if (v === undefined) throw new Error(`missing path param ${name}`);
+		return encodeURIComponent(v);
+	});
+}
+
+export class ApiRequestError extends Error {
+	constructor(
+		public status: number,
+		public code: string,
+		message: string,
+		public retryAfter?: number,
+		public details?: unknown
+	) {
+		super(message);
+		this.name = 'ApiRequestError';
+	}
+}
+
+type HasKeys<T> = keyof T extends never ? false : true;
+type Opts<K extends RouteKey> = (HasKeys<RouteParams<K>> extends true ? { params: RouteParams<K> } : { params?: undefined }) & {
+	query?: RouteQuery<K>;
+	body?: RouteBody<K>;
+	signal?: AbortSignal;
+};
+
+export interface ApiClientOptions {
+	base?: string; // default '/api'
+	headers?: Record<string, string>;
+	/** Validate responses with zod (off by default to save time in the browser). */
+	validate?: boolean;
+}
+
+/**
+ * Typed client: `api('GET /spaces/:sid/items', { params: { sid }, query: { cursor } })`.
+ * Mutating requests carry `X-Boardapp: 1`. Errors throw ApiRequestError.
+ */
+export function createApiClient(fetchImpl: typeof fetch, opts: ApiClientOptions = {}) {
+	const base = opts.base ?? '/api';
+	return async function api<K extends RouteKey>(key: K, o?: Opts<K>): Promise<RouteResponse<K>> {
+		const sp = key.indexOf(' ');
+		const method = key.slice(0, sp);
+		const path = key.slice(sp + 1);
+		let url = base + buildPath(path, (o?.params ?? {}) as Record<string, string>);
+		const q = o?.query as Record<string, unknown> | undefined;
+		if (q) {
+			const usp = new URLSearchParams();
+			for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null) usp.set(k, String(v));
+			const s = usp.toString();
+			if (s) url += '?' + s;
+		}
+		const headers: Record<string, string> = { accept: 'application/json', ...opts.headers };
+		const mutating = method !== 'GET' && method !== 'HEAD';
+		if (mutating) headers['x-boardapp'] = '1';
+		let body: string | undefined;
+		if (o?.body !== undefined) {
+			headers['content-type'] = 'application/json';
+			body = JSON.stringify(o.body);
+		}
+		// `credentials` is cast because the Workers RequestInit type lacks it (this file is also typechecked there).
+		const init = { method, headers, body, signal: o?.signal, credentials: 'include' } as RequestInit;
+		const res = await fetchImpl(url, init);
+		if (!res.ok) {
+			let code = 'http_' + res.status;
+			let message = res.statusText;
+			let retryAfter: number | undefined;
+			let details: unknown;
+			try {
+				const j = (await res.json()) as { error?: { code?: string; message?: string; retryAfter?: number; details?: unknown } };
+				if (j.error) {
+					code = j.error.code ?? code;
+					message = j.error.message ?? message;
+					retryAfter = j.error.retryAfter;
+					details = j.error.details;
+				}
+			} catch {
+				/* not JSON */
+			}
+			throw new ApiRequestError(res.status, code, message, retryAfter, details);
+		}
+		if (res.status === 204) return null as RouteResponse<K>;
+		const data: unknown = await res.json();
+		if (opts.validate) return routes[key].response.parse(data) as RouteResponse<K>;
+		return data as RouteResponse<K>;
+	};
+}
+export type ApiClient = ReturnType<typeof createApiClient>;

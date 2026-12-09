@@ -1,0 +1,35 @@
+{
+  "name": "app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev --port 5173",
+    "build": "vite build",
+    "build:watch": "vite build --watch",
+    "preview": "vite preview",
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --threshold error",
+    "test": "echo 'app: no unit tests yet'"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^3.0.11",
+    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@tailwindcss/vite": "^4.3.5",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8"
+  },
+  "dependencies": {
+    "@boardapp/shared": "workspace:*",
+    "@lucide/svelte": "^1.89.0",
+    "@tanstack/svelte-query": "^6.4.10",
+    "@tanstack/svelte-virtual": "^3.13.58",
+    "bits-ui": "^2.24.0",
+    "dompurify": "^3.5.1",
+    "svelte-dnd-action": "^0.9.81",
+    "zod": "^4.6.7"
+  }
+}

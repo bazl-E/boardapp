@@ -1,0 +1,21 @@
+{
+  "name": "boardapp",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.11.0",
+  "scripts": {
+    "dev": "pnpm db:migrate:local && pnpm --filter app build && concurrently -k -n app,worker \"pnpm --filter app build:watch\" \"wrangler dev --port 8787\"",
+    "dev:api": "wrangler dev --port 8787",
+    "dev:ui": "pnpm --filter app dev",
+    "build": "pnpm --filter @boardapp/shared build && pnpm --filter app build && pnpm --filter @boardapp/worker build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate:local": "wrangler d1 migrations apply boardapp --local"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
+  }
+}

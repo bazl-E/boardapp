@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "boardapp",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  // The SvelteKit SPA. /api/* goes to the Worker first; every other unknown path gets index.html.
+  "assets": {
+    "directory": "app/build",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "boardapp",
+      // Placeholder: local only for now. Replace with the real id after `wrangler d1 create boardapp`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SpaceRoom"] }],
+  "triggers": { "crons": ["0 3 * * *"] },
+  "vars": { "APP_URL": "http://localhost:8787" },
+  "observability": { "enabled": true }
+}

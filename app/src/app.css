@@ -1,0 +1,150 @@
+/* Copied from replica/design/tailwind.md ("app.css"). tokens.css is a copy of replica/design/tokens.css:
+   re-copy both when the design worker changes them. */
+@import "tailwindcss";
+@import "./lib/styles/tokens.css";
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-canvas: var(--ba-bg);
+  --color-surface: var(--ba-surface);
+  --color-sunken: var(--ba-surface-sunken);
+  --color-raised: var(--ba-surface-raised);
+  --color-hover: var(--ba-surface-hover);
+  --color-selected: var(--ba-surface-selected);
+  --color-line: var(--ba-border);
+  --color-line-strong: var(--ba-border-input);
+  --color-fg: var(--ba-text);
+  --color-muted: var(--ba-text-muted);
+  --color-disabled: var(--ba-text-disabled);
+  --color-accent: var(--ba-accent);
+  --color-accent-hover: var(--ba-accent-hover);
+  --color-accent-pressed: var(--ba-accent-pressed);
+  --color-accent-subtle: var(--ba-accent-subtle);
+  --color-link: var(--ba-accent-text);
+  --color-on-accent: var(--ba-on-accent);
+  --color-focus: var(--ba-focus);
+  --color-danger: var(--ba-danger);
+  --color-danger-hover: var(--ba-danger-hover);
+  --color-danger-subtle: var(--ba-danger-subtle);
+  --color-danger-text: var(--ba-danger-text);
+  --color-on-danger: var(--ba-on-danger);
+  --color-success: var(--ba-success);
+  --color-success-subtle: var(--ba-success-subtle);
+  --color-success-text: var(--ba-success-text);
+  --color-warning: var(--ba-warning);
+  --color-warning-subtle: var(--ba-warning-subtle);
+  --color-warning-text: var(--ba-warning-text);
+  --color-on-warning: var(--ba-on-warning);
+  --color-info-subtle: var(--ba-info-subtle);
+  --color-info-text: var(--ba-info-text);
+  --color-btn-secondary: var(--ba-btn-secondary);
+  --color-btn-secondary-hover: var(--ba-btn-secondary-hover);
+  --color-status-todo-bg: var(--ba-status-todo-bg);
+  --color-status-todo-text: var(--ba-status-todo-text);
+  --color-status-progress-bg: var(--ba-status-progress-bg);
+  --color-status-progress-text: var(--ba-status-progress-text);
+  --color-status-done-bg: var(--ba-status-done-bg);
+  --color-status-done-text: var(--ba-status-done-text);
+  --color-priority-highest: var(--ba-priority-highest);
+  --color-priority-high: var(--ba-priority-high);
+  --color-priority-medium: var(--ba-priority-medium);
+  --color-priority-low: var(--ba-priority-low);
+  --color-priority-lowest: var(--ba-priority-lowest);
+  --color-priority-track: var(--ba-priority-track);
+  --color-type-epic: var(--ba-type-epic);
+  --color-type-story: var(--ba-type-story);
+  --color-type-task: var(--ba-type-task);
+  --color-type-bug: var(--ba-type-bug);
+  --color-type-subtask: var(--ba-type-subtask);
+  --color-on-type: var(--ba-on-type);
+  --color-label-bg: var(--ba-label-bg);
+  --color-label-text: var(--ba-label-text);
+  --color-wip-over-bg: var(--ba-wip-over-bg);
+  --color-wip-over-text: var(--ba-wip-over-text);
+  --color-wip-under-bg: var(--ba-wip-under-bg);
+  --color-wip-under-text: var(--ba-wip-under-text);
+  --color-flagged-bg: var(--ba-flagged-bg);
+  --color-flagged-edge: var(--ba-flagged-edge);
+  --color-flagged-icon: var(--ba-flagged-icon);
+  --color-inverse-bg: var(--ba-inverse-bg);
+  --color-inverse-text: var(--ba-inverse-text);
+  --color-inverse-muted: var(--ba-inverse-muted);
+  --color-inverse-link: var(--ba-inverse-link);
+  --color-avatar-bg: var(--ba-avatar-bg);
+  --color-avatar-text: var(--ba-avatar-text);
+  --color-code-bg: var(--ba-code-bg);
+  --color-drop-bg: var(--ba-drop-bg);
+  --color-drop-border: var(--ba-drop-border);
+  --color-live-flash: var(--ba-live-flash);
+
+  --font-*: initial;
+  --font-sans: var(--ba-font-sans);
+  --font-mono: var(--ba-font-mono);
+  --text-xs: var(--ba-text-xs);
+  --text-xs--line-height: var(--ba-text-xs-line);
+  --text-xs--font-weight: var(--ba-text-xs-weight);
+  --text-sm: var(--ba-text-sm);
+  --text-sm--line-height: var(--ba-text-sm-line);
+  --text-sm--font-weight: var(--ba-text-sm-weight);
+  --text-base: var(--ba-text-base);
+  --text-base--line-height: var(--ba-text-base-line);
+  --text-base--font-weight: var(--ba-text-base-weight);
+  --text-md: var(--ba-text-md);
+  --text-md--line-height: var(--ba-text-md-line);
+  --text-md--font-weight: var(--ba-text-md-weight);
+  --text-lg: var(--ba-text-lg);
+  --text-lg--line-height: var(--ba-text-lg-line);
+  --text-lg--font-weight: var(--ba-text-lg-weight);
+  --text-xl: var(--ba-text-xl);
+  --text-xl--line-height: var(--ba-text-xl-line);
+  --text-xl--font-weight: var(--ba-text-xl-weight);
+  --radius-xs: var(--ba-radius-xs);
+  --radius-sm: var(--ba-radius-sm);
+  --radius-md: var(--ba-radius-md);
+  --radius-lg: var(--ba-radius-lg);
+  --radius-pill: var(--ba-radius-pill);
+  --breakpoint-xl: 90rem; /* 1440px wide layout; md 768px and lg 1024px stay default */
+  --ease-standard: var(--ba-ease);
+  --ease-in: var(--ba-ease-in);
+  --ease-out: var(--ba-ease-out);
+}
+
+/* non-colour tokens that need dark-mode or reduced-motion overrides, as utilities */
+@utility shadow-raised { box-shadow: var(--ba-shadow-raised); }
+@utility shadow-drag { box-shadow: var(--ba-shadow-drag); }
+@utility shadow-overlay { box-shadow: var(--ba-shadow-overlay); }
+@utility shadow-panel { box-shadow: var(--ba-shadow-panel); }
+@utility z-base { z-index: var(--ba-z-base); }
+@utility z-sticky { z-index: var(--ba-z-sticky); }
+@utility z-column-header { z-index: var(--ba-z-column-header); }
+@utility z-sidebar { z-index: var(--ba-z-sidebar); }
+@utility z-topbar { z-index: var(--ba-z-topbar); }
+@utility z-panel { z-index: var(--ba-z-panel); }
+@utility z-dropdown { z-index: var(--ba-z-dropdown); }
+@utility z-drag { z-index: var(--ba-z-drag); }
+@utility z-overlay { z-index: var(--ba-z-overlay); }
+@utility z-modal { z-index: var(--ba-z-modal); }
+@utility z-toast { z-index: var(--ba-z-toast); }
+@utility z-tooltip { z-index: var(--ba-z-tooltip); }
+@utility motion-instant { transition-duration: var(--ba-duration-instant); transition-timing-function: var(--ba-ease); }
+@utility motion-fast { transition-duration: var(--ba-duration-fast); transition-timing-function: var(--ba-ease); }
+@utility motion-base { transition-duration: var(--ba-duration-base); transition-timing-function: var(--ba-ease); }
+@utility motion-slow { transition-duration: var(--ba-duration-slow); transition-timing-function: var(--ba-ease); }
+@utility bg-overlay { background-color: var(--ba-overlay); }
+@utility focus-ring { outline: 2px solid var(--ba-focus); outline-offset: 2px; }
+@utility focus-ring-inset { outline: 2px solid var(--ba-focus); outline-offset: -2px; }
+@utility w-column { width: var(--ba-size-column); flex: none; }
+@utility w-sidebar { width: var(--ba-size-sidebar); }
+@utility w-sidebar-collapsed { width: var(--ba-size-sidebar-collapsed); }
+@utility h-topbar { height: var(--ba-size-topbar); }
+@utility h-row { height: var(--ba-size-backlog-row); }
+@utility w-panel { width: clamp(var(--ba-size-panel-min), 40vw, var(--ba-size-panel-max)); }
+
+/* one focus style for the whole app */
+@layer base {
+  :focus-visible { outline: 2px solid var(--ba-focus); outline-offset: 2px; }
+  ::selection { background: var(--ba-accent-subtle); color: var(--ba-text); }
+}

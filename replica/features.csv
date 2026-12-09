@@ -1,0 +1,121 @@
+feature,area,priority,original,clone,notes
+Sign in with GitHub (OAuth app through the Go backend),auth,must,no,no,new for this app; scopes repo + project + read:org
+Connect repos and choose which ones a space uses,spaces,must,no,no,new for this app
+Space with a key prefix (APP-123 style keys),spaces,must,yes,no,key = configured prefix + GitHub issue number
+Space list and switcher,spaces,must,yes,no,
+Create a Scrum board,boards,must,yes,no,creates a GitHub Project with Status / Priority / Sprint / Estimate fields
+Create a Kanban board,boards,must,yes,no,
+Board spanning several repos,boards,should,yes,no,a GitHub Project can hold issues from many repos
+Board created from a saved filter,boards,could,yes,no,
+Drag a card between columns to change status,board,must,yes,no,updateProjectV2ItemFieldValue with optimistic UI
+Column holding several statuses with a drop zone per status,board,should,yes,no,
+Drag to reorder cards in a column (rank),board,must,yes,no,updateProjectV2ItemPosition
+Swimlanes by assignee,board,should,yes,no,
+Swimlanes by epic (parent),board,should,yes,no,
+Swimlanes by query,board,could,yes,no,
+Custom filters with defaults Only my items and Recently updated,board,must,yes,no,
+Assignee avatar filter on the board (filter by user),board,must,yes,no,
+Filter menu on board and backlog: work type / label / priority / epic / status / component / version / sprint / flagged / due date,board,must,yes,no,runs in the browser over the loaded items
+Text search on the board,board,must,yes,no,
+Card shows key / type / priority / assignee / estimate / labels,board,must,yes,no,
+Card layout: choose up to 3 extra fields,board,could,yes,no,
+Card colors by type / priority / assignee / query,board,could,yes,no,
+Days-in-column indicator,board,could,yes,no,needs status-change times from the GitHub timeline
+Flagged cards highlighted,board,should,yes,no,
+WIP limits (min and max) per column with warning colors,board,should,yes,no,visual warning only
+Configure columns: add / rename / delete / reorder,board settings,must,yes,no,
+Map statuses to columns with an unmapped-statuses panel,board settings,must,yes,no,
+Create custom statuses (In Review / Ready for Testing...),workflow,must,yes,no,Status field options; always resend existing option ids
+Status category (To do / In progress / Done),workflow,must,yes,no,moving to a Done-category status closes the GitHub issue
+Workflow transitions (allowed moves between statuses),workflow,should,yes,no,enforced in our app only; edits on github.com bypass it
+Global transitions (any status to X),workflow,could,yes,no,
+Deleting a status asks where to move its items,workflow,must,yes,no,
+Transition screen that asks for fields,workflow,could,yes,no,
+Separate workflow per work type,workflow,could,yes,no,
+Scrum backlog as a ranked list,backlog,must,yes,no,
+Create a sprint,sprints,must,yes,no,GitHub Project iteration
+Drag items into and out of sprints,backlog,must,yes,no,
+Multi-select in the backlog; send to sprint / top / bottom,backlog,must,yes,no,
+Inline create in the backlog,backlog,must,yes,no,
+Edit estimates inline in the backlog,backlog,should,yes,no,
+Epic panel in the backlog (filter by epic),backlog,should,yes,no,
+Version panel in the backlog,backlog,could,yes,no,
+Sprint header with item count and estimate total,backlog,should,yes,no,
+Start sprint dialog (name / dates / goal),sprints,must,yes,no,goal and state kept in board config
+One active sprint at a time (parallel sprints optional),sprints,should,yes,no,
+Complete sprint: open items go to backlog / future sprint / new sprint,sprints,must,yes,no,bulk update throttled to 80 writes a minute
+Edit or delete a future sprint,sprints,must,yes,no,
+Kanban backlog (optional per board),backlog,should,yes,no,
+Quick create (title / type / space),work items,must,yes,no,
+Full create form with all fields,work items,must,yes,no,
+Create-another toggle,work items,could,yes,no,
+Work item view as a side panel,work items,must,yes,no,
+Work item full page with a shareable URL,work items,must,yes,no,
+Inline edit of title and description (Markdown),work items,must,yes,no,GitHub stores Markdown
+Change status from the work item view,work items,must,yes,no,
+Assign / unassign / assign to me,work items,must,yes,no,GitHub allows several assignees; the first is shown as primary
+Reporter shown,work items,must,yes,no,the issue author
+Priority (Highest / High / Medium / Low / Lowest; customizable),work items,must,yes,no,
+Labels: add / remove / create,work items,must,yes,no,GitHub labels
+Work types: epic / story / task / bug / subtask,work items,must,yes,no,GitHub issue types (personal accounts since 2026-11-11)
+Parent and child (epic > story > subtask),work items,must,yes,no,GitHub sub-issues: 100 children and 8 levels
+Convert a subtask to an item and back,work items,could,yes,no,
+Story point estimate,work items,must,yes,no,
+Due date,work items,should,yes,no,
+Components,work items,should,yes,no,labels with a component: prefix; lead kept in config
+Fix version,releases,should,yes,no,GitHub milestone (one per issue)
+Affects version,releases,could,yes,no,no native field; label or leave out
+Flag / unflag with an optional comment,work items,should,yes,no,label flagged
+Link: blocks / is blocked by,links,must,yes,no,GitHub issue dependencies
+Link: duplicates,links,should,yes,no,close as duplicate
+Link: relates to / clones / causes,links,could,yes,no,no native type; stored in a hidden block in the issue body
+Comments: add / edit / delete,comments,must,yes,no,
+@mentions in comments,comments,must,yes,no,GitHub notifies natively
+Reactions on comments,comments,could,yes,no,GitHub reactions API
+Link to a single comment,comments,could,yes,no,
+Activity: comments and history tabs,work items,should,yes,no,GitHub timeline; status is the only project field with history
+Watch / unwatch an item,work items,should,yes,no,stored in our backend
+Watcher list,work items,could,yes,no,
+Votes,work items,could,yes,no,GitHub +1 reaction
+Attachments,work items,could,yes,no,no GitHub upload API; commit to a repo branch
+Resolution (Done / Won't do / Duplicate),work items,should,yes,no,GitHub state_reason
+Clone a work item,work items,could,yes,no,
+Move an item to another space (repo),work items,could,yes,no,GitHub transferIssue
+Delete a work item,work items,should,yes,no,GitHub lets only admins delete; others close as not planned
+Copy link and key,work items,must,yes,no,
+List view (table) with inline editing,list,should,yes,no,
+Keyboard shortcuts (create / next / previous / watch / search),navigation,should,yes,no,
+Basic search with field pickers,search,must,yes,no,
+Query-language search (JQL-like),search,should,yes,no,our own syntax translated to GitHub search plus client-side filtering
+Saved filters (personal),search,should,yes,no,
+Shared filters,search,could,yes,no,
+Filter email subscriptions,search,could,yes,no,
+Bulk edit (status / assignee / labels / sprint / priority),bulk,should,yes,no,throttled
+Releases: create / edit / release / archive,releases,could,yes,no,GitHub milestones
+Components management page,components,could,yes,no,
+Manage the priority list,settings,should,yes,no,
+Manage work types,settings,could,yes,no,
+Manage labels,settings,should,yes,no,
+In-app notification inbox,notifications,should,yes,no,
+Browser push notifications,notifications,should,no,no,new for this app; Web Push from the Go backend
+Per-user notification settings,notifications,should,yes,no,
+Live board updates,realtime,must,yes,no,SSE from the Go backend; org webhooks; polling for personal-account projects
+Linked pull request moves the item's status automatically,integrations,should,no,no,new for this app
+Development panel (linked branches / PRs / commits),integrations,should,yes,no,native GitHub data
+Permissions taken from GitHub repo roles,permissions,must,no,no,read-only users can view and comment only
+Empty / loading / error / no-permission states on every screen,ux,must,yes,no,
+Mobile-friendly layout,ux,should,yes,no,
+Dark mode,ux,could,yes,no,
+Import from a Jira CSV export,migration,could,no,no,the user's own exported data
+Calendar view,out of scope,could,yes,skip,excluded by the user
+Timeline / roadmap,out of scope,could,yes,skip,excluded by the user
+Reports (burndown / velocity),out of scope,could,yes,skip,excluded by the user
+Dashboards,out of scope,could,yes,skip,excluded by the user
+Forms,out of scope,could,yes,skip,excluded by the user
+Goals,out of scope,could,yes,skip,excluded by the user
+Work log / time tracking,out of scope,could,yes,skip,excluded by the user
+Comment visibility limited to a group or role,comments,could,yes,skip,GitHub comments are visible to everyone with repo access
+Permission and notification schemes,admin,could,yes,skip,GitHub repo roles replace them
+Automation rules,automation,could,yes,skip,not board or issue management; maybe later
+Marketplace apps and Confluence / Bitbucket integration,integrations,could,yes,skip,the original's partner ecosystem
+Atlassian AI features,ai,could,yes,skip,owned by the original

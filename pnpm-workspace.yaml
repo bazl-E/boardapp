@@ -1,0 +1,9 @@
+packages:
+  - shared
+  - worker
+  - app
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+  - sharp
+  - '@tailwindcss/oxide'

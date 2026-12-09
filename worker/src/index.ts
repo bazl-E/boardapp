@@ -1,0 +1,50 @@
+import { Hono } from 'hono';
+import { ZodError } from 'zod';
+import type { AppEnv, Env } from './env';
+import { errorJson, HttpError } from './errors';
+import { GitHubError } from './github';
+import './handlers';
+import { registerRoutes } from './routes';
+import { sessionMiddleware } from './session';
+
+export { SpaceRoom } from './space-room';
+
+const api = new Hono<AppEnv>();
+
+api.get('/health', (c) => c.json({ ok: true, service: 'boardapp', time: new Date().toISOString() }));
+
+api.use('*', sessionMiddleware);
+registerRoutes(api);
+
+api.all('*', (c) => errorJson(c, 404, 'not_found', `No route ${c.req.method} ${new URL(c.req.url).pathname}`));
+
+api.onError((err, c) => {
+	if (err instanceof HttpError) return errorJson(c, err.status, err.code, err.message, { retryAfter: err.retryAfter, details: err.details });
+	if (err instanceof GitHubError) return errorJson(c, err.status, err.code, err.message, { retryAfter: err.retryAfter, details: err.details });
+	if (err instanceof ZodError) return errorJson(c, 400, 'invalid', 'Invalid input', { details: err.issues });
+	console.error('unhandled', err);
+	return errorJson(c, 500, 'internal', 'Something went wrong');
+});
+
+export const app = new Hono<AppEnv>();
+app.route('/api', api);
+// Anything outside /api reaching the Worker (only possible without the assets layer) goes to the SPA.
+app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404)));
+
+/** Daily cleanup (03:00 UTC). */
+export async function cleanup(env: Env, now = new Date()): Promise<void> {
+	const days = (n: number) => new Date(now.getTime() - n * 86400_000).toISOString();
+	await env.DB.batch([
+		env.DB.prepare('delete from webhook_deliveries where received_at < ?1').bind(days(7)),
+		env.DB.prepare('delete from notifications where created_at < ?1').bind(days(90)),
+		env.DB.prepare('delete from sessions where expires_at < ?1 or revoked_at is not null').bind(now.toISOString()),
+		env.DB.prepare('delete from push_subscriptions where failure_count >= 3')
+	]);
+}
+
+export default {
+	fetch: app.fetch,
+	async scheduled(_controller, env, ctx) {
+		ctx.waitUntil(cleanup(env));
+	}
+} satisfies ExportedHandler<Env>;

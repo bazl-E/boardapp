@@ -1,0 +1,351 @@
+import { z } from 'zod';
+
+/** Domain types shared by the Worker and the app. Work data comes from GitHub. */
+
+export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+export const IsoDateTime = z.string();
+
+export const User = z.object({
+	id: z.string().optional(), // our D1 id (only for the signed-in user)
+	nodeId: z.string().optional(), // GitHub node id
+	login: z.string(),
+	name: z.string().nullable().optional(),
+	avatarUrl: z.string().nullable().optional()
+});
+export type User = z.infer<typeof User>;
+
+export const Me = z.object({
+	user: User.extend({ id: z.string() }),
+	scopes: z.array(z.string()),
+	orgs: z.array(z.object({ login: z.string(), avatarUrl: z.string().nullable().optional(), blocksApp: z.boolean() }))
+});
+export type Me = z.infer<typeof Me>;
+
+export const StatusCategory = z.enum(['todo', 'inprogress', 'done']);
+export type StatusCategory = z.infer<typeof StatusCategory>;
+
+/** A single-select option of a Project field. `id` is GitHub's option id (absent for a new option). */
+export const StatusOption = z.object({
+	id: z.string(),
+	name: z.string().min(1),
+	color: z.string(), // GitHub ProjectV2SingleSelectFieldOptionColor: GRAY, BLUE, GREEN, YELLOW, ORANGE, RED, PINK, PURPLE
+	description: z.string().optional(),
+	category: StatusCategory
+});
+export type StatusOption = z.infer<typeof StatusOption>;
+
+export const Priority = z.object({
+	id: z.string(),
+	name: z.string().min(1),
+	color: z.string(),
+	description: z.string().optional()
+});
+export type Priority = z.infer<typeof Priority>;
+
+export const WorkType = z.object({
+	id: z.string(), // issue type node id, or `label:<name>` in label fallback mode
+	name: z.string(),
+	color: z.string().nullable().optional(),
+	description: z.string().nullable().optional(),
+	level: z.number().int(), // 1 epic, 0 standard, -1 subtask
+	source: z.enum(['native', 'label'])
+});
+export type WorkType = z.infer<typeof WorkType>;
+
+export const Label = z.object({
+	name: z.string(),
+	color: z.string(),
+	description: z.string().nullable().optional()
+});
+export type Label = z.infer<typeof Label>;
+
+export const Repo = z.object({
+	id: z.string(), // node id
+	owner: z.string(),
+	name: z.string(),
+	fullName: z.string(),
+	private: z.boolean(),
+	viewerPermission: z.enum(['READ', 'TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN']).nullable().optional(),
+	hasIssueTypes: z.boolean().optional(),
+	webhookId: z.number().int().nullable().optional()
+});
+export type Repo = z.infer<typeof Repo>;
+
+/** Fix version: milestones with the same title across the linked repos. */
+export const Version = z.object({
+	title: z.string(),
+	description: z.string().nullable().optional(),
+	dueOn: IsoDate.nullable().optional(),
+	state: z.enum(['open', 'closed']), // closed = released
+	milestones: z.array(z.object({ repoId: z.string(), number: z.number().int(), id: z.string() })).default([])
+});
+export type Version = z.infer<typeof Version>;
+export const Milestone = Version;
+export type Milestone = Version;
+
+export const SprintState = z.enum(['future', 'active', 'closed']);
+export type SprintState = z.infer<typeof SprintState>;
+
+export const Sprint = z.object({
+	id: z.string(), // iteration id
+	title: z.string(),
+	startDate: IsoDate,
+	duration: z.number().int().positive(), // days
+	state: SprintState,
+	goal: z.string().nullable().optional(),
+	completedAt: IsoDateTime.nullable().optional()
+});
+export type Sprint = z.infer<typeof Sprint>;
+
+export const Component = z.object({
+	name: z.string(), // label is `component:<name>`
+	description: z.string().nullable().optional(),
+	lead: z.string().nullable().optional(),
+	defaultAssignee: z.string().nullable().optional()
+});
+export type Component = z.infer<typeof Component>;
+
+/* ---------- space config (the README block) ---------- */
+
+export const BoardColumn = z.object({
+	name: z.string(),
+	statuses: z.array(z.string()),
+	min: z.number().int().nullable(),
+	max: z.number().int().nullable()
+});
+export type BoardColumn = z.infer<typeof BoardColumn>;
+
+export const CustomFilter = z.object({ id: z.string(), name: z.string(), query: z.string(), description: z.string().optional() });
+export type CustomFilter = z.infer<typeof CustomFilter>;
+
+export const Board = z.object({
+	id: z.string(),
+	name: z.string(),
+	type: z.enum(['scrum', 'kanban']),
+	filter: z.string(),
+	columns: z.array(BoardColumn),
+	swimlanes: z.object({
+		by: z.enum(['none', 'assignee', 'epic', 'priority', 'query', 'subtask']),
+		queries: z.array(z.object({ name: z.string(), query: z.string() })).optional()
+	}),
+	customFilters: z.array(CustomFilter),
+	card: z.object({
+		fields: z.array(z.string()),
+		colorBy: z.enum(['none', 'type', 'priority', 'assignee', 'query']),
+		colors: z.array(z.object({ query: z.string(), color: z.string() })).optional()
+	}),
+	estimation: z.enum(['points', 'count', 'none']),
+	kanbanBacklog: z.boolean()
+});
+export type Board = z.infer<typeof Board>;
+
+export const WorkflowTransition = z.object({ from: z.string(), to: z.string(), name: z.string().optional() });
+
+export const SpaceConfig = z.object({
+	v: z.literal(1),
+	rev: z.number().int().nonnegative(),
+	key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/),
+	name: z.string(),
+	defaultRepo: z.string(),
+	fields: z.object({
+		status: z.string(),
+		priority: z.string(),
+		sprint: z.string(),
+		points: z.string(),
+		due: z.string()
+	}),
+	statusMeta: z.record(z.string(), z.object({ category: StatusCategory })),
+	workflow: z.object({
+		mode: z.enum(['free', 'restricted']),
+		transitions: z.array(WorkflowTransition),
+		global: z.array(z.string())
+	}),
+	workTypes: z.object({
+		mode: z.enum(['native', 'label']),
+		levels: z.record(z.string(), z.number().int())
+	}),
+	boards: z.array(Board),
+	sprints: z.record(
+		z.string(),
+		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable() })
+	),
+	components: z.record(
+		z.string(),
+		z.object({ lead: z.string().nullable().optional(), defaultAssignee: z.string().nullable().optional(), description: z.string().nullable().optional() })
+	),
+	sharedFilters: z.array(z.object({ id: z.string(), name: z.string(), query: z.string(), owner: z.string().optional() })),
+	automation: z.object({ prOpened: z.string().nullable(), prMerged: z.string().nullable() })
+});
+export type SpaceConfig = z.infer<typeof SpaceConfig>;
+
+/* ---------- spaces ---------- */
+
+export const Space = z.object({
+	id: z.string(), // our D1 id
+	projectId: z.string(), // ProjectV2 node id
+	ownerLogin: z.string(),
+	ownerType: z.enum(['User', 'Organization']),
+	projectNumber: z.number().int(),
+	key: z.string(),
+	name: z.string(),
+	syncMode: z.enum(['poll', 'webhook']),
+	url: z.string().optional()
+});
+export type Space = z.infer<typeof Space>;
+
+export const ViewerPermission = z.enum(['read', 'write', 'admin']);
+export type ViewerPermission = z.infer<typeof ViewerPermission>;
+
+export const SpaceDetail = Space.extend({
+	config: SpaceConfig,
+	statuses: z.array(StatusOption),
+	priorities: z.array(Priority),
+	sprints: z.array(Sprint),
+	repos: z.array(Repo),
+	viewerPermission: ViewerPermission
+});
+export type SpaceDetail = z.infer<typeof SpaceDetail>;
+
+/* ---------- items ---------- */
+
+export const ItemState = z.enum(['OPEN', 'CLOSED']);
+export const StateReason = z.enum(['COMPLETED', 'NOT_PLANNED', 'DUPLICATE', 'REOPENED']).nullable();
+
+export const Item = z.object({
+	id: z.string(), // issue node id
+	projectItemId: z.string(),
+	repo: z.string(), // repo node id
+	repoName: z.string(), // owner/name
+	number: z.number().int(),
+	key: z.string(), // e.g. APP-123 or APP-web-123
+	title: z.string(),
+	type: z.string().nullable(), // work type name
+	statusId: z.string().nullable(),
+	priorityId: z.string().nullable(),
+	sprintId: z.string().nullable(),
+	points: z.number().nullable(),
+	dueDate: IsoDate.nullable(),
+	assignees: z.array(User),
+	labels: z.array(Label),
+	milestone: z.string().nullable(), // version title
+	parentId: z.string().nullable(),
+	subIssues: z.object({ total: z.number().int(), completed: z.number().int() }),
+	flagged: z.boolean(),
+	state: ItemState,
+	stateReason: StateReason,
+	position: z.number().int(), // index in the Project's global order
+	updatedAt: IsoDateTime
+});
+export type Item = z.infer<typeof Item>;
+
+export const ItemRef = z.object({
+	id: z.string(),
+	key: z.string(),
+	number: z.number().int(),
+	repoName: z.string(),
+	title: z.string(),
+	state: ItemState,
+	type: z.string().nullable().optional(),
+	statusId: z.string().nullable().optional()
+});
+export type ItemRef = z.infer<typeof ItemRef>;
+
+export const StatusChange = z.object({
+	at: IsoDateTime,
+	actor: User.nullable(),
+	from: z.string().nullable(),
+	to: z.string().nullable()
+});
+
+export const ItemDetail = Item.extend({
+	body: z.string(),
+	bodyHTML: z.string(),
+	author: User.nullable(),
+	createdAt: IsoDateTime,
+	url: z.string(),
+	parent: ItemRef.nullable(),
+	children: z.array(ItemRef),
+	blockedBy: z.array(ItemRef),
+	blocking: z.array(ItemRef),
+	relatedRefs: z.array(ItemRef),
+	timeline: z.array(StatusChange),
+	viewerCanUpdate: z.boolean(),
+	watching: z.boolean()
+});
+export type ItemDetail = z.infer<typeof ItemDetail>;
+
+export const Comment = z.object({
+	id: z.string(),
+	author: User.nullable(),
+	body: z.string(),
+	bodyHTML: z.string(),
+	createdAt: IsoDateTime,
+	updatedAt: IsoDateTime,
+	viewerCanUpdate: z.boolean(),
+	viewerCanDelete: z.boolean(),
+	reactions: z.record(z.string(), z.number().int()).optional()
+});
+export type Comment = z.infer<typeof Comment>;
+
+export const NotificationKind = z.enum([
+	'assigned',
+	'unassigned',
+	'status_changed',
+	'priority_changed',
+	'sprint_changed',
+	'commented',
+	'mentioned',
+	'created',
+	'sprint_started',
+	'sprint_completed'
+]);
+export type NotificationKind = z.infer<typeof NotificationKind>;
+
+export const Notification = z.object({
+	id: z.string(),
+	spaceId: z.string().nullable(),
+	issueId: z.string(),
+	issueKey: z.string(),
+	kind: NotificationKind,
+	actorLogin: z.string(),
+	summary: z.string(),
+	burstCount: z.number().int(),
+	readAt: IsoDateTime.nullable(),
+	createdAt: IsoDateTime
+});
+export type Notification = z.infer<typeof Notification>;
+
+export const NotificationPrefs = z.object({
+	pushEnabled: z.boolean(),
+	events: z.array(NotificationKind),
+	mutedSpaces: z.array(z.string()),
+	onlyMyItems: z.boolean()
+});
+export type NotificationPrefs = z.infer<typeof NotificationPrefs>;
+
+export const SavedFilter = z.object({
+	id: z.string(),
+	name: z.string().min(1).max(120),
+	query: z.string().max(4000),
+	spaceId: z.string().nullable(),
+	starred: z.boolean()
+});
+export type SavedFilter = z.infer<typeof SavedFilter>;
+
+/** Live hint sent through SpaceRoom. Browsers refetch with their own access. */
+export const LiveHint = z.discriminatedUnion('t', [
+	z.object({ t: z.literal('items'), ids: z.array(z.string()), by: z.string(), at: z.string() }),
+	z.object({ t: z.literal('config'), rev: z.number().int(), by: z.string(), at: z.string() }),
+	z.object({ t: z.literal('sprints'), by: z.string(), at: z.string() })
+]);
+export type LiveHint = z.infer<typeof LiveHint>;
+
+export const ApiError = z.object({
+	error: z.object({
+		code: z.string(), // e.g. not_found, unauthorized, forbidden, rate_limited, conflict, invalid, not_implemented, github_error
+		message: z.string(),
+		retryAfter: z.number().optional(),
+		details: z.unknown().optional()
+	})
+});
+export type ApiError = z.infer<typeof ApiError>;

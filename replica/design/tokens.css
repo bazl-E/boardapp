@@ -1,0 +1,337 @@
+/* boardapp design tokens, generated from tokens.json.
+   Change values in tokens.json, regenerate, then run contrast.py.
+   Components never use raw hex: they use the Tailwind classes in tailwind.md,
+   which point at these variables. The --ba- prefix keeps these raw values
+   apart from Tailwind's own --color-* namespace (see tailwind.md). */
+
+:root {
+  color-scheme: light;
+  --ba-font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ba-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ba-text-xs: 0.75rem; /* 12px */
+  --ba-text-xs-line: 1rem; /* 16px */
+  --ba-text-xs-weight: 500;
+  --ba-text-sm: 0.8125rem; /* 13px */
+  --ba-text-sm-line: 1.125rem; /* 18px */
+  --ba-text-sm-weight: 400;
+  --ba-text-base: 0.875rem; /* 14px */
+  --ba-text-base-line: 1.25rem; /* 20px */
+  --ba-text-base-weight: 400;
+  --ba-text-md: 1rem; /* 16px */
+  --ba-text-md-line: 1.5rem; /* 24px */
+  --ba-text-md-weight: 600;
+  --ba-text-lg: 1.25rem; /* 20px */
+  --ba-text-lg-line: 1.75rem; /* 28px */
+  --ba-text-lg-weight: 600;
+  --ba-text-xl: 1.5rem; /* 24px */
+  --ba-text-xl-line: 2rem; /* 32px */
+  --ba-text-xl-weight: 600;
+  --ba-space: 4px; /* base unit; the scale is 0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64 */
+  --ba-radius-xs: 3px;
+  --ba-radius-sm: 4px;
+  --ba-radius-md: 6px;
+  --ba-radius-lg: 8px;
+  --ba-radius-pill: 999px;
+  --ba-duration-instant: 80ms;
+  --ba-duration-fast: 120ms;
+  --ba-duration-base: 180ms;
+  --ba-duration-slow: 260ms;
+  --ba-ease: cubic-bezier(.2,.8,.2,1);
+  --ba-ease-in: cubic-bezier(.4,0,1,1);
+  --ba-ease-out: cubic-bezier(0,0,.2,1);
+  --ba-size-topbar: 56px;
+  --ba-size-sidebar: 240px;
+  --ba-size-sidebar-collapsed: 56px;
+  --ba-size-column: 272px;
+  --ba-size-column-gap: 8px;
+  --ba-size-backlog-row: 40px;
+  --ba-size-control-sm: 28px;
+  --ba-size-control-md: 32px;
+  --ba-size-control-lg: 40px;
+  --ba-size-panel-min: 480px;
+  --ba-size-panel-ratio: 0.4;
+  --ba-size-panel-max: 960px;
+  --ba-size-page-max: 1200px;
+  --ba-z-base: 0;
+  --ba-z-sticky: 10;
+  --ba-z-column-header: 20;
+  --ba-z-sidebar: 30;
+  --ba-z-topbar: 40;
+  --ba-z-panel: 50;
+  --ba-z-dropdown: 60;
+  --ba-z-drag: 70;
+  --ba-z-overlay: 80;
+  --ba-z-modal: 90;
+  --ba-z-toast: 100;
+  --ba-z-tooltip: 110;
+
+  /* light theme (default) */
+  --ba-bg: #ffffff;
+  --ba-surface: #f5f6f8;
+  --ba-surface-sunken: #eceef2;
+  --ba-surface-raised: #ffffff;
+  --ba-surface-hover: #e6e9ee;
+  --ba-surface-selected: #ecebfc;
+  --ba-border: #dcdfe5;
+  --ba-border-input: #7a828e;
+  --ba-text: #161a21;
+  --ba-text-muted: #555d69;
+  --ba-text-disabled: #9aa1ab;
+  --ba-accent: #4c3fd3;
+  --ba-accent-hover: #3f33b8;
+  --ba-accent-pressed: #34299c;
+  --ba-accent-subtle: #ecebfc;
+  --ba-accent-text: #4337c4;
+  --ba-on-accent: #ffffff;
+  --ba-focus: #4c3fd3;
+  --ba-danger: #c22a2a;
+  --ba-danger-hover: #a52121;
+  --ba-danger-subtle: #fdeceb;
+  --ba-danger-text: #b02424;
+  --ba-on-danger: #ffffff;
+  --ba-success: #1d7448;
+  --ba-success-subtle: #e2f4e9;
+  --ba-success-text: #18653e;
+  --ba-warning: #e8a600;
+  --ba-warning-subtle: #fff3d4;
+  --ba-warning-text: #7d4c00;
+  --ba-on-warning: #1f1600;
+  --ba-info-subtle: #e3edfd;
+  --ba-info-text: #1c4f9e;
+  --ba-btn-secondary: #e9ebef;
+  --ba-btn-secondary-hover: #dde0e6;
+  --ba-status-todo-bg: #e6e8ec;
+  --ba-status-todo-text: #3b424d;
+  --ba-status-progress-bg: #dbe7fd;
+  --ba-status-progress-text: #1a4c9c;
+  --ba-status-done-bg: #d9f1e2;
+  --ba-status-done-text: #155f39;
+  --ba-priority-highest: #c22a2a;
+  --ba-priority-high: #cc5214;
+  --ba-priority-medium: #a36600;
+  --ba-priority-low: #2f68c9;
+  --ba-priority-lowest: #6b7480;
+  --ba-priority-track: #c9ced6;
+  --ba-type-epic: #7b3cc9;
+  --ba-type-story: #2a7d3f;
+  --ba-type-task: #2a68c4;
+  --ba-type-bug: #c73a2b;
+  --ba-type-subtask: #4f6b86;
+  --ba-on-type: #ffffff;
+  --ba-label-bg: #e9ebef;
+  --ba-label-text: #3b424d;
+  --ba-wip-over-bg: #fbe0de;
+  --ba-wip-over-text: #9e1f1f;
+  --ba-wip-under-bg: #fdefc8;
+  --ba-wip-under-text: #6e4300;
+  --ba-flagged-bg: #fff5d9;
+  --ba-flagged-edge: #b07400;
+  --ba-flagged-icon: #b02424;
+  --ba-inverse-bg: #1f232b;
+  --ba-inverse-text: #f2f3f5;
+  --ba-inverse-muted: #b6bcc6;
+  --ba-inverse-link: #b4adff;
+  --ba-avatar-bg: #5e6773;
+  --ba-avatar-text: #ffffff;
+  --ba-code-bg: #eff1f4;
+  --ba-drop-bg: #ecebfc;
+  --ba-drop-border: #4c3fd3;
+  --ba-live-flash: #e3edfd;
+  --ba-shadow-none: none;
+  --ba-shadow-raised: 0 1px 1px rgba(17,20,26,.08), 0 0 1px rgba(17,20,26,.18);
+  --ba-shadow-drag: 0 8px 16px -4px rgba(17,20,26,.22), 0 0 1px rgba(17,20,26,.30);
+  --ba-shadow-overlay: 0 12px 28px -6px rgba(17,20,26,.22), 0 0 1px rgba(17,20,26,.28);
+  --ba-shadow-panel: -8px 0 24px -12px rgba(17,20,26,.22);
+  --ba-overlay: rgba(17,20,26,.40);
+}
+
+/* dark theme, picked in the app (avatar menu > Theme > Dark) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ba-bg: #16181d;
+  --ba-surface: #1c1f25;
+  --ba-surface-sunken: #111317;
+  --ba-surface-raised: #23262e;
+  --ba-surface-hover: #2b2f38;
+  --ba-surface-selected: #2c2954;
+  --ba-border: #323741;
+  --ba-border-input: #7a8290;
+  --ba-text: #e7e9ed;
+  --ba-text-muted: #a3aab5;
+  --ba-text-disabled: #646b76;
+  --ba-accent: #a097ff;
+  --ba-accent-hover: #b3abff;
+  --ba-accent-pressed: #c4beff;
+  --ba-accent-subtle: #2c2954;
+  --ba-accent-text: #aca4ff;
+  --ba-on-accent: #15123a;
+  --ba-focus: #a097ff;
+  --ba-danger: #f0726a;
+  --ba-danger-hover: #f48b84;
+  --ba-danger-subtle: #3d1f1f;
+  --ba-danger-text: #ff8f87;
+  --ba-on-danger: #2a0c0b;
+  --ba-success: #4fc386;
+  --ba-success-subtle: #183424;
+  --ba-success-text: #6fd39d;
+  --ba-warning: #f0b72f;
+  --ba-warning-subtle: #3a2e10;
+  --ba-warning-text: #f3c45a;
+  --ba-on-warning: #1f1600;
+  --ba-info-subtle: #1a2a45;
+  --ba-info-text: #8fb7ff;
+  --ba-btn-secondary: #2b2f38;
+  --ba-btn-secondary-hover: #353a45;
+  --ba-status-todo-bg: #343944;
+  --ba-status-todo-text: #d3d7de;
+  --ba-status-progress-bg: #1d3561;
+  --ba-status-progress-text: #a8c7ff;
+  --ba-status-done-bg: #173a27;
+  --ba-status-done-text: #8fe0b2;
+  --ba-priority-highest: #f0726a;
+  --ba-priority-high: #f39550;
+  --ba-priority-medium: #e3b341;
+  --ba-priority-low: #6fa0f5;
+  --ba-priority-lowest: #8e97a4;
+  --ba-priority-track: #454b57;
+  --ba-type-epic: #b48cf2;
+  --ba-type-story: #5cc27a;
+  --ba-type-task: #6fa0f5;
+  --ba-type-bug: #f0726a;
+  --ba-type-subtask: #8fa7c0;
+  --ba-on-type: #15171c;
+  --ba-label-bg: #343944;
+  --ba-label-text: #d3d7de;
+  --ba-wip-over-bg: #4a1f1e;
+  --ba-wip-over-text: #ffb3ad;
+  --ba-wip-under-bg: #41330f;
+  --ba-wip-under-text: #f6d27a;
+  --ba-flagged-bg: #33290f;
+  --ba-flagged-edge: #d79c22;
+  --ba-flagged-icon: #ff8f87;
+  --ba-inverse-bg: #e7e9ed;
+  --ba-inverse-text: #16181d;
+  --ba-inverse-muted: #4c535e;
+  --ba-inverse-link: #3f33b8;
+  --ba-avatar-bg: #5a6370;
+  --ba-avatar-text: #ffffff;
+  --ba-code-bg: #1f2229;
+  --ba-drop-bg: #2c2954;
+  --ba-drop-border: #a097ff;
+  --ba-live-flash: #1a2a45;
+  --ba-shadow-none: none;
+  --ba-shadow-raised: 0 0 0 1px rgba(255,255,255,.06);
+  --ba-shadow-drag: 0 10px 20px -4px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.10);
+  --ba-shadow-overlay: 0 14px 32px -6px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.10);
+  --ba-shadow-panel: -8px 0 24px -12px rgba(0,0,0,.7);
+  --ba-overlay: rgba(0,0,0,.60);
+}
+
+/* dark theme from the OS setting, unless the user picked Light */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ba-bg: #16181d;
+    --ba-surface: #1c1f25;
+    --ba-surface-sunken: #111317;
+    --ba-surface-raised: #23262e;
+    --ba-surface-hover: #2b2f38;
+    --ba-surface-selected: #2c2954;
+    --ba-border: #323741;
+    --ba-border-input: #7a8290;
+    --ba-text: #e7e9ed;
+    --ba-text-muted: #a3aab5;
+    --ba-text-disabled: #646b76;
+    --ba-accent: #a097ff;
+    --ba-accent-hover: #b3abff;
+    --ba-accent-pressed: #c4beff;
+    --ba-accent-subtle: #2c2954;
+    --ba-accent-text: #aca4ff;
+    --ba-on-accent: #15123a;
+    --ba-focus: #a097ff;
+    --ba-danger: #f0726a;
+    --ba-danger-hover: #f48b84;
+    --ba-danger-subtle: #3d1f1f;
+    --ba-danger-text: #ff8f87;
+    --ba-on-danger: #2a0c0b;
+    --ba-success: #4fc386;
+    --ba-success-subtle: #183424;
+    --ba-success-text: #6fd39d;
+    --ba-warning: #f0b72f;
+    --ba-warning-subtle: #3a2e10;
+    --ba-warning-text: #f3c45a;
+    --ba-on-warning: #1f1600;
+    --ba-info-subtle: #1a2a45;
+    --ba-info-text: #8fb7ff;
+    --ba-btn-secondary: #2b2f38;
+    --ba-btn-secondary-hover: #353a45;
+    --ba-status-todo-bg: #343944;
+    --ba-status-todo-text: #d3d7de;
+    --ba-status-progress-bg: #1d3561;
+    --ba-status-progress-text: #a8c7ff;
+    --ba-status-done-bg: #173a27;
+    --ba-status-done-text: #8fe0b2;
+    --ba-priority-highest: #f0726a;
+    --ba-priority-high: #f39550;
+    --ba-priority-medium: #e3b341;
+    --ba-priority-low: #6fa0f5;
+    --ba-priority-lowest: #8e97a4;
+    --ba-priority-track: #454b57;
+    --ba-type-epic: #b48cf2;
+    --ba-type-story: #5cc27a;
+    --ba-type-task: #6fa0f5;
+    --ba-type-bug: #f0726a;
+    --ba-type-subtask: #8fa7c0;
+    --ba-on-type: #15171c;
+    --ba-label-bg: #343944;
+    --ba-label-text: #d3d7de;
+    --ba-wip-over-bg: #4a1f1e;
+    --ba-wip-over-text: #ffb3ad;
+    --ba-wip-under-bg: #41330f;
+    --ba-wip-under-text: #f6d27a;
+    --ba-flagged-bg: #33290f;
+    --ba-flagged-edge: #d79c22;
+    --ba-flagged-icon: #ff8f87;
+    --ba-inverse-bg: #e7e9ed;
+    --ba-inverse-text: #16181d;
+    --ba-inverse-muted: #4c535e;
+    --ba-inverse-link: #3f33b8;
+    --ba-avatar-bg: #5a6370;
+    --ba-avatar-text: #ffffff;
+    --ba-code-bg: #1f2229;
+    --ba-drop-bg: #2c2954;
+    --ba-drop-border: #a097ff;
+    --ba-live-flash: #1a2a45;
+    --ba-shadow-none: none;
+    --ba-shadow-raised: 0 0 0 1px rgba(255,255,255,.06);
+    --ba-shadow-drag: 0 10px 20px -4px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.10);
+    --ba-shadow-overlay: 0 14px 32px -6px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.10);
+    --ba-shadow-panel: -8px 0 24px -12px rgba(0,0,0,.7);
+    --ba-overlay: rgba(0,0,0,.60);
+  }
+}
+
+/* reduced motion: durations collapse, nothing slides or scales (layout.md) */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ba-duration-instant: 1ms;
+    --ba-duration-fast: 1ms;
+    --ba-duration-base: 1ms;
+    --ba-duration-slow: 1ms;
+  }
+}
+
+html {
+  font-family: var(--ba-font-sans);
+  font-size: 16px;
+  font-feature-settings: 'cv11', 'ss01';
+  background: var(--ba-bg);
+  color: var(--ba-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background: var(--ba-bg);
+  font-size: var(--ba-text-base);
+  line-height: var(--ba-text-base-line);
+}
