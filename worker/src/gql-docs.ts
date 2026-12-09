@@ -100,6 +100,13 @@ ${ISSUE_F}${VALUES_F}`,
 	UnlinkRepo: `mutation UnlinkRepo($pid: ID!, $rid: ID!) { unlinkProjectV2FromRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
 	UpdateField: `mutation UpdateField($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
 	CreateField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	/** WAS and CHANGED in search: status, assignee and label history of the hits (one call per page of hits). */
+	SearchHistory: `query SearchHistory($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id timelineItems(last: 100, itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT, LABELED_EVENT, UNLABELED_EVENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { __typename
+    ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } }
+    ... on UnassignedEvent { createdAt actor { login } assignee { ... on User { login } } }
+    ... on LabeledEvent { createdAt actor { login } label { name } }
+    ... on UnlabeledEvent { createdAt actor { login } label { name } }
+    ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login } previousStatus status } } } } } }`,
 	/** PR automation in poll mode (automation.ts): states of the PRs that close each issue. */
 	LinkedPrStates: `query LinkedPrStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { state merged isDraft } } } } }`,
 	DeleteField: `mutation DeleteField($input: DeleteProjectV2FieldInput!) { deleteProjectV2Field(input: $input) { projectV2Field { ... on ProjectV2FieldCommon { id } } } }`,

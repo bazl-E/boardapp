@@ -12,7 +12,7 @@ import { applyPrRulesOnPoll, applyPullRequest, applySmartCommits } from '../auto
 import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
 import type { Item } from '@boardapp/shared/domain';
-import { compileAst, parseQuery, QueryError, toGitHubSearch, type QueryAst } from '@boardapp/shared/query/index';
+import { compileAst, parseQuery, QueryError, toGitHubSearch, walk, type HistoryEvent, type QueryAst } from '@boardapp/shared/query/index';
 
 /* ---------- live ---------- */
 
@@ -141,6 +141,38 @@ implement('POST /webhooks/github', async (c) => {
 	}
 	return c.json({ accepted: true }, 202);
 });
+
+/* ---------- search: item history for WAS and CHANGED ---------- */
+
+export type TimelineNode = {
+	__typename: string;
+	createdAt?: string;
+	actor?: { login?: string } | null;
+	assignee?: { login?: string } | null;
+	label?: { name?: string } | null;
+	previousStatus?: string | null;
+	status?: string | null;
+};
+
+export function usesHistory(ast: QueryAst): boolean {
+	let found = false;
+	if (ast.where) walk(ast.where, (e) => void (e.type === 'history' && (found = true)));
+	return found;
+}
+
+/** Timeline events as query history: status names, logins and label names. */
+export function historyFromTimeline(nodes: TimelineNode[]): HistoryEvent[] {
+	const out: HistoryEvent[] = [];
+	for (const n of nodes) {
+		const base = { by: n.actor?.login ?? null, at: n.createdAt ?? '' };
+		if (n.__typename === 'AssignedEvent' && n.assignee?.login) out.push({ ...base, field: 'assignee', from: null, to: n.assignee.login });
+		else if (n.__typename === 'UnassignedEvent' && n.assignee?.login) out.push({ ...base, field: 'assignee', from: n.assignee.login, to: null });
+		else if (n.__typename === 'LabeledEvent' && n.label?.name) out.push({ ...base, field: 'labels', from: null, to: n.label.name });
+		else if (n.__typename === 'UnlabeledEvent' && n.label?.name) out.push({ ...base, field: 'labels', from: n.label.name, to: null });
+		else if (n.__typename === 'ProjectV2ItemStatusChangedEvent') out.push({ ...base, field: 'status', from: n.previousStatus ?? null, to: n.status ?? null });
+	}
+	return out;
+}
 
 /* ---------- search (basic) ---------- */
 
@@ -287,11 +319,18 @@ implement('GET /search', async (c, { query, session }) => {
 	for (const r of results) r.item.watching = watched.has(r.item.id);
 	for (const n of named) n.watching = watched.has(n.id);
 	const textById = new Map(d.search.nodes.map((n) => [n.id, { body: n.body ?? '', comments: (n.comments?.nodes ?? []).map((x) => x.body).join('\n') }]));
+	// WAS and CHANGED: one extra GraphQL call for the page's hits (their last 100 timeline events).
+	let historyById: Map<string, HistoryEvent[]> | null = null;
+	if ('ast' in parsed && usesHistory(parsed.ast) && issueIds.length) {
+		const h = await gh(session).graphql<{ nodes: ({ id?: string; timelineItems?: { nodes: TimelineNode[] } } | null)[] }>(DOCS.SearchHistory, { ids: issueIds }, { allowPartial: true });
+		historyById = new Map((h.nodes ?? []).filter((n) => n?.id).map((n) => [n!.id!, historyFromTimeline(n!.timelineItems?.nodes ?? [])]));
+	}
 	let out = results;
 	if (split && 'ast' in parsed) {
 		try {
 			const cq = compileAst(parsed.ast, {
 				me: session.user.login,
+				...(historyById ? { history: (id: string) => historyById!.get(id) ?? [] } : {}),
 				descriptions: (it) => textById.get(it.id)?.body ?? '',
 				comments: (it) => textById.get(it.id)?.comments ?? ''
 			});
