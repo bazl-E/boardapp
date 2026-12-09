@@ -745,3 +745,55 @@ files were left to the board wave 2 worker.
 ### Notes for the main session
 - Twice another session started `npx playwright test` during my runs (same port 4174, same `e2e/artifacts`), giving
   ENOENT and ERR_CONNECTION_RESET failures. Only one Playwright run at a time.
+
+## Item worker, feature round 3 (2026-12-09)
+
+### Done (inventory numbers)
+- 10 (item part): the status menu offers only `allowedTargets()` moves (per work type); a note when none.
+- 21 (item part): custom fields. `Item.custom` (field id to value) from every Project field we did not create
+  (text, number, date, single select, iteration; text only from TEXT fields, since Title is a text value too).
+  `GET /spaces/:sid/custom-fields`, `PUT /items/:iid/custom/:fid` (null clears, value checked against the type).
+  "More fields" group in the item view (`CustomFieldsPanel.svelte`), inline edit.
+- 37: Create branch (`POST /items/:iid/branch`, `createLinkedBranch` from the default branch head),
+  name `KEY-123-short-summary` (`shared/src/branch.ts`), copy-branch-name button per branch.
+- 59, 60, 61, 53, 71: "..." menu: Clone (same body, type, labels, assignees, fields, parent; related),
+  Split (pick fields and target sprint; related), Convert to sub-task / Convert to item, Archive
+  (`POST`/`DELETE /items/:iid/archive`, `GET /spaces/:sid/archived`; Undo toast; "Show archived items" dialog with
+  Restore), Rank to top / bottom.
+- 65, 70: votes (+1 reactions, `GET /items/:iid/social`, `PUT`/`DELETE /items/:iid/vote`) and the watcher list
+  (add or remove others with write access: `PUT`/`DELETE /items/:iid/watchers`; the person must have signed in
+  once). Done children and links are struck through.
+- 72, 75: Start date (Project date field "Start date", created on first use: `PUT /items/:iid/start-date`) and
+  Affects versions (`affects:<version>` labels, now field labels in `isFieldLabel`) in Details. New items without
+  an assignee go to their component's lead (or default assignee) in the Worker create handler and the mock.
+- 64, 73, 74: Web links section (Markdown list in the body between `<!-- boardapp:links -->` markers; the
+  description editor hides the block and keeps it on save). Smart links: bare links to GitHub issues and PRs and to
+  `/browse/KEY-123` render as chips (key, title, state) through `renderBody(html, attachments, lookup)`. Presence:
+  `PUT /items/:iid/presence` every 20 s records the viewer in the space's Durable Object room (in memory, 45 s
+  window); avatars of others viewing.
+- 67, 85, 68: Share with a person (Share menu, posts an @mention comment, so the mention notification fires);
+  deployments of the closing PRs' head commits in the Development panel (`GET /items/:iid/deployments`);
+  attachments: strip or list view (remembered per viewer), Download all (stored zip built in the browser,
+  `attachments/zip.ts`), Insert into description.
+- 43, 82: item keys w (watch, also for readers), l (labels), p (priority), s (status menu); a and i existed.
+
+### Tests
+- Unit: shared 133, app 198, worker 235, all green (includes other workers' tests). New: branch names, component
+  lead, copy/split bodies and rank targets, web links and smart links, share text, zip writer; Worker: branch,
+  deployments, custom fields, archive, watchers and votes, presence, start date, component lead. New GraphQL
+  documents pass the schema test.
+- `shared/test/api.test.ts` route count is now a lower bound (every round adds routes).
+- `svelte-check` and worker `tsc`: clean for my files.
+- e2e: NOT RUN. `e2e/item-round3.spec.ts` has 18 tests (IR-1 to IR-18; `--list` works), but this session could
+  not create `/tmp/boardapp-e2e.lock` (the harness blocks paths outside the project), and running without the
+  lock would have clashed with the other workers' runs. Please run `npx playwright test e2e/item-round3.spec.ts`
+  and the full suite under the lock.
+
+### For other areas
+- SHELL (`ShortcutsDialog.svelte`): list w, l, p, s for an open item.
+- SPACE: the fields screen can reuse `GET /spaces/:sid/custom-fields`; the Worker hides our own fields by id
+  (`config.fields`), the item view hides "Start date" from More fields. The room (`space-room.ts`) gained
+  `POST /presence` and `roomPresence()`.
+- BOARD: archived items already drop out of `GET /spaces/:sid/items` (Worker skips archived; the mock filters).
+  The search page could get a "Show archived" toggle using `GET /spaces/:sid/archived` (`ArchivedDialog.svelte`
+  can be reused). Board cards could show `custom` values.
