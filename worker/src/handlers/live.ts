@@ -12,7 +12,10 @@ import { applyPrRulesOnPoll, applyPullRequest, applySmartCommits } from '../auto
 import { getSpaceRow, toItem, toKeyRepos, toRef, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
 import type { Item } from '@boardapp/shared/domain';
-import { compileAst, parseQuery, QueryError, toGitHubSearch, walk, type HistoryEvent, type QueryAst } from '@boardapp/shared/query/index';
+import { compileAst, parseQuery, queryNeeds, QueryError, toGitHubSearch, walk, type HistoryEvent, type QueryAst, type QueryContext } from '@boardapp/shared/query/index';
+import { group as groupVersions, type RestMilestone } from './extras';
+import { REPORT_BATCH } from './reports';
+import type { GitHub } from '../github';
 
 /* ---------- live ---------- */
 
@@ -185,6 +188,64 @@ export function linksAndVotes(
 	};
 }
 
+const REL_MARK = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by) \S+ \S+ -->/g;
+const LINKS_BLOCK = /<!-- boardapp:links -->[\s\S]*?<!-- \/boardapp:links -->/;
+
+/**
+ * Link types of one hit for `linkType`: GitHub's blocking links (blocks, is blocked by) plus the app's clones and
+ * causes links, which live as marker lines in the hidden links block of the issue body (see the app's webLinks.ts).
+ * `parent` and `child` come from the item itself in the evaluator.
+ */
+export function linkTypesOf(node: { blockedBy?: { nodes: unknown[] }; blocking?: { nodes: unknown[] } } | undefined, body: string): string[] {
+	const out = new Set<string>();
+	if (node?.blocking?.nodes.some(Boolean)) out.add('blocks');
+	if (node?.blockedBy?.nodes.some(Boolean)) out.add('is blocked by');
+	const block = LINKS_BLOCK.exec(body)?.[0] ?? '';
+	for (const m of block.matchAll(REL_MARK)) out.add(m[1]!);
+	return [...out];
+}
+
+/** Repos whose milestones one search reads for the version functions (one REST call each). */
+export const SEARCH_VERSION_REPOS = 10;
+
+/**
+ * Fix versions of the searched spaces for releasedVersions() and the other version functions: each space's
+ * milestones grouped by title (as GET /spaces/:sid/versions does) with its `spaceKey`. Each repo is read once, at
+ * most SEARCH_VERSION_REPOS of them; a repo GitHub refuses (or one past the cap) makes the result partial.
+ */
+export async function searchVersions(
+	github: GitHub,
+	spaces: { key: string; repos: RepoRow[] }[],
+	readable: Set<string>
+): Promise<{ versions: NonNullable<QueryContext['versions']>; partial: boolean }> {
+	const want: RepoRow[] = [];
+	const seen = new Set<string>();
+	let partial = false;
+	for (const s of spaces)
+		for (const r of s.repos) {
+			if (!readable.has(r.repo_full_name) || seen.has(r.repo_full_name)) continue;
+			seen.add(r.repo_full_name);
+			if (want.length >= SEARCH_VERSION_REPOS) partial = true;
+			else want.push(r);
+		}
+	const lists = new Map<string, RestMilestone[]>();
+	await mapLimit(want, 4, async (r) => {
+		try {
+			lists.set(r.repo_full_name, await github.rest<RestMilestone[]>('GET', `/repos/${r.repo_full_name}/milestones?state=all&per_page=100`));
+		} catch (e) {
+			if (e instanceof GitHubError && (e.status === 401 || e.status === 429 || e.code === 'rate_limited')) throw e;
+			if (!(e instanceof GitHubError)) throw e;
+			partial = true;
+		}
+	});
+	const versions: NonNullable<QueryContext['versions']> = [];
+	for (const s of spaces) {
+		const all = s.repos.filter((r) => lists.has(r.repo_full_name)).map((repo) => ({ repo, list: lists.get(repo.repo_full_name)! }));
+		for (const v of groupVersions(all)) versions.push({ title: v.title, state: v.state, dueOn: v.dueOn, spaceKey: s.key });
+	}
+	return { versions, partial };
+}
+
 /** Timeline events as query history: status names, logins and label names. */
 export function historyFromTimeline(nodes: TimelineNode[]): HistoryEvent[] {
 	const out: HistoryEvent[] = [];
@@ -348,23 +409,36 @@ implement('GET /search', async (c, { query, session }) => {
 	for (const r of results) r.item.watching = watched.has(r.item.id);
 	for (const n of named) n.watching = watched.has(n.id);
 	const textById = new Map(d.search.nodes.map((n) => [n.id, { body: n.body ?? '', comments: (n.comments?.nodes ?? []).map((x) => x.body).join('\n') }]));
-	// WAS and CHANGED: one extra GraphQL call for the page's hits (their last 100 timeline events).
+	// Extra reads only for what the query names (queryNeeds): none for a query without these pieces.
+	const needs = 'ast' in parsed ? queryNeeds(parsed.ast) : { history: false, links: false, linkTypes: false, votes: false, versions: false };
+	// WAS, CHANGED and updatedBy(): the hits' last 100 timeline events, in batches of REPORT_BATCH (a search page
+	// has at most 50 hits, so one GraphQL call).
 	let historyById: Map<string, HistoryEvent[]> | null = null;
-	if ('ast' in parsed && usesHistory(parsed.ast) && issueIds.length) {
-		const h = await gh(session).graphql<{ nodes: ({ id?: string; timelineItems?: { nodes: TimelineNode[] } } | null)[] }>(DOCS.SearchHistory, { ids: issueIds }, { allowPartial: true });
-		historyById = new Map((h.nodes ?? []).filter((n) => n?.id).map((n) => [n!.id!, historyFromTimeline(n!.timelineItems?.nodes ?? [])]));
+	if (needs.history && issueIds.length) {
+		historyById = new Map();
+		for (let i = 0; i < issueIds.length; i += REPORT_BATCH) {
+			const h = await gh(session).graphql<{ nodes: ({ id?: string; timelineItems?: { nodes: TimelineNode[] } } | null)[] }>(DOCS.SearchHistory, { ids: issueIds.slice(i, i + REPORT_BATCH) }, { allowPartial: true });
+			for (const n of h.nodes ?? []) if (n?.id) historyById.set(n.id, historyFromTimeline(n.timelineItems?.nodes ?? []));
+		}
 	}
-	// `linked` and `votes`: one extra GraphQL call for the page's hits, only when the query names them.
-	let linkInfo: Map<string, { links: string[]; votes: number }> | null = null;
-	const lv = 'ast' in parsed ? usesLinksOrVotes(parsed.ast) : { links: false, votes: false };
-	if ((lv.links || lv.votes) && issueIds.length) {
+	// `linked`, `votes` and `linkType`: one extra GraphQL call for the page's hits, only when the query names them.
+	let linkInfo: Map<string, { links: string[]; votes: number; types: string[] }> | null = null;
+	if ((needs.links || needs.votes || needs.linkTypes) && issueIds.length) {
 		const h = await gh(session).graphql<{ nodes: ({ id?: string } & Parameters<typeof linksAndVotes>[0] | null)[] }>(DOCS.SearchLinks, { ids: issueIds }, { allowPartial: true });
 		linkInfo = new Map();
 		for (const n of h.nodes ?? []) {
 			if (!n?.id) continue;
 			const k = keyCtx.get(n.id);
-			linkInfo.set(n.id, linksAndVotes(n, (r) => (k ? toRef(k.cfg, k.keyRepos, r).key : `${r.repository.nameWithOwner}#${r.number}`)));
+			const lv = linksAndVotes(n, (r) => (k ? toRef(k.cfg, k.keyRepos, r).key : `${r.repository.nameWithOwner}#${r.number}`));
+			linkInfo.set(n.id, { ...lv, types: linkTypesOf(n, textById.get(n.id)?.body ?? '') });
 		}
+	}
+	// Version functions: the searched spaces' milestones (one REST call per repo, capped).
+	let versions: NonNullable<QueryContext['versions']> | null = null;
+	if (needs.versions) {
+		const v = await searchVersions(gh(session), rows.map((r, i) => ({ key: r.key, repos: repoRows[i]! })), new Set(repoNames));
+		versions = v.versions;
+		if (v.partial) partial = true;
 	}
 	let out = results;
 	if (split && 'ast' in parsed) {
@@ -372,7 +446,10 @@ implement('GET /search', async (c, { query, session }) => {
 			const cq = compileAst(parsed.ast, {
 				me: session.user.login,
 				...(historyById ? { history: (id: string) => historyById!.get(id) ?? [] } : {}),
-				...(linkInfo ? { links: (id: string) => linkInfo!.get(id)?.links ?? [], votes: (id: string) => linkInfo!.get(id)?.votes ?? 0 } : {}),
+				...(linkInfo
+					? { links: (id: string) => linkInfo!.get(id)?.links ?? [], votes: (id: string) => linkInfo!.get(id)?.votes ?? 0, linkTypes: (id: string) => linkInfo!.get(id)?.types ?? [] }
+					: {}),
+				...(versions ? { versions } : {}),
 				descriptions: (it) => textById.get(it.id)?.body ?? '',
 				comments: (it) => textById.get(it.id)?.comments ?? ''
 			});

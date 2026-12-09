@@ -12,7 +12,7 @@ const MAX_REPOS = 10;
 
 /* ---------- versions (milestones with the same title in every linked repo) ---------- */
 
-interface RestMilestone {
+export interface RestMilestone {
 	node_id: string;
 	number: number;
 	title: string;
@@ -28,7 +28,7 @@ async function milestones(github: GitHub, repos: RepoRow[]): Promise<{ repo: Rep
 	}));
 }
 
-function group(all: { repo: RepoRow; list: RestMilestone[] }[]): Version[] {
+export function group(all: { repo: RepoRow; list: RestMilestone[] }[]): Version[] {
 	const by = new Map<string, Version>();
 	for (const { repo, list } of all)
 		for (const m of list) {
