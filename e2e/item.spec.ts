@@ -53,7 +53,7 @@ test.describe('F06/F09/F10 work item panel', () => {
 		await expect(p.getByRole('button', { name: /^Status: In Review/ })).toBeVisible();
 		await expect(page.getByRole('region', { name: /^In Progress ?,/ }).getByRole('link', { name: /^APP-7,/ })).toBeVisible();
 		// The activity tab records the change.
-		await p.getByRole('tab', { name: 'Activity' }).click();
+		await p.getByRole('tab', { name: 'History' }).click();
 		await expect(p.getByText('from To Do to In Review')).toBeAttached();
 	});
 

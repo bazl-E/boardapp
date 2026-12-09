@@ -1,4 +1,5 @@
-<!-- S13: one work item. Used in the side panel and on the full page. -->
+<!-- S13: one work item, laid out like Jira's work item view. Left: breadcrumb, summary, actions, description, children,
+     links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { isFlagged } from '@boardapp/shared';
@@ -6,7 +7,7 @@
 	import { api } from '$lib/api';
 	import { fmtDate, timeAgo } from '$lib/board';
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
+	import { getSpaceCtx, isTyping, ui } from '$lib/ui.svelte';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { patchItem, setField, usersFor } from './actions';
 	import { sanitize } from './sanitize';
@@ -18,7 +19,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, Copy, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Ellipsis, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -29,6 +30,8 @@
 	const commentsQ = createQuery(() => ({ queryKey: qk.comments(iid), queryFn: () => api('GET /items/:iid/comments', { params: { iid }, query: {} }) }));
 	const membersQ = createQuery(() => ({ queryKey: qk.members(sid), queryFn: () => api('GET /spaces/:sid/members', { params: { sid }, query: {} }), staleTime: 300_000 }));
 	const labelsQ = createQuery(() => ({ queryKey: qk.labels(sid), queryFn: () => api('GET /spaces/:sid/labels', { params: { sid } }), staleTime: 300_000 }));
+	const componentsQ = createQuery(() => ({ queryKey: qk.components(sid), queryFn: () => api('GET /spaces/:sid/components', { params: { sid } }), staleTime: 300_000 }));
+	const versionsQ = createQuery(() => ({ queryKey: qk.versions(sid), queryFn: () => api('GET /spaces/:sid/versions', { params: { sid } }), staleTime: 300_000 }));
 
 	const d = $derived(detailQ.data);
 	// While the detail loads, show what the list already knows.
@@ -83,6 +86,41 @@
 		const labels = names.map((n) => known.find((l) => l.name === n) ?? { name: n, color: 'ededed' });
 		patchItem(qc, sid, it, { labels: names }, { labels, flagged: names.includes('flagged') });
 	}
+	/** Components are `component:<name>` labels; the Labels field shows the rest. */
+	const COMP = 'component:';
+	const plainLabels = $derived(it ? it.labels.map((l) => l.name).filter((n) => !n.startsWith(COMP)) : []);
+	const itemComponents = $derived(it ? it.labels.map((l) => l.name).filter((n) => n.startsWith(COMP)).map((n) => n.slice(COMP.length)) : []);
+	const setPlainLabels = (names: string[]) => setLabels([...names, ...itemComponents.map((c) => COMP + c)]);
+	const setComponents = (names: string[]) => setLabels([...plainLabels, ...names.map((c) => COMP + c)]);
+	function setVersion(v: string) {
+		if (!it) return;
+		patchItem(qc, sid, it, { milestone: v || null }, { milestone: v || null });
+	}
+	let detailsOpen = $state(true);
+	let actionsOpen = $state(false);
+	let assigneeSelect: HTMLSelectElement | undefined = $state();
+
+	/* Jira's item shortcuts: i assign to me, a assign, m comment, . actions. */
+	function onKey(e: KeyboardEvent) {
+		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !it || !canEdit) return;
+		if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+		if (e.key === 'i') {
+			e.preventDefault();
+			if (me && !it.assignees.some((a) => a.login === me)) setAssignees([...it.assignees.map((x) => x.login), me]);
+		} else if (e.key === 'a') {
+			e.preventDefault();
+			detailsOpen = true;
+			queueMicrotask(() => assigneeSelect?.focus());
+		} else if (e.key === 'm') {
+			e.preventDefault();
+			if (tab === 'history') tab = 'comments';
+			queueMicrotask(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="New comment"]')?.focus());
+		} else if (e.key === '.') {
+			e.preventDefault();
+			actionsOpen = true;
+		}
+	}
+
 	async function createLabel(name: string) {
 		try {
 			await api('PUT /spaces/:sid/labels', { params: { sid }, body: { ops: [{ op: 'create', name }] } });
@@ -193,7 +231,7 @@
 	}
 
 	/* comments */
-	let tab = $state<'comments' | 'activity'>('comments');
+	let tab = $state<'all' | 'comments' | 'history'>('comments');
 	let newComment = $state('');
 	let posting = $state(false);
 	let editingComment = $state<string | null>(null);
@@ -235,7 +273,18 @@
 		v ? (space.statuses.find((s) => s.id === v) ?? space.statuses.find((s) => s.name === v) ?? { id: v, name: v, color: 'GRAY', category: 'todo' as const }) : undefined;
 	const statusName = (v: string | null) => statusFor(v)?.name ?? 'No status';
 	const childDone = $derived(d ? d.children.filter((c) => c.state === 'CLOSED').length : 0);
+	const tabs: ['all' | 'comments' | 'history', string][] = [
+		['all', 'All'],
+		['comments', 'Comments'],
+		['history', 'History']
+	];
+	const versionOptions = $derived.by(() => {
+		const open = (versionsQ.data?.versions ?? []).filter((v) => v.state === 'open').map((v) => v.title);
+		return it?.milestone && !open.includes(it.milestone) ? [...open, it.milestone] : open;
+	});
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#snippet refRow(r: ItemRef, onremove?: () => void)}
 	<li class="group flex items-center gap-2 rounded-sm px-2 py-1 hover:bg-hover">
@@ -247,6 +296,82 @@
 	</li>
 {/snippet}
 
+{#snippet statusBar()}
+	<div class="flex flex-wrap items-center gap-2">
+		{#if canEdit && it}
+			<Menu label={`Status: ${status?.name ?? 'none'}, change status`} triggerClass="btn btn-secondary flex items-center gap-1">
+				{#snippet trigger()}<StatusLozenge {status} size="md" /><ChevronDown size={14} />{/snippet}
+				{#snippet children(close)}
+					{#each space.statuses.filter((s) => s.id !== it!.statusId) as s (s.id)}
+						<button role="menuitem" class="menu-item" onclick={() => { close(); setStatus(s.id); }}><StatusLozenge status={s} /></button>
+					{/each}
+				{/snippet}
+			</Menu>
+			{#if it.state === 'OPEN'}
+				<Menu label="Close with a resolution" triggerClass="btn btn-subtle btn-sm">
+					{#snippet trigger()}Resolve<ChevronDown size={14} />{/snippet}
+					{#snippet children(close)}
+						<button role="menuitem" class="menu-item" onclick={() => { close(); closeAs('completed'); }}>Done</button>
+						<button role="menuitem" class="menu-item" onclick={() => { close(); closeAs('not_planned'); }}>Won't do</button>
+						<button role="menuitem" class="menu-item" onclick={() => { close(); closing = 'duplicate'; }}>Duplicate of…</button>
+					{/snippet}
+				</Menu>
+			{:else}
+				<span class="text-sm text-muted">Resolved: {it.stateReason === 'NOT_PLANNED' ? "won't do" : it.stateReason === 'DUPLICATE' ? 'duplicate' : 'done'}</span>
+			{/if}
+		{:else}
+			<StatusLozenge {status} size="md" />
+		{/if}
+	</div>
+	{#if closing === 'duplicate' && it}
+		<div class="mt-2 rounded-sm border border-line p-2">
+			<p class="mb-1 text-sm">Which item does this duplicate?</p>
+			<ItemSearch items={all} exclude={[it.id]} onselect={(t) => closeAs('duplicate', t.id)} />
+			<button class="btn btn-subtle btn-sm mt-1" onclick={() => (closing = null)}>Cancel</button>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet historyRows(dd: ItemDetail)}
+	<li class="text-sm"><span class="font-semibold">{dd.author?.login ?? 'Someone'}</span> created this item <span class="text-muted">{timeAgo(dd.createdAt)}</span></li>
+	{#each dd.timeline as t, i (i)}
+		<li class="flex flex-wrap items-center gap-1 text-sm">
+			<span class="font-semibold">{t.actor?.login ?? 'Someone'}</span> changed the status
+			<StatusLozenge status={statusFor(t.from)} /> to <StatusLozenge status={statusFor(t.to)} />
+			<span class="text-muted" title={t.at}>{timeAgo(t.at)}</span>
+			<span class="sr-only">from {statusName(t.from)} to {statusName(t.to)}</span>
+		</li>
+	{/each}
+{/snippet}
+
+{#snippet commentRow(c: Comment)}
+	<li class="flex gap-2">
+		<Avatar user={c.author} size={32} />
+		<div class="min-w-0 flex-1">
+			<div class="text-sm"><span class="font-semibold">{c.author?.name ?? c.author?.login ?? 'Someone'}</span> <span class="text-muted" title={c.createdAt}>{timeAgo(c.createdAt)}{c.updatedAt !== c.createdAt ? ' (edited)' : ''}</span></div>
+			{#if editingComment === c.id}
+				<MarkdownEditor bind:value={commentDraft} {members} rows={3} label="Edit comment" onsubmit={() => saveComment(c)} />
+				<div class="mt-1 flex gap-2">
+					<button class="btn btn-primary btn-sm" onclick={() => saveComment(c)}>Save</button>
+					<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
+				</div>
+			{:else}
+				<div class="prose-body text-base">{@html sanitize(c.bodyHTML)}</div>
+				{#if c.viewerCanUpdate || c.viewerCanDelete}
+					<div class="flex gap-2 text-sm text-muted">
+						{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
+						{#if c.viewerCanDelete}<button class="hover:underline" onclick={() => deleteComment(c)}>Delete</button>{/if}
+					</div>
+				{/if}
+			{/if}
+		</div>
+	</li>
+{/snippet}
+
+{#snippet field(name: string)}
+	<span class="field-label pt-1.5 text-muted">{name}</span>
+{/snippet}
+
 {#if detailQ.isError && !it}
 	<div class="p-6">
 		<p class="mb-3">We could not load this work item. {(detailQ.error as Error).message}</p>
@@ -256,8 +381,17 @@
 	<div class="flex flex-col gap-3 p-6" aria-busy="true"><div class="skeleton h-5 w-32"></div><div class="skeleton h-8 w-3/4"></div><div class="skeleton h-32"></div></div>
 {:else}
 	<div class="flex items-center gap-2 border-b border-line px-5 py-2">
-		<TypeIcon type={it.type} size={20} />
-		<span class="font-mono text-sm text-muted {it.state === 'CLOSED' ? 'line-through' : ''}">{it.key}</span>
+		<nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1 text-sm">
+			<a href={`/s/${ctx.key}/backlog`} class="truncate text-muted hover:underline">{space.name}</a>
+			<ChevronRight size={14} class="shrink-0 text-muted" />
+			{#if d?.parent}
+				<TypeIcon type={d.parent.type} label={false} />
+				<a href={`/s/${ctx.key}/item/${d.parent.number}`} class="font-mono text-muted hover:underline" title={d.parent.title}>{d.parent.key}</a>
+				<ChevronRight size={14} class="shrink-0 text-muted" />
+			{/if}
+			<TypeIcon type={it.type} size={16} />
+			<span class="font-mono text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
+		</nav>
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
 		<span class="flex-1"></span>
 		{#if d}
@@ -265,75 +399,81 @@
 				{#if d.watching}<Eye size={14} /> Watching{:else}<EyeOff size={14} /> Watch{/if}
 			</button>
 		{/if}
+		{#if canEdit}
+			<Menu label="More actions" triggerClass="icon-btn size-7" align="right" bind:open={actionsOpen}>
+				{#snippet trigger()}<Ellipsis size={16} />{/snippet}
+				{#snippet children(close)}
+					<button role="menuitem" class="menu-item" onclick={() => { close(); toggleFlag(); }}>{isFlagged(it!) ? 'Remove the flag' : 'Add a flag'}</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); copyLink(); }}>Copy link</button>
+					<button
+						role="menuitem"
+						class="menu-item text-danger-text"
+						onclick={async () => {
+							close();
+							if (!confirm(`Delete ${it!.key}? This deletes the GitHub issue too.`)) return;
+							try {
+								await api('DELETE /items/:iid', { params: { iid: it!.id }, query: { sid } });
+								qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== it!.id));
+								toast(`${it!.key} deleted`);
+								onclose?.();
+							} catch (e) {
+								toastError(e, 'Could not delete');
+							}
+						}}><Trash2 size={14} /> Delete</button
+					>
+				{/snippet}
+			</Menu>
+		{/if}
 		{#if d?.url}<a class="icon-btn size-7" href={d.url} target="_blank" rel="noopener noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><ExternalLink size={16} /></a>{/if}
 		{#if mode === 'panel'}<a class="icon-btn size-7" href={fullHref} aria-label="Open full page" title="Open full page"><Maximize2 size={16} /></a>{/if}
 		{#if onclose}<button class="icon-btn size-7" aria-label="Close" onclick={onclose}><X size={18} /></button>{/if}
 	</div>
 
 	<div class="min-h-0 flex-1 overflow-auto px-5 py-4">
-		{#if isFlagged(it)}
-			<div class="mb-3 flex items-center gap-2 rounded-sm border-l-[3px] border-flagged-edge bg-flagged-bg px-3 py-1.5 text-sm"><Flag size={14} class="fill-current text-flagged-icon" /> Flagged</div>
-		{/if}
-		{#if editingTitle}
-			<!-- svelte-ignore a11y_autofocus -->
-			<input
-				class="input mb-3 h-auto py-1 text-xl font-semibold"
-				aria-label="Title"
-				bind:value={titleDraft}
-				autofocus
-				maxlength="256"
-				onblur={saveTitle}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') saveTitle();
-					if (e.key === 'Escape') {
-						e.stopPropagation();
-						editingTitle = false;
-					}
-				}}
-			/>
-		{:else}
-			<h1 class="mb-3 text-xl">
-				<button class="w-full rounded-sm text-left {canEdit ? 'hover:bg-hover' : 'cursor-default'}" onclick={startTitle} disabled={!canEdit} title={canEdit ? 'Edit title' : undefined}>{it.title}</button>
-			</h1>
-		{/if}
-
-		<div class="mb-4 flex flex-wrap items-center gap-2">
-			{#if canEdit}
-				<Menu label={`Status: ${status?.name ?? 'none'}, change status`} triggerClass="flex items-center gap-1 rounded-xs hover:ring-1 hover:ring-current">
-					{#snippet trigger()}<StatusLozenge {status} size="md" /><ChevronDown size={14} />{/snippet}
-					{#snippet children(close)}
-						{#each space.statuses as s (s.id)}
-							<button role="menuitem" class="menu-item" onclick={() => { close(); setStatus(s.id); }}><StatusLozenge status={s} /></button>
-						{/each}
-					{/snippet}
-				</Menu>
-				{#if it.state === 'OPEN'}
-					<Menu label="Close with a resolution" triggerClass="btn btn-secondary btn-sm">
-						{#snippet trigger()}Close<ChevronDown size={14} />{/snippet}
-						{#snippet children(close)}
-							<button role="menuitem" class="menu-item" onclick={() => { close(); closeAs('completed'); }}>Done</button>
-							<button role="menuitem" class="menu-item" onclick={() => { close(); closeAs('not_planned'); }}>Won't do</button>
-							<button role="menuitem" class="menu-item" onclick={() => { close(); closing = 'duplicate'; }}>Duplicate of…</button>
-						{/snippet}
-					</Menu>
-				{:else}
-					<span class="text-sm text-muted">Resolved: {it.stateReason === 'NOT_PLANNED' ? "won't do" : it.stateReason === 'DUPLICATE' ? 'duplicate' : 'done'}</span>
-				{/if}
-				<button class="btn btn-subtle btn-sm" onclick={toggleFlag}><Flag size={14} />{isFlagged(it) ? 'Remove flag' : 'Flag'}</button>
-			{:else}
-				<StatusLozenge {status} size="md" />
-			{/if}
-		</div>
-		{#if closing === 'duplicate'}
-			<div class="mb-4 rounded-sm border border-line p-2">
-				<p class="mb-1 text-sm">Which item does this duplicate?</p>
-				<ItemSearch items={all} exclude={[it.id]} onselect={(t) => closeAs('duplicate', t.id)} />
-				<button class="btn btn-subtle btn-sm mt-1" onclick={() => (closing = null)}>Cancel</button>
-			</div>
-		{/if}
-
-		<div class={mode === 'page' ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]' : 'flex flex-col gap-5'}>
+		<div class={mode === 'page' ? 'grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]' : 'flex flex-col gap-5'}>
 			<div class={mode === 'panel' ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
+				<div class="order-0">
+					{#if isFlagged(it)}
+						<div class="mb-3 flex items-center gap-2 rounded-sm border-l-[3px] border-flagged-edge bg-flagged-bg px-3 py-1.5 text-sm"><Flag size={14} class="fill-current text-flagged-icon" /> Flagged</div>
+					{/if}
+					{#if editingTitle}
+						<!-- svelte-ignore a11y_autofocus -->
+						<input
+							class="input mb-2 h-auto py-1 text-xl font-semibold"
+							aria-label="Title"
+							bind:value={titleDraft}
+							autofocus
+							maxlength="256"
+							onblur={saveTitle}
+							onkeydown={(e) => {
+								if (e.key === 'Enter') saveTitle();
+								if (e.key === 'Escape') {
+									e.stopPropagation();
+									editingTitle = false;
+								}
+							}}
+						/>
+					{:else}
+						<h1 class="mb-2 text-xl">
+							<button class="w-full rounded-sm text-left {canEdit ? 'hover:bg-hover' : 'cursor-default'}" onclick={startTitle} disabled={!canEdit} title={canEdit ? 'Edit summary' : undefined}>{it.title}</button>
+						</h1>
+					{/if}
+					{#if canEdit}
+						<div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Work item actions">
+							{#if it.type !== 'Subtask'}<button class="btn btn-secondary btn-sm" onclick={() => (addingChild = true)}><Plus size={14} /> Add sub-task</button>{/if}
+							<Menu label="Add a link" triggerClass="btn btn-secondary btn-sm">
+								{#snippet trigger()}<Link2 size={14} /> Link work item{/snippet}
+								{#snippet children(close)}
+									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blockedBy'; }}>Is blocked by…</button>
+									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blocking'; }}>Blocks…</button>
+								{/snippet}
+							</Menu>
+							<button class="btn btn-subtle btn-sm" onclick={toggleFlag}><Flag size={14} />{isFlagged(it) ? 'Remove flag' : 'Flag'}</button>
+						</div>
+					{/if}
+					{#if mode === 'panel'}<div class="mt-3">{@render statusBar()}</div>{/if}
+				</div>
+
 				<section class="order-1">
 					<h2 class="mb-1 text-sm font-semibold">Description</h2>
 					{#if editingBody}
@@ -359,42 +499,31 @@
 				</section>
 
 				{#if d}
-					<section class="order-3">
-						<div class="mb-1 flex items-center gap-2">
-							<h2 class="text-sm font-semibold">Child items</h2>
-							{#if d.children.length}<span class="text-xs text-muted">{childDone} of {d.children.length} done</span>{/if}
-							{#if canEdit && it.type !== 'Subtask'}<button class="btn btn-subtle btn-sm ml-auto" onclick={() => (addingChild = true)}><Plus size={14} /> Add sub-task</button>{/if}
-						</div>
-						{#if d.children.length}
-							<div class="mb-1 h-1.5 overflow-hidden rounded-pill bg-sunken" role="progressbar" aria-valuemin="0" aria-valuemax={d.children.length} aria-valuenow={childDone} aria-label="Child items done">
-								<div class="h-full bg-success" style="width:{(childDone / d.children.length) * 100}%"></div>
+					{#if d.children.length || addingChild}
+						<section class="order-3">
+							<div class="mb-1 flex items-center gap-2">
+								<h2 class="text-sm font-semibold">Child work items</h2>
+								{#if d.children.length}<span class="ml-auto text-xs text-muted">{childDone} of {d.children.length} done</span>{/if}
 							</div>
-							<ul>{#each d.children as c (c.id)}{@render refRow(c)}{/each}</ul>
-						{:else if !addingChild}
-							<p class="text-sm text-muted">No child items.</p>
-						{/if}
-						{#if addingChild}
-							<form class="mt-1 flex gap-2" onsubmit={addChild}>
-								<!-- svelte-ignore a11y_autofocus -->
-								<input class="input" placeholder="Sub-task title" aria-label="Sub-task title" bind:value={childTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (addingChild = false)} />
-								<button class="btn btn-primary btn-sm h-8">Add</button>
-							</form>
-						{/if}
-					</section>
+							{#if d.children.length}
+								<div class="mb-1 h-1.5 overflow-hidden rounded-pill bg-sunken" role="progressbar" aria-valuemin="0" aria-valuemax={d.children.length} aria-valuenow={childDone} aria-label="Child items done">
+									<div class="h-full bg-success" style="width:{(childDone / d.children.length) * 100}%"></div>
+								</div>
+								<ul>{#each d.children as c (c.id)}{@render refRow(c)}{/each}</ul>
+							{/if}
+							{#if addingChild}
+								<form class="mt-1 flex gap-2" onsubmit={addChild}>
+									<!-- svelte-ignore a11y_autofocus -->
+									<input class="input" placeholder="What needs doing?" aria-label="Sub-task title" bind:value={childTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), (addingChild = false))} />
+									<button class="btn btn-primary btn-sm h-8">Add</button>
+									<button type="button" class="btn btn-subtle btn-sm h-8" onclick={() => (addingChild = false)}>Cancel</button>
+								</form>
+							{/if}
+						</section>
+					{/if}
 
 					<section class="order-3">
-						<div class="mb-1 flex items-center gap-2">
-							<h2 class="text-sm font-semibold">Linked items</h2>
-							{#if canEdit}
-								<Menu label="Add a link" triggerClass="btn btn-subtle btn-sm ml-auto">
-									{#snippet trigger()}<Link2 size={14} /> Link{/snippet}
-									{#snippet children(close)}
-										<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blockedBy'; }}>Is blocked by…</button>
-										<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blocking'; }}>Blocks…</button>
-									{/snippet}
-								</Menu>
-							{/if}
-						</div>
+						<h2 class="mb-1 text-sm font-semibold">Linked work items</h2>
 						{#if linking}
 							<div class="mb-2 rounded-sm border border-line p-2">
 								<p class="mb-1 text-sm">{linking === 'blockedBy' ? 'This item is blocked by' : 'This item blocks'}</p>
@@ -403,188 +532,180 @@
 							</div>
 						{/if}
 						{#if d.blockedBy.length}
-							<h3 class="mt-1 text-xs font-semibold text-muted">Blocked by</h3>
+							<h3 class="mt-1 text-xs font-semibold text-muted">is blocked by</h3>
 							<ul>{#each d.blockedBy as r (r.id)}{@render refRow(r, () => removeLink('blockedBy', r))}{/each}</ul>
 						{/if}
 						{#if d.blocking.length}
-							<h3 class="mt-1 text-xs font-semibold text-muted">Blocking</h3>
+							<h3 class="mt-1 text-xs font-semibold text-muted">blocks</h3>
 							<ul>{#each d.blocking as r (r.id)}{@render refRow(r, () => removeLink('blocking', r))}{/each}</ul>
 						{/if}
 						{#if d.relatedRefs.length}
-							<h3 class="mt-1 text-xs font-semibold text-muted">Related</h3>
+							<h3 class="mt-1 text-xs font-semibold text-muted">relates to</h3>
 							<ul>{#each d.relatedRefs as r (r.id)}{@render refRow(r)}{/each}</ul>
 						{/if}
 						{#if !d.blockedBy.length && !d.blocking.length && !d.relatedRefs.length && !linking}<p class="text-sm text-muted">No linked items.</p>{/if}
 					</section>
 				{/if}
 
-				<section class="order-3">
-					<div class="mb-2 flex gap-1 border-b border-line" role="tablist">
-						<button role="tab" aria-selected={tab === 'comments'} class="-mb-px border-b-2 px-2 py-1 text-sm {tab === 'comments' ? 'border-accent font-semibold text-link' : 'border-transparent text-muted'}" onclick={() => (tab = 'comments')}>Comments</button>
-						<button role="tab" aria-selected={tab === 'activity'} class="-mb-px border-b-2 px-2 py-1 text-sm {tab === 'activity' ? 'border-accent font-semibold text-link' : 'border-transparent text-muted'}" onclick={() => (tab = 'activity')}>Activity</button>
+				<section class="order-3" aria-label="Activity">
+					<h2 class="mb-1 text-sm font-semibold">Activity</h2>
+					<div class="mb-3 flex items-center gap-1" role="tablist">
+						<span class="mr-1 text-sm text-muted">Show:</span>
+						{#each tabs as [k, n] (k)}
+							<button role="tab" aria-selected={tab === k} class="rounded-sm px-2 py-0.5 text-sm {tab === k ? 'bg-selected font-semibold text-link' : 'text-muted hover:bg-hover'}" onclick={() => (tab = k)}>{n}</button>
+						{/each}
 					</div>
-					{#if tab === 'comments'}
-						<div class="mb-4">
-							<MarkdownEditor bind:value={newComment} {members} rows={3} placeholder="Add a comment. Type @ to mention someone." label="New comment" onsubmit={postComment} />
-							<button class="btn btn-primary btn-sm mt-2" onclick={postComment} disabled={posting || !newComment.trim()}>{posting ? 'Saving…' : 'Comment'}</button>
+					{#if tab !== 'history'}
+						<div class="mb-4 flex gap-2">
+							{#if ui.me}<Avatar user={ui.me.user} size={32} />{/if}
+							<div class="min-w-0 flex-1">
+								<MarkdownEditor bind:value={newComment} {members} rows={3} placeholder="Add a comment. Type @ to mention someone." label="New comment" onsubmit={postComment} />
+								<div class="mt-2 flex items-center gap-2">
+									<button class="btn btn-primary btn-sm" onclick={postComment} disabled={posting || !newComment.trim()}>{posting ? 'Saving…' : 'Comment'}</button>
+									<span class="text-xs text-muted">Press M to jump here</span>
+								</div>
+							</div>
 						</div>
-						{#if commentsQ.isPending}
-							<div class="skeleton h-12"></div>
-						{:else if commentsQ.isError}
-							<p class="text-sm text-danger-text">Could not load comments. <button class="underline" onclick={() => commentsQ.refetch()}>Try again</button></p>
-						{:else}
-							<ul class="flex flex-col gap-4">
-								{#each commentsQ.data.items as c (c.id)}
-									<li class="flex gap-2">
-										<Avatar user={c.author} size={32} />
-										<div class="min-w-0 flex-1">
-											<div class="text-sm"><span class="font-semibold">{c.author?.name ?? c.author?.login ?? 'Someone'}</span> <span class="text-muted" title={c.createdAt}>{timeAgo(c.createdAt)}{c.updatedAt !== c.createdAt ? ' (edited)' : ''}</span></div>
-											{#if editingComment === c.id}
-												<MarkdownEditor bind:value={commentDraft} {members} rows={3} label="Edit comment" onsubmit={() => saveComment(c)} />
-												<div class="mt-1 flex gap-2">
-													<button class="btn btn-primary btn-sm" onclick={() => saveComment(c)}>Save</button>
-													<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
-												</div>
-											{:else}
-												<div class="prose-body text-base">{@html sanitize(c.bodyHTML)}</div>
-												{#if c.viewerCanUpdate || c.viewerCanDelete}
-													<div class="flex gap-2 text-sm text-muted">
-														{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
-														{#if c.viewerCanDelete}<button class="hover:underline" onclick={() => deleteComment(c)}>Delete</button>{/if}
-													</div>
-												{/if}
-											{/if}
-										</div>
-									</li>
-								{:else}
-									<li class="text-sm text-muted">No comments yet.</li>
-								{/each}
-							</ul>
-						{/if}
-					{:else if d}
-						<ul class="flex flex-col gap-3">
-							<li class="text-sm"><span class="font-semibold">{d.author?.login ?? 'Someone'}</span> created this item <span class="text-muted">{timeAgo(d.createdAt)}</span></li>
-							{#each d.timeline as t, i (i)}
-								<li class="flex flex-wrap items-center gap-1 text-sm">
-									<span class="font-semibold">{t.actor?.login ?? 'Someone'}</span> changed the status
-									<StatusLozenge status={statusFor(t.from)} /> to <StatusLozenge status={statusFor(t.to)} />
-									<span class="text-muted" title={t.at}>{timeAgo(t.at)}</span>
-									<span class="sr-only">from {statusName(t.from)} to {statusName(t.to)}</span>
-								</li>
+					{/if}
+					{#if tab === 'history'}
+						{#if d}<ul class="flex flex-col gap-3">{@render historyRows(d)}</ul>{/if}
+					{:else if commentsQ.isPending}
+						<div class="skeleton h-12"></div>
+					{:else if commentsQ.isError}
+						<p class="text-sm text-danger-text">Could not load comments. <button class="underline" onclick={() => commentsQ.refetch()}>Try again</button></p>
+					{:else}
+						<ul class="flex flex-col gap-4">
+							{#each [...commentsQ.data.items].reverse() as c (c.id)}
+								{@render commentRow(c)}
+							{:else}
+								{#if tab === 'comments'}<li class="text-sm text-muted">No comments yet.</li>{/if}
 							{/each}
+							{#if tab === 'all' && d}{@render historyRows(d)}{/if}
 						</ul>
 					{/if}
 				</section>
 			</div>
 
-			<aside class="flex flex-col gap-3 rounded-md border border-line p-3 {mode === 'panel' ? 'order-2' : 'self-start'}" aria-label="Details">
-				<h2 class="text-sm font-semibold">Details</h2>
-				<div>
-					<span class="field-label">Assignees</span>
-					<div class="flex flex-wrap items-center gap-1">
-						{#each it.assignees as a (a.login)}
-							<span class="flex items-center gap-1 rounded-pill bg-sunken py-0.5 pr-2 pl-0.5 text-sm">
-								<Avatar user={a} size={20} />{a.name ?? a.login}
-								{#if canEdit}<button aria-label={`Unassign ${a.login}`} class="text-muted hover:text-fg" onclick={() => setAssignees(it!.assignees.map((x) => x.login).filter((l) => l !== a.login))}><X size={12} /></button>{/if}
-							</span>
-						{:else}
-							<span class="text-sm text-muted">Unassigned</span>
-						{/each}
-					</div>
-					{#if canEdit}
-						<div class="mt-1 flex gap-2">
-							<select
-								class="input h-7 text-sm"
-								aria-label="Add an assignee"
-								value=""
-								onchange={(e) => {
-									const v = (e.currentTarget as HTMLSelectElement).value;
-									if (v) setAssignees([...it!.assignees.map((x) => x.login), v]);
-									(e.currentTarget as HTMLSelectElement).value = '';
-								}}
-							>
-								<option value="">Add someone…</option>
-								{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
-							</select>
-							{#if me && !it.assignees.some((a) => a.login === me)}
-								<button class="btn btn-subtle btn-sm shrink-0 text-link" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>
+			<div class="flex flex-col gap-3 {mode === 'panel' ? 'order-2' : 'self-start'}">
+				{#if mode === 'page'}{@render statusBar()}{/if}
+				<aside class="rounded-md border border-line" aria-label="Details">
+					<h2>
+						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+							Details <span class="flex-1"></span>
+							<ChevronDown size={16} class={detailsOpen ? '' : '-rotate-90'} />
+						</button>
+					</h2>
+					{#if detailsOpen}
+						<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 border-t border-line p-3">
+							{@render field('Assignee')}
+							<div>
+								<div class="flex flex-wrap items-center gap-1">
+									{#each it.assignees as a (a.login)}
+										<span class="flex items-center gap-1 rounded-pill bg-sunken py-0.5 pr-2 pl-0.5 text-sm">
+											<Avatar user={a} size={20} />{a.name ?? a.login}
+											{#if canEdit}<button aria-label={`Unassign ${a.login}`} class="text-muted hover:text-fg" onclick={() => setAssignees(it!.assignees.map((x) => x.login).filter((l) => l !== a.login))}><X size={12} /></button>{/if}
+										</span>
+									{:else}
+										<span class="text-sm text-muted">Unassigned</span>
+									{/each}
+								</div>
+								{#if canEdit}
+									<select
+										bind:this={assigneeSelect}
+										class="input mt-1 h-7 text-sm"
+										aria-label="Add an assignee"
+										value=""
+										onchange={(e) => {
+											const v = (e.currentTarget as HTMLSelectElement).value;
+											if (v) setAssignees([...it!.assignees.map((x) => x.login), v]);
+											(e.currentTarget as HTMLSelectElement).value = '';
+										}}
+									>
+										<option value="">Add someone…</option>
+										{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
+									</select>
+									{#if me && !it.assignees.some((a) => a.login === me)}
+										<button class="mt-0.5 block text-sm text-link hover:underline" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>
+									{/if}
+								{/if}
+							</div>
+
+							{@render field('Labels')}
+							<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !l.name.startsWith(COMP))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
+
+							{#if it.type !== 'Epic'}
+								<label for={`f-parent-${it.id}`} class="field-label pt-1.5 text-muted">Parent</label>
+								<select id={`f-parent-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.parentId ?? ''} onchange={(e) => setParent((e.currentTarget as HTMLSelectElement).value)}>
+									<option value="">None</option>
+									{#each all.filter((x) => x.id !== it!.id && x.type !== 'Subtask') as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
+								</select>
 							{/if}
+
+							<label for={`f-sprint-${it.id}`} class="field-label pt-1.5 text-muted">Sprint</label>
+							<select id={`f-sprint-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
+								<option value="">Backlog (no sprint)</option>
+								{#each space.sprints.filter((s) => s.state !== 'closed' || s.id === it!.sprintId) as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
+							</select>
+
+							<label for={`f-points-${it.id}`} class="field-label pt-1.5 text-muted">Story points</label>
+							<input
+								id={`f-points-${it.id}`}
+								class="input h-7 max-w-24 text-sm"
+								type="number"
+								min="0"
+								step="0.5"
+								disabled={!canEdit}
+								value={it.points ?? ''}
+								placeholder="None"
+								onchange={(e) => {
+									const v = (e.currentTarget as HTMLInputElement).value;
+									setField(qc, sid, it!, { field: 'points', value: v === '' ? null : Number(v) });
+								}}
+							/>
+
+							{@render field('Reporter')}
+							<span class="flex items-center gap-1 pt-1 text-sm">{#if d?.author}<Avatar user={d.author} size={20} />{d.author.name ?? d.author.login}{:else}<span class="text-muted">Unknown</span>{/if}</span>
+
+							<label for={`f-priority-${it.id}`} class="field-label pt-1.5 text-muted">Priority</label>
+							<span class="flex items-center gap-2">
+								<PriorityIcon {priority} all={space.priorities} />
+								<select id={`f-priority-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.priorityId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'priority', value: (e.currentTarget as HTMLSelectElement).value || null })}>
+									<option value="">No priority</option>
+									{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+								</select>
+							</span>
+
+							<label for={`f-due-${it.id}`} class="field-label pt-1.5 text-muted">Due date</label>
+							<input id={`f-due-${it.id}`} class="input h-7 max-w-40 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
+
+							<label for={`f-components-${it.id}`} class="field-label pt-1.5 text-muted">Components</label>
+							{#if (componentsQ.data?.components.length ?? 0) > 0}
+								<select
+									id={`f-components-${it.id}`}
+									class="input h-auto min-h-7 text-sm"
+									multiple
+									size={Math.min(3, componentsQ.data?.components.length ?? 1)}
+									disabled={!canEdit}
+									onchange={(e) => setComponents([...(e.currentTarget as HTMLSelectElement).selectedOptions].map((o) => o.value))}
+								>
+									{#each componentsQ.data?.components ?? [] as c (c.name)}<option value={c.name} selected={itemComponents.includes(c.name)}>{c.name}</option>{/each}
+								</select>
+							{:else}
+								<span id={`f-components-${it.id}`} class="pt-1 text-sm text-muted">{itemComponents.join(', ') || 'None'}</span>
+							{/if}
+
+							<label for={`f-version-${it.id}`} class="field-label pt-1.5 text-muted">Fix versions</label>
+							<select id={`f-version-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.milestone ?? ''} onchange={(e) => setVersion((e.currentTarget as HTMLSelectElement).value)}>
+								<option value="">None</option>
+								{#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
+							</select>
 						</div>
 					{/if}
-				</div>
-				<div>
-					<span class="field-label">Reporter</span>
-					<span class="flex items-center gap-1 text-sm">{#if d?.author}<Avatar user={d.author} size={20} />{d.author.name ?? d.author.login}{:else}<span class="text-muted">Unknown</span>{/if}</span>
-				</div>
-				<label>
-					<span class="field-label">Priority</span>
-					<span class="flex items-center gap-2">
-						<PriorityIcon {priority} all={space.priorities} />
-						<select class="input h-7 text-sm" disabled={!canEdit} value={it.priorityId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'priority', value: (e.currentTarget as HTMLSelectElement).value || null })}>
-							<option value="">No priority</option>
-							{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-						</select>
-					</span>
-				</label>
-				<div>
-					<span class="field-label">Labels</span>
-					<LabelPicker all={labelsQ.data?.labels ?? []} selected={it.labels.map((l) => l.name)} onchange={setLabels} oncreate={createLabel} disabled={!canEdit} />
-				</div>
-				<label>
-					<span class="field-label">Sprint</span>
-					<select class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
-						<option value="">Backlog (no sprint)</option>
-						{#each space.sprints.filter((s) => s.state !== 'closed' || s.id === it!.sprintId) as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
-					</select>
-				</label>
-				<div class="grid grid-cols-2 gap-2">
-					<label>
-						<span class="field-label">Story points</span>
-						<input
-							class="input h-7 text-sm"
-							type="number"
-							min="0"
-							step="0.5"
-							disabled={!canEdit}
-							value={it.points ?? ''}
-							onchange={(e) => {
-								const v = (e.currentTarget as HTMLInputElement).value;
-								setField(qc, sid, it!, { field: 'points', value: v === '' ? null : Number(v) });
-							}}
-						/>
-					</label>
-					<label>
-						<span class="field-label">Due date</span>
-						<input class="input h-7 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
-					</label>
-				</div>
-				<label>
-					<span class="field-label">Parent</span>
-					<select class="input h-7 text-sm" disabled={!canEdit} value={it.parentId ?? ''} onchange={(e) => setParent((e.currentTarget as HTMLSelectElement).value)}>
-						<option value="">None</option>
-						{#each all.filter((x) => x.id !== it!.id && x.type !== 'Subtask') as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
-					</select>
-				</label>
+				</aside>
 				{#if d}
-					<p class="text-xs text-muted">Created {fmtDate(d.createdAt)} · Updated {timeAgo(d.updatedAt)}</p>
+					<p class="text-xs text-muted">Created {fmtDate(d.createdAt)}<br />Updated {timeAgo(d.updatedAt)}</p>
 				{/if}
-				{#if canEdit}
-					<button
-						class="btn btn-subtle btn-sm self-start text-danger-text"
-						onclick={async () => {
-							if (!confirm(`Delete ${it!.key}? This deletes the GitHub issue too.`)) return;
-							try {
-								await api('DELETE /items/:iid', { params: { iid: it!.id }, query: { sid } });
-								qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== it!.id));
-								toast(`${it!.key} deleted`);
-								onclose?.();
-							} catch (e) {
-								toastError(e, 'Could not delete');
-							}
-						}}><Trash2 size={14} /> Delete</button
-					>
-				{/if}
-			</aside>
+			</div>
 		</div>
 	</div>
 {/if}
