@@ -11,6 +11,7 @@ import { errorJson, HttpError } from '../errors';
 import { GitHubError } from '../github';
 import '../handlers';
 import { MemoryLimiter } from '../ratelimit';
+import { redactText, redactValue } from '../redact';
 import { registerRoutes } from '../routes';
 import { audit, callsToday, getGrant, grantSession, splitList, type GrantRow } from './grants';
 import { pathParams, TOOLS, type ToolDef } from './tools';
@@ -122,12 +123,13 @@ async function fromResponse(res: Response, label: string): Promise<CallToolResul
  * Last line of defense: GitHub error text can echo request headers, so every tool result is scrubbed of
  * the grant's GitHub token and anything shaped like a GitHub token, a bearer header or one of our OAuth tokens.
  */
-const TOKEN_PATTERNS = [/\bgh[opusr]_[A-Za-z0-9_]{4,}/g, /\bgithub_pat_[A-Za-z0-9_]{10,}/g, /\b(?:bearer|token)\s+[A-Za-z0-9._:~+/=-]{8,}/gi, /\b[\w-]{8,}:[\w-]{8,}:[A-Za-z0-9_-]{16,}\b/g];
 export function redact(r: CallToolResult, secrets: string[]): CallToolResult {
-	let s = JSON.stringify(r);
-	for (const x of secrets) if (x && x.length >= 4) s = s.split(JSON.stringify(x).slice(1, -1)).join('[redacted]');
-	for (const re of TOKEN_PATTERNS) s = s.replace(re, '[redacted]');
-	return JSON.parse(s) as CallToolResult;
+	// The shared patterns run over the JSON text, so secrets are matched in their JSON-escaped form.
+	const s = redactText(JSON.stringify(r), secrets.filter((x) => x && x.length >= 4).map((x) => JSON.stringify(x).slice(1, -1)));
+	const out = JSON.parse(s) as CallToolResult;
+	// Error results get the strict pass too (long hex and base64 runs), like the app API's error bodies.
+	if (out.isError) return redactValue(out, [], { strict: true });
+	return out;
 }
 
 /* ---------------- tool input ---------------- */

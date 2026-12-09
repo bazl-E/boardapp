@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { redactText, redactValue } from './redact';
 
 /** Every error response: `{ error: { code, message, retryAfter?, details? } }` (shared ApiError). */
 export class HttpError extends Error {
@@ -15,9 +16,21 @@ export class HttpError extends Error {
 	}
 }
 
+/**
+ * Every error body goes out through here, so the message and details are scrubbed of the request's GitHub token
+ * and of anything token-shaped (defence in depth: GitHub's own error text is passed on by some routes).
+ */
 export function errorJson(c: Context, status: ContentfulStatusCode, code: string, message: string, extra: { retryAfter?: number; details?: unknown } = {}) {
 	if (extra.retryAfter !== undefined) c.header('retry-after', String(Math.ceil(extra.retryAfter)));
-	return c.json({ error: { code, message, ...extra } }, status);
+	let token: string | undefined;
+	try {
+		token = (c.get('session') as { token?: string } | null | undefined)?.token;
+	} catch {
+		token = undefined;
+	}
+	const secrets = token ? [token] : [];
+	const safe = { ...extra, ...(extra.details !== undefined ? { details: redactValue(extra.details, secrets, { strict: true }) } : {}) };
+	return c.json({ error: { code, message: redactText(message, secrets, { strict: true }), ...safe } }, status);
 }
 
 export const unauthorized = (msg = 'Sign in required') => new HttpError(401, 'unauthorized', msg);

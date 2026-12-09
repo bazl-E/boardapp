@@ -14,11 +14,30 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 
 step "1/8 Config placeholders"
-if grep -q 'REPLACE-WITH-PRODUCTION-D1-ID' wrangler.jsonc; then
-	fail "env.production D1 database_id is still the placeholder. Run 'npx wrangler d1 create boardapp' and paste the id (replica/deploy.md, step 2)."
-fi
-if grep -q 'REPLACE-SUBDOMAIN' wrangler.jsonc; then
-	fail "env.production APP_URL still has REPLACE-SUBDOMAIN. Put your workers.dev URL in wrangler.jsonc (replica/deploy.md, step 2)."
+# Every placeholder in env.production, named with its line: REPLACE-* values anywhere outside comments,
+# and all-zero ids (the local dev D1 and KV ids) that would point production at nothing.
+PLACEHOLDERS=$(node -e '
+	const lines = require("fs").readFileSync("wrangler.jsonc", "utf8").split("\n");
+	const start = lines.findIndex((l) => /"production"\s*:/.test(l));
+	const out = [];
+	lines.forEach((l, i) => {
+		const code = l.replace(/^\s*\/\/.*$/, "");
+		for (const m of code.matchAll(/REPLACE-[A-Z0-9-]+/g)) out.push(`line ${i + 1}: ${m[0]}`);
+		if (start >= 0 && i > start) {
+			const z = code.match(/"(database_id|id|preview_id|namespace_id)"\s*:\s*"(0+(?:-0+)*)"/);
+			if (z) out.push(`line ${i + 1}: ${z[1]} "${z[2]}" (the local dev id)`);
+		}
+	});
+	if (start < 0) out.push("env.production is missing");
+	console.log(out.join("\n"));
+') || fail "could not read wrangler.jsonc."
+if [ -n "$PLACEHOLDERS" ]; then
+	printf '%s\n' "$PLACEHOLDERS" >&2
+	HINT=""
+	grep -q 'REPLACE-WITH-PRODUCTION-D1-ID' <<<"$PLACEHOLDERS" && HINT+=" D1: 'npx wrangler d1 create boardapp' (replica/deploy.md, step 2)."
+	grep -q 'REPLACE-SUBDOMAIN' <<<"$PLACEHOLDERS" && HINT+=" APP_URL: your workers.dev URL (step 2)."
+	grep -q 'REPLACE-WITH-PRODUCTION-KV-ID' <<<"$PLACEHOLDERS" && HINT+=" KV: 'npx wrangler kv namespace create OAUTH_KV' (step 2b)."
+	fail "wrangler.jsonc env.production still has the placeholders listed above.$HINT"
 fi
 APP_URL=$(grep -o '"APP_URL": "https://[^"]*"' wrangler.jsonc | head -1 | sed 's/.*"\(https:[^"]*\)"/\1/')
 [ -n "$APP_URL" ] || fail "no https APP_URL found in env.production of wrangler.jsonc."

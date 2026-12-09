@@ -97,7 +97,7 @@ It prints a `database_id`. In `wrangler.jsonc`, under `env.production`:
 - replace `REPLACE-WITH-PRODUCTION-D1-ID` with that id (leave the top-level `0000...` id alone: it is local dev);
 - replace `REPLACE-SUBDOMAIN` in `APP_URL` with your subdomain.
 
-Commit that change. `scripts/deploy.sh` refuses to run while either placeholder is still there.
+Commit that change. `scripts/deploy.sh` refuses to run while any placeholder is still there (see 2b).
 
 ### 2b. KV namespace for the MCP OAuth server (replica/mcp.md)
 
@@ -105,7 +105,44 @@ Commit that change. `scripts/deploy.sh` refuses to run while either placeholder 
 npx wrangler kv namespace create OAUTH_KV
 ```
 
-Replace `REPLACE-WITH-PRODUCTION-KV-ID` under `env.production.kv_namespaces` with the printed id (the top-level `0000...` id is local dev; `wrangler dev` keeps local KV on disk). KV is on the free plan. Nothing else is needed for MCP: it uses the same GitHub OAuth app, because its callback `/api/auth/callback/mcp` is a sub-path of the registered `/api/auth/callback` (GitHub OAuth apps accept sub-paths). `scripts/deploy.sh` does not check this placeholder yet (owned by another area): check it by hand.
+It prints an `id`. Replace `REPLACE-WITH-PRODUCTION-KV-ID` under `env.production.kv_namespaces` with it (the
+top-level `0000...` id is local dev; `wrangler dev` keeps local KV on disk). KV is on the free plan. Nothing else
+is needed for MCP: it uses the same GitHub OAuth app, because its callback `/api/auth/callback/mcp` is a sub-path
+of the registered `/api/auth/callback` (GitHub OAuth apps accept sub-paths).
+
+`scripts/deploy.sh` refuses to run while `env.production` still has any `REPLACE-...` value (D1 id, KV id,
+`APP_URL` subdomain) or an all-zero D1 or KV id (the local dev ids), and prints each one with its line number.
+
+### 2c. Database migrations, including `0004_mcp.sql`
+
+The production database needs every file in `worker/migrations/` (0001 to 0004: `0003_automation_consent.sql`
+for webhook automation consent, `0004_mcp.sql` for the MCP grants and audit tables). `scripts/deploy.sh` applies
+them in step 7 (`wrangler d1 migrations apply boardapp --remote --env production`, confirm with `y`); D1 records
+what ran, so it only applies new ones. To check by hand before or after:
+
+```sh
+npx wrangler d1 migrations list boardapp --remote --env production
+```
+
+Locally (`wrangler dev`): `pnpm db:migrate:local`. Without 0004 the Connected apps page and every MCP sign-in fail
+with a D1 "no such table" error.
+
+### 2d. Connect an AI assistant (after the deploy)
+
+The MCP connector URL is the app URL plus `/mcp`:
+
+```
+https://boardapp.<subdomain>.workers.dev/mcp
+```
+
+- claude.ai or Claude Desktop: Settings, Connectors, Add custom connector, paste that URL, Connect. Our consent
+  screen opens (pick scopes and spaces), then GitHub's. Claude.ai cannot reach `localhost`, so this needs the
+  deployed URL.
+- Claude Code: `claude mcp add --transport http boardapp https://boardapp.<subdomain>.workers.dev/mcp`, then
+  `/mcp` to sign in.
+- Check: `curl -s https://boardapp.<subdomain>.workers.dev/.well-known/oauth-protected-resource/mcp` returns JSON
+  naming that `/mcp` resource, and `curl -si -X POST .../mcp` answers `401` with a `WWW-Authenticate` header.
+- People see and revoke connections under profile menu, Connected apps. Full details: replica/mcp.md.
 
 ## 3. Create the production GitHub OAuth app
 
@@ -171,11 +208,11 @@ GitHub tokens unreadable.
 scripts/deploy.sh
 ```
 
-It stops at the first failure. In order: placeholders filled and no `DEV_MODE`, `wrangler whoami`, the seven
+It stops at the first failure. In order: placeholders filled (D1 id, KV id, subdomain; each one left is printed) and no `DEV_MODE`, `wrangler whoami`, the seven
 secrets present (names only), `pnpm -r typecheck`, `pnpm -r test`, `pnpm build` plus checks for
 `app/build/_headers` and the CSP meta tag, `wrangler d1 migrations apply boardapp --remote --env production`
-(confirm with `y`), `wrangler deploy --env production`, then `curl` of `/api/health` (must be `ok:true` and
-not `dev:true`) and of the home page headers. Then open the app URL and sign in.
+(confirm with `y`; this applies `0004_mcp.sql` the first time), `wrangler deploy --env production`, then `curl` of `/api/health` (must be `ok:true` and
+not `dev:true`) and of the home page headers. Then open the app URL and sign in, and connect an assistant (step 2d).
 
 ## 6. Free-plan limits to watch
 

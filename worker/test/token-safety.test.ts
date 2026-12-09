@@ -152,6 +152,48 @@ describe('token safety', () => {
 		expect(log).not.toContain(REFRESH);
 	});
 
+	it('GitHub error text that echoes the Authorization header is scrubbed from every app API error (message and details)', async () => {
+		const { cookie } = await signInWithRefresh('tok-echo-text');
+		// A GitHub that puts the request's Authorization header into its own error text: REST message,
+		// REST errors[] details, and GraphQL errors[] messages.
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(input as RequestInfo, init);
+			const auth = req.headers.get('authorization') ?? '';
+			const raw = auth.replace(/^Bearer\s+/i, '');
+			if (/graphql/.test(req.url)) return Response.json({ data: null, errors: [{ type: 'FORBIDDEN', message: `Resource not accessible with ${auth} (${raw})`, path: [raw] }] });
+			const status = [404, 403, 422, 409, 502][req.url.length % 5]!;
+			const body = { message: `Not Found for ${auth}; token=${raw}`, errors: [{ code: 'custom', field: 'authorization', message: `Header was ${auth}`, value: raw }] };
+			return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+		});
+		const keys = (Object.keys(routes) as RouteKey[]).filter((k) => k !== 'GET /spaces/:sid/live');
+		let errors = 0;
+		for (const key of keys) {
+			const { method, path } = pathFor(key);
+			const q = key === 'POST /items/:iid/attachments' ? '?name=a.png' : key.includes('/changes') ? '?since=2026-01-01T00:00:00Z' : '';
+			const headers: Record<string, string> = key === 'POST /items/:iid/attachments' ? { 'content-type': 'image/png' } : {};
+			memoryLimiter.reset();
+			const res = await call('/api' + path + q, { method, cookie, body: sampleBody(key), headers });
+			const text = (await res.text()) + JSON.stringify([...res.headers]);
+			if (res.status >= 400) errors++;
+			expect(text, key).not.toContain(ACCESS);
+			expect(text, key).not.toContain(REFRESH);
+			expect(text, key).not.toMatch(/Bearer\s+\S{6,}/i);
+			expect(text, key).not.toMatch(/gh[opusr]_[A-Za-z0-9_]{4,}/);
+		}
+		expect(errors).toBeGreaterThan(30); // the sweep really hit the error paths
+	});
+
+	it('redaction helpers scrub GitHub tokens, bearer values and long secrets, and leave ordinary text alone', async () => {
+		const { redactText, redactValue } = await import('../src/redact');
+		const s = redactText('a gho_abc123XYZ b ghu_x1y2z3 c ghs_aaaa d ghr_bbbb e github_pat_11ABCDEFG0123456789 f Bearer abc.def-ghi_jkl', [], { strict: true });
+		expect(s).not.toMatch(/gh[opusr]_|github_pat_|abc\.def/);
+		expect(redactText(`key ${'a1'.repeat(20)} and ${'Ab3x'.repeat(12)}`, [], { strict: true })).toBe('key [redacted] and [redacted]');
+		expect(redactText(`key ${'a1'.repeat(20)}`)).toContain('a1a1'); // strict only
+		const plain = 'Could not resolve to an Issue with the number of 7. acme/web/contents/.attachments/7/x.png feature-APP-12-a-very-long-branch-name-here';
+		expect(redactText(plain, [], { strict: true })).toBe(plain);
+		expect(redactValue({ m: 'my-secret-value', n: [1, { k: 'x my-secret-value' }] }, ['my-secret-value'])).toEqual({ m: '[redacted]', n: [1, { k: 'x [redacted]' }] });
+	});
+
 	it('the suite-wide leak scanner catches a token in a body or a header', async () => {
 		await expect(assertNoTokenLeak(Response.json({ error: { message: `bad ${ACCESS}` } }), 'x')).rejects.toThrow(/token leak/);
 		await expect(assertNoTokenLeak(new Response('ok', { headers: { 'x-debug': REFRESH } }), 'x')).rejects.toThrow(/token leak/);

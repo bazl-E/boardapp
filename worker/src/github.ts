@@ -6,6 +6,8 @@
  *   403 -> 403 forbidden, 404 -> 404 not_found, 422 -> 422 invalid, 5xx -> 502 github_error
  */
 
+import { redactText, redactValue } from './redact';
+
 export const GITHUB_API = 'https://api.github.com';
 export const USER_AGENT = 'boardapp';
 
@@ -17,7 +19,9 @@ export class GitHubError extends Error {
 		public retryAfter?: number,
 		public details?: unknown
 	) {
-		super(message);
+		// GitHub's text is passed on to clients: never let anything token-shaped through.
+		super(redactText(message, [], { strict: true }));
+		this.details = redactValue(details, [], { strict: true });
 		this.name = 'GitHubError';
 	}
 }
@@ -46,13 +50,13 @@ export function retryAfterFrom(headers: Headers, now = Date.now()): number | und
 }
 
 /** Map a failed GitHub HTTP response to a GitHubError. */
-export async function errorFromResponse(res: Response): Promise<GitHubError> {
+export async function errorFromResponse(res: Response, secrets: readonly string[] = []): Promise<GitHubError> {
 	let message = `GitHub ${res.status}`;
 	let details: unknown;
 	try {
 		const j = (await res.clone().json()) as { message?: string; errors?: unknown };
-		if (j.message) message = j.message;
-		details = j.errors;
+		if (j.message) message = redactText(String(j.message), secrets);
+		details = redactValue(j.errors, secrets);
 	} catch {
 		/* not JSON */
 	}
@@ -76,7 +80,8 @@ export async function errorFromResponse(res: Response): Promise<GitHubError> {
 }
 
 /** Map GraphQL `errors[]` (HTTP 200) to a GitHubError. */
-export function errorFromGraphQL(errors: GraphQLErrorItem[]): GitHubError {
+export function errorFromGraphQL(raw: GraphQLErrorItem[], secrets: readonly string[] = []): GitHubError {
+	const errors = redactValue(raw, secrets);
 	const first = errors[0];
 	const msg = errors.map((e) => e.message).join('; ');
 	switch (first?.type) {
@@ -136,7 +141,7 @@ export class GitHub {
 	/** REST call. Returns parsed JSON (null for 204). Throws GitHubError. */
 	async rest<T = unknown>(method: string, path: string, body?: unknown, init: { headers?: HeadersInit } = {}): Promise<T> {
 		const res = await this.raw(method, path, body, init);
-		if (!res.ok) throw await errorFromResponse(res);
+		if (!res.ok) throw await errorFromResponse(res, [this.token]);
 		if (res.status === 204) return null as T;
 		const text = await res.text();
 		return (text ? JSON.parse(text) : null) as T;
@@ -147,7 +152,7 @@ export class GitHub {
 		const h = new Headers(headers);
 		if (!h.has('graphql-features')) h.set('graphql-features', GRAPHQL_FEATURES['graphql-features']);
 		const res = await this.raw('POST', '/graphql', { query, variables }, { headers: h });
-		if (!res.ok) throw await errorFromResponse(res);
+		if (!res.ok) throw await errorFromResponse(res, [this.token]);
 		return res;
 	}
 
@@ -158,8 +163,8 @@ export class GitHub {
 	async graphql<T = unknown>(query: string, variables: Record<string, unknown> = {}, opts: { allowPartial?: boolean; headers?: HeadersInit } = {}): Promise<T> {
 		const res = await this.graphqlRaw(query, variables, opts.headers);
 		const j = (await res.json()) as { data?: T; errors?: GraphQLErrorItem[] };
-		if (j.errors?.length && !(opts.allowPartial && j.data)) throw errorFromGraphQL(j.errors);
-		if (j.errors?.length && opts.allowPartial) return { ...(j.data as object), __errors: j.errors } as T;
+		if (j.errors?.length && !(opts.allowPartial && j.data)) throw errorFromGraphQL(j.errors, [this.token]);
+		if (j.errors?.length && opts.allowPartial) return { ...(j.data as object), __errors: redactValue(j.errors, [this.token], { strict: true }) } as T;
 		return j.data as T;
 	}
 }
