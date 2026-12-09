@@ -392,6 +392,18 @@ describe('spaces', () => {
 		expect(gh.calls).toHaveLength(2);
 	});
 
+	it('REV-30: a config write over the README size guard is a clear 413, not a GitHub error', async () => {
+		const { writeConfig } = await import('../src/space');
+		const { MAX_README_CHARS } = await import('@boardapp/shared/config');
+		const cfg = config();
+		cfg.name = 'x'.repeat(70_000);
+		const gh = mockGitHub();
+		const { GitHub } = await import('../src/github');
+		await expect(writeConfig(new GitHub('t'), { id: PID, readme: '' }, cfg)).rejects.toMatchObject({ status: 413, code: 'config_too_large' });
+		expect(gh.calls).toEqual([]);
+		expect(MAX_README_CHARS).toBeGreaterThan(10_000);
+	});
+
 	it('REV-24: POST /spaces refuses more than 10 repos', async () => {
 		const { cookie } = await signIn();
 		const gh = mockCreate();

@@ -71,6 +71,24 @@ export function encodeConfig(readme: string | null | undefined, config: SpaceCon
 	return `${text.replace(/\s*$/, '')}\n\n${block}\n`;
 }
 
+/**
+ * Size guard for the README (REV-30). GitHub's limit for a Project README is not documented
+ * (to be measured in the smoke run); this stays well under any plausible limit.
+ */
+export const MAX_README_CHARS = 60_000;
+/** Closed sprints whose metadata (goal, completion time) is kept; older ones fall back to GitHub's data. */
+export const KEEP_CLOSED_SPRINTS = 20;
+
+/** Drop metadata of all but the newest KEEP_CLOSED_SPRINTS closed sprints (by completion time). */
+export function pruneConfig(config: SpaceConfig, keepClosed = KEEP_CLOSED_SPRINTS): SpaceConfig {
+	const closed = Object.entries(config.sprints)
+		.filter(([, m]) => m.state === 'closed')
+		.sort((a, b) => (b[1].completedAt ?? '').localeCompare(a[1].completedAt ?? ''));
+	if (closed.length <= keepClosed) return config;
+	const drop = new Set(closed.slice(keepClosed).map(([id]) => id));
+	return { ...config, sprints: Object.fromEntries(Object.entries(config.sprints).filter(([id]) => !drop.has(id))) };
+}
+
 /** Return a copy with `rev + 1`. */
 export function bumpRev(config: SpaceConfig): SpaceConfig {
 	return { ...config, rev: config.rev + 1 };

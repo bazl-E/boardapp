@@ -1,4 +1,4 @@
-import { decodeConfig, encodeConfig, ConfigError, bumpRev } from '@boardapp/shared/config';
+import { decodeConfig, encodeConfig, ConfigError, bumpRev, MAX_README_CHARS, pruneConfig } from '@boardapp/shared/config';
 import type { Item, ItemRef, Priority, Repo, SpaceConfig, Sprint, StatusCategory, StatusOption, Space, ViewerPermission } from '@boardapp/shared/domain';
 import type { IterationField, OptionColor, SelectOption } from '@boardapp/shared/fieldOptions';
 import { itemKey, type KeyRepo } from '@boardapp/shared/keys';
@@ -339,8 +339,11 @@ const UPDATE_README = DOCS.UpdateReadme;
 
 /** Write a new config into the README (rev + 1). The caller has already checked the rev. */
 export async function writeConfig(github: GitHub, project: { id: string; readme: string | null }, next: SpaceConfig): Promise<SpaceConfig> {
-	const bumped = bumpRev(next);
+	// Old closed sprints lose their metadata first; a config still too big is refused clearly (REV-30).
+	const bumped = bumpRev(pruneConfig(next));
 	const readme = encodeConfig(project.readme, bumped);
+	if (readme.length > MAX_README_CHARS)
+		throw new HttpError(413, 'config_too_large', `The space settings are too large to save (${readme.length} of ${MAX_README_CHARS} characters); remove some quick filters, columns or workflow rules`);
 	await github.graphql(UPDATE_README, { pid: project.id, readme });
 	project.readme = readme;
 	return bumped;

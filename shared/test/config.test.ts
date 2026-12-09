@@ -58,3 +58,17 @@ describe('config codec', () => {
 		expect(() => assertRev(bumpRev(c), 0)).toThrowError(/rev/);
 	});
 });
+
+describe('REV-30: config size', () => {
+	it('keeps metadata of only the newest closed sprints', async () => {
+		const { pruneConfig, defaultConfig } = await import('../src/config');
+		const cfg = defaultConfig({ key: 'APP', name: 'App', defaultRepo: 'R', type: 'scrum' });
+		for (let i = 0; i < 30; i++) cfg.sprints[`it${i}`] = { state: 'closed', goal: `g${i}`, completedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() };
+		cfg.sprints['live'] = { state: 'active', goal: null, completedAt: null };
+		const out = pruneConfig(cfg, 20);
+		expect(Object.keys(out.sprints)).toHaveLength(21);
+		expect(out.sprints['it29']).toBeDefined();
+		expect(out.sprints['it0']).toBeUndefined();
+		expect(out.sprints['live']).toBeDefined();
+	});
+});
