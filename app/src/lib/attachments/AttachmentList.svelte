@@ -9,7 +9,9 @@
 	import type { Attachment } from '@boardapp/shared/attachments';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2, X } from '@lucide/svelte';
-	import { zipStore } from './zip';
+	import DownloadAllButton from './zip/DownloadAllButton.svelte';
+	import { itemKeyFromPath } from './zip/index';
+	import { qk } from '$lib/queries';
 	import { api } from '$lib/api';
 	import { toast } from '$lib/toast.svelte';
 	import { attachmentsKey, formatBytes, uploadFiles } from './upload';
@@ -123,34 +125,10 @@
 		}
 	}
 
-	/* Download all: fetch each file and save one zip (stored, built in the browser). */
-	let zipping = $state(false);
-	async function downloadAll() {
-		if (!items.length || zipping) return;
-		zipping = true;
-		try {
-			const files = await Promise.all(
-				items.map(async (a) => {
-					const r = await fetch(a.url, { credentials: 'include' });
-					if (!r.ok) throw new Error(`${a.name}: ${r.status}`);
-					return { name: a.name, data: new Uint8Array(await r.arrayBuffer()) };
-				})
-			);
-			const blob = new Blob([zipStore(files) as BlobPart], { type: 'application/zip' });
-			const href = URL.createObjectURL(blob);
-			const link = document.createElement('a');
-			link.href = href;
-			link.download = `${title.replace(/[^\w.-]+/g, '-').toLowerCase()}.zip`;
-			document.body.append(link);
-			link.click();
-			link.remove();
-			setTimeout(() => URL.revokeObjectURL(href), 10_000);
-		} catch (e) {
-			toast(`Could not download the attachments: ${(e as Error).message}`, 'error');
-		} finally {
-			zipping = false;
-		}
-	}
+	/* Download all (zip/): the zip is named after the item key, from the cached item or the page path. */
+	const zipKey = $derived(
+		qc.getQueryData<{ key?: string }>(qk.item(itemId))?.key ?? (typeof location !== 'undefined' ? itemKeyFromPath(location.pathname) : undefined)
+	);
 
 	let open = $state<Attachment | null>(null);
 	const openIndex = $derived(open ? media.findIndex((m) => m.id === open!.id) : -1);
@@ -181,7 +159,7 @@
 					<button type="button" class="icon-btn size-6 rounded-none" aria-label="Strip view" aria-pressed={view === 'strip'} onclick={() => setView('strip')}><LayoutGrid size={12} aria-hidden="true" /></button>
 					<button type="button" class="icon-btn size-6 rounded-none" aria-label="List view" aria-pressed={view === 'list'} onclick={() => setView('list')}><List size={12} aria-hidden="true" /></button>
 				</span>
-				<button type="button" class="btn btn-subtle h-6 px-1.5 text-xs" onclick={downloadAll} disabled={zipping}><Download size={12} aria-hidden="true" /> {zipping ? 'Zipping…' : 'Download all'}</button>
+				<DownloadAllButton attachments={items} itemKey={zipKey} />
 			</span>
 		{/if}
 	</h3>

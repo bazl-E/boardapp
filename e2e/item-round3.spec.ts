@@ -248,10 +248,8 @@ test.describe('item view round 3', () => {
 		await expect(list.getByRole('table', { name: 'Attachment list' })).toContainText('shot.png');
 		await list.getByRole('button', { name: 'Insert shot.png into the description' }).click();
 		await expect.poll(async () => (await mockItem(page, 'APP-12')).body).toContain('shot.png');
-		const download = page.waitForEvent('download');
-		await list.getByRole('button', { name: 'Download all' }).click();
-		const file = await download;
-		expect(file.suggestedFilename()).toBe('attachments.zip');
+		// Download all needs 2 or more files (covered in attachments-zip.spec.ts).
+		await expect(list.getByRole('button', { name: /^Download all/ })).toHaveCount(0);
 		// The view choice is remembered.
 		await page.reload();
 		await expect(page.getByTestId('attachment-list').getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
