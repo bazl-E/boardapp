@@ -797,3 +797,32 @@ files were left to the board wave 2 worker.
 - BOARD: archived items already drop out of `GET /spaces/:sid/items` (Worker skips archived; the mock filters).
   The search page could get a "Show archived" toggle using `GET /spaces/:sid/archived` (`ArchivedDialog.svelte`
   can be reused). Board cards could show `custom` values.
+
+## Round 3: ZIP worker (download all attachments as a zip)
+
+### Done
+- Extended the ITEM worker's stored-only "Download all" (27fa1aa) instead of adding a second button. New
+  module `app/src/lib/attachments/zip/` (`names.ts`, `limits.ts`, `build.ts`, `index.ts`,
+  `DownloadAllButton.svelte`); `AttachmentList.svelte` header now renders `<DownloadAllButton>`. The old
+  `attachments/zip.ts` and `app/test/zip.test.ts` were removed (the deletion landed inside 7b23e87 because it
+  was staged when another worker committed).
+- "Download all (N)", hidden below 2 attachments. Files are fetched one by one through the proxy URL with the
+  session cookie; fflate stores images, video and other compressed formats and deflates text; the archive is
+  written in chunks into a Blob. Names lose the uuid prefix; repeats become `name (2).png` (case-insensitive).
+  Saved as `<KEY>-attachments.zip` (key from the cached item, else the `/s/KEY/item/N` path).
+- "Preparing 3 of 8..." with Cancel; a file that fails is skipped and listed in `failed-files.txt`, with a
+  toast. Confirm above 200 MB, refuse above 1 GB.
+- `fflate` added to the app in its own commit (011d36b, lockfile included).
+
+### Tests
+- Unit: `app/test/attachments-zip.test.ts`, 9 tests (names and de-duplication, size checks, zip contents read
+  back with fflate, failed-files.txt, cancel), green.
+- `svelte-check`: clean for my files (the one error is in the MEDIA worker's in-progress `VideoPlayer.svelte`).
+- e2e: `e2e/attachments-zip.spec.ts` (ZIP-1 two fixtures from `e2e/fixtures/media/`, file name and contents;
+  ZIP-2 failed file listed). IR-18 in `item-round3.spec.ts` updated: with one attachment the button is hidden.
+  NOT RUN: this session cannot create `/tmp/boardapp-e2e.lock` (path outside the project is blocked), so I did
+  not run Playwright. `--list` compiles both specs. Please run them under the lock.
+
+### For other areas
+- ITEM: `ItemView` could pass `itemKey` straight to the attachment list if the cached detail is ever missing;
+  today the key comes from the query cache or the page path.
