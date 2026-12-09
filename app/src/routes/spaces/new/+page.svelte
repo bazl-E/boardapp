@@ -188,7 +188,8 @@
 			{#if phase === 'failed'}
 				<p class="mt-4 text-danger-text" role="alert">{error}</p>
 				<div class="mt-4 flex gap-2">
-					<button class="btn btn-primary" onclick={() => (phase = 'form')}>Back to the form</button>
+					<button class="btn btn-primary" onclick={() => submit(new SubmitEvent('submit'))}>Try again</button>
+					<button class="btn btn-subtle" onclick={() => (phase = 'form')}>Back to the form</button>
 				</div>
 			{/if}
 		</section>

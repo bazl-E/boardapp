@@ -105,7 +105,8 @@ export class MockServer {
 		}
 		throw new MockError(404, 'not_found', 'Work item not found');
 	}
-	toItem(s: SpaceState, it: MockItem): Item {
+	/** Like the Worker: only the list knows the global order; single-item responses have position -1. */
+	toItem(s: SpaceState, it: MockItem, inList = false): Item {
 		const kids = s.items.filter((x) => x.parentId === it.id);
 		const {
 			body: _b,
@@ -117,7 +118,7 @@ export class MockServer {
 			watching: _w,
 			...rest
 		} = it;
-		return clone({ ...rest, subIssues: { total: kids.length, completed: kids.filter((k) => k.state === 'CLOSED').length } });
+		return clone({ ...rest, position: inList ? rest.position : -1, subIssues: { total: kids.length, completed: kids.filter((k) => k.state === 'CLOSED').length } });
 	}
 	ref(it: MockItem): ItemRef {
 		return { id: it.id, key: it.key, number: it.number, repoName: it.repoName, title: it.title, state: it.state, type: it.type, statusId: it.statusId };
@@ -187,7 +188,7 @@ export class MockServer {
 		const byId = (id: string) => s.items.find((x) => x.id === id);
 		const parent = it.parentId ? byId(it.parentId) : undefined;
 		return {
-			...this.toItem(s, it),
+			...this.toItem(s, it, true),
 			body: it.body,
 			bodyHTML: renderMarkdown(it.body),
 			author: it.author,
@@ -294,6 +295,9 @@ export class MockServer {
 			if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change statuses');
 			const next: StatusOption[] = body.options.map((o: any) => ({ ...o, id: o.id ?? nid('st') }));
 			const keep = new Set(next.map((o) => o.id));
+			for (const old of s.statuses)
+				if (!keep.has(old.id) && !body.moves?.[old.id])
+					throw Object.assign(new MockError(400, 'move_required', `Choose where items with ${old.name} go`), { details: { optionId: old.id } });
 			for (const it of s.items)
 				if (it.statusId && !keep.has(it.statusId)) {
 					const to = body.moves?.[it.statusId] ?? null;
@@ -356,7 +360,7 @@ export class MockServer {
 		/* items */
 		'GET /spaces/:sid/items': ({ params }) => {
 			const s = this.st(params.sid!);
-			return { items: [...s.items].sort((a, b) => a.position - b.position).map((x) => this.toItem(s, x)), cursor: null };
+			return { items: [...s.items].sort((a, b) => a.position - b.position).map((x) => this.toItem(s, x, true)), cursor: null };
 		},
 		'POST /spaces/:sid/items': ({ params, body }) => {
 			const s = this.st(params.sid!);
@@ -532,7 +536,7 @@ export class MockServer {
 					else if (op.op === 'assignees')
 						this.setAssignees(it, [...it.assignees.map((a) => a.login).filter((n) => !(op.remove ?? []).includes(n)), ...(op.add ?? [])]);
 					it.updatedAt = nowIso();
-					return { ok: true, item: this.toItem(s, it) };
+					return { ok: true };
 				} catch (e) {
 					return { ok: false, error: (e as Error).message };
 				}
@@ -612,7 +616,7 @@ export class MockServer {
 			for (const s of this.spaces.values())
 				for (const it of s.items)
 					if (!q || it.title.toLowerCase().includes(q) || it.key.toLowerCase() === q || it.key.toLowerCase().includes(q))
-						results.push({ spaceId: s.space.id, spaceKey: s.space.key, item: this.toItem(s, it) });
+						results.push({ spaceId: s.space.id, spaceKey: s.space.key, item: this.toItem(s, it, true) });
 			return { results: results.slice(0, 50), cursor: null, partial: false };
 		},
 		'GET /filters': () => ({ filters: clone(this.filters) }),

@@ -149,7 +149,7 @@
 		const ids = [...selected];
 		try {
 			const res = await runBatch(ctx.sid, ids.map(make), (p) => (progress = p));
-			for (const it of res.items) qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, it));
+			await qc.invalidateQueries({ queryKey: qk.items(ctx.sid) });
 			toast(res.failed ? `${label}: ${ids.length - res.failed} done, ${res.failed} failed` : `${label}: ${ids.length} items updated`, res.failed ? 'error' : 'success');
 			selected.clear();
 		} catch (e) {

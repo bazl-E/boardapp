@@ -213,7 +213,10 @@
 		}
 	}
 
-	const statusName = (id: string | null) => space.statuses.find((s) => s.id === id)?.name ?? 'No status';
+	/** Timeline entries hold an option id, or the name GitHub recorded when the option is gone. */
+	const statusFor = (v: string | null) =>
+		v ? (space.statuses.find((s) => s.id === v) ?? space.statuses.find((s) => s.name === v) ?? { id: v, name: v, color: 'GRAY', category: 'todo' as const }) : undefined;
+	const statusName = (v: string | null) => statusFor(v)?.name ?? 'No status';
 	const childDone = $derived(d ? d.children.filter((c) => c.state === 'CLOSED').length : 0);
 </script>
 
@@ -442,7 +445,7 @@
 							{#each d.timeline as t, i (i)}
 								<li class="flex flex-wrap items-center gap-1 text-sm">
 									<span class="font-semibold">{t.actor?.login ?? 'Someone'}</span> changed the status
-									<StatusLozenge status={space.statuses.find((s) => s.id === t.from)} /> to <StatusLozenge status={space.statuses.find((s) => s.id === t.to)} />
+									<StatusLozenge status={statusFor(t.from)} /> to <StatusLozenge status={statusFor(t.to)} />
 									<span class="text-muted" title={t.at}>{timeAgo(t.at)}</span>
 									<span class="sr-only">from {statusName(t.from)} to {statusName(t.to)}</span>
 								</li>

@@ -9,7 +9,7 @@ const fieldKey: Record<FieldWrite['field'], keyof Item> = { status: 'statusId', 
 
 function afterSuccess(qc: QueryClient, sid: string, item: Item) {
 	qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, item));
-	qc.setQueryData<ItemDetail>(qk.item(item.id), (old) => (old ? { ...old, ...item } : old));
+	qc.setQueryData<ItemDetail>(qk.item(item.id), (old) => (old ? { ...old, ...item, position: old.position } : old));
 }
 
 /** Patch the detail cache too, so the side panel shows the change at once. */
@@ -38,7 +38,11 @@ export async function moveItem(
 				params: { iid: item.id },
 				body: { sid, afterItemId: to.afterItemId, ...(statusChanged && to.statusId ? { statusOptionId: to.statusId } : {}) }
 			}),
-		{ onSuccess: (r) => afterSuccess(qc, sid, r), onError: (e) => toastError(e, `Could not move ${item.key}`) }
+		{
+			// The response has no global position (-1): keep the optimistic one.
+			onSuccess: (r) => afterSuccess(qc, sid, { ...r, position: r.position >= 0 ? r.position : to.position }),
+			onError: (e) => toastError(e, `Could not move ${item.key}`)
+		}
 	);
 }
 

@@ -30,13 +30,19 @@ export async function fetchAllItems(sid: string): Promise<Item[]> {
 
 export const fetchSpace = (sid: string): Promise<SpaceDetail> => api('GET /spaces/:sid', { params: { sid } });
 
-/** Replace one item inside the cached item list. */
+/**
+ * Replace one item inside the cached item list. Single-item responses carry `position: -1`
+ * (only the list knows the global order), so the cached position is kept; a new item goes last.
+ */
 export function replaceItem(list: Item[] | undefined, item: Item): Item[] | undefined {
 	if (!list) return list;
 	const i = list.findIndex((x) => x.id === item.id);
-	if (i < 0) return [...list, item];
+	if (i < 0) {
+		const position = item.position >= 0 ? item.position : list.reduce((m, x) => Math.max(m, x.position), 0) + 1;
+		return [...list, { ...item, position }];
+	}
 	const copy = list.slice();
-	copy[i] = item;
+	copy[i] = item.position >= 0 ? item : { ...item, position: list[i]!.position };
 	return copy;
 }
 

@@ -1,4 +1,4 @@
-import type { BatchOp, Item } from '@boardapp/shared';
+import type { BatchOp } from '@boardapp/shared';
 import { api } from './api';
 
 export interface BatchProgress {
@@ -11,36 +11,44 @@ export interface BatchProgress {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Run ops through POST /batch in chunks of 10. When the server answers with `retryAfter`,
- * wait that long before the next chunk (and keep waiting longer if it keeps asking).
+ * Run ops through POST /batch in chunks of 10. When the server answers with `retryAfter`, wait that long
+ * before the next chunk (doubling while it keeps asking), and send ops that failed with `rate_limited`
+ * again (up to 3 tries each). Results carry no items: callers refetch the list afterwards.
  */
 export async function runBatch(
 	sid: string,
 	ops: BatchOp[],
 	onProgress: (p: BatchProgress) => void,
-	opts: { sleep?: (ms: number) => Promise<unknown>; chunk?: number } = {}
-): Promise<{ items: Item[]; failed: number }> {
+	opts: { sleep?: (ms: number) => Promise<unknown>; chunk?: number; maxTries?: number } = {}
+): Promise<{ failed: number; errors: string[] }> {
 	const wait = opts.sleep ?? sleep;
 	const size = opts.chunk ?? 10;
-	const items: Item[] = [];
+	const maxTries = opts.maxTries ?? 3;
+	const queue = ops.map((op) => ({ op, tries: 0 }));
+	const errors: string[] = [];
 	let failed = 0;
 	let done = 0;
 	let pause = 0;
 	onProgress({ done, total: ops.length, failed, waiting: 0 });
-	for (let i = 0; i < ops.length; i += size) {
+	while (queue.length) {
 		if (pause > 0) {
 			onProgress({ done, total: ops.length, failed, waiting: pause });
 			await wait(pause * 1000);
 		}
-		const chunk = ops.slice(i, i + size);
-		const res = await api('POST /batch', { body: { sid, ops: chunk } });
-		for (const r of res.results) {
-			if (r.ok && r.item) items.push(r.item);
-			if (!r.ok) failed++;
-		}
-		done += chunk.length;
-		pause = res.retryAfter ? Math.max(res.retryAfter, pause * 2 || res.retryAfter) : 0;
+		const chunk = queue.splice(0, size);
+		const res = await api('POST /batch', { body: { sid, ops: chunk.map((c) => c.op) } });
+		res.results.forEach((r, i) => {
+			const c = chunk[i]!;
+			if (r.ok) done++;
+			else if (r.error === 'rate_limited' && ++c.tries < maxTries) queue.push(c);
+			else {
+				done++;
+				failed++;
+				if (r.error) errors.push(r.error);
+			}
+		});
+		pause = res.retryAfter ? Math.min(60, Math.max(res.retryAfter, pause * 2)) : 0;
 		onProgress({ done, total: ops.length, failed, waiting: 0 });
 	}
-	return { items, failed };
+	return { failed, errors };
 }

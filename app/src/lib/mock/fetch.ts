@@ -48,7 +48,8 @@ export function createMockFetch(server: MockServer, opts: { latency?: number; ba
 			if (method !== 'GET') opts.onMutate?.();
 			return json(data === null ? 204 : 200, data);
 		} catch (e) {
-			if (e instanceof MockError) return json(e.status, { error: { code: e.code, message: e.message, retryAfter: e.retryAfter } });
+			if (e instanceof MockError)
+				return json(e.status, { error: { code: e.code, message: e.message, retryAfter: e.retryAfter, details: (e as MockError & { details?: unknown }).details } });
 			return json(500, { error: { code: 'internal', message: (e as Error).message } });
 		}
 	}) as typeof fetch;
