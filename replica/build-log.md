@@ -715,3 +715,33 @@ files were left to the board wave 2 worker.
   run then fails at random. Run them one after the other.
 - Search now asks GitHub for each hit's body and last 30 comments (50 hits a page); if rate limits bite, fetch them
   only when the query uses `description`, `comment` or `text`.
+
+## Board e2e worker (2026-12-09)
+
+### Done
+- Board column headers show the story point total of their cards ("8 pts"), also read out ("4 items, 8 points");
+  hidden when no card in the column has points. Same scope as the count (sprint scope, before filters). Both the
+  plain board and the swimlane header row. New test F06-H20 (totals, then a drag moves the points).
+- Backlog inline estimate crashed with `e(...).trim is not a function`: a number input binds a number. Fixed in
+  `Row.svelte` (BW-7).
+- Filter popover closed itself when "Add field" picked a field: the menu item unmounts before the document click
+  handler runs, so `root.contains(target)` was false. `FilterPopover` and `CustomFilters` now use
+  `e.composedPath()` (TB-2).
+- Filter popover: the pinned icon had `aria-label="Pinned"`, so the Space button was named "Pinned Space" (TB-1).
+- Query autocomplete kept a lone suggestion equal to the typed value open over the Apply button; suggestions that
+  only repeat the typed text are dropped (TB-4).
+- Test fixes (the app was right): `openFilter` used `getByRole('dialog', { name: 'Filter' })`, which also matches
+  the open "Custom filters" dialog, so it never clicked Filter (F11-H8, SF-H1); now `exact: true` there and in
+  filters.spec and filters-jira.spec. BW-5 typed into a `textbox` that is now a combobox (datalist) and looked for
+  the third label on a row that shows two; it now fills by label and checks the stored labels. F03-H5 clicked a
+  quick filter button that now lives in the Custom filters dropdown.
+
+### Tests
+- Fixed and drag specs with `--repeat-each=3` (toolbar, filters, filters-jira, settings, backlog, backlog-wave2,
+  drag-calm, SF-H1, F06-H20): all passed; the only 3 failures were trace-file ENOENT while another session's run
+  wiped `e2e/artifacts/results`.
+- Final full run (`npx playwright test --workers=2`, 15:16): 169 of 169 passed. No failures left in item-view files.
+
+### Notes for the main session
+- Twice another session started `npx playwright test` during my runs (same port 4174, same `e2e/artifacts`), giving
+  ENOENT and ERR_CONNECTION_RESET failures. Only one Playwright run at a time.
