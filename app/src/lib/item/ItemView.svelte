@@ -49,6 +49,7 @@
 	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Pin, PinOff, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
+	const uid = $props.id();
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -786,7 +787,8 @@
 {#snippet pinBtn(f: FieldId)}
 	{@const on = pinnedFields.includes(f)}
 	<!-- The field name is the description, not the label, so "Due date" still names only the field itself. -->
-	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? 'Unpin' : 'Pin to the top'} aria-description={fieldLabel(f)} title={`${on ? 'Unpin' : 'Pin'} ${fieldLabel(f)}`} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
+	<span id="{uid}-pin-{f}" class="sr-only">{fieldLabel(f)}</span>
+	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? 'Unpin' : 'Pin to the top'} aria-describedby="{uid}-pin-{f}" title={`${on ? 'Unpin' : 'Pin'} ${fieldLabel(f)}`} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
 {/snippet}
 
 {#snippet detailField(f: FieldId)}
