@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reqMarker } from '../src/handlers/items';
-import { issue, itemsPage, project, seedSpace } from './fixtures';
+import { config, issue, itemsPage, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -52,6 +52,59 @@ describe('items', () => {
 		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_prog' }) });
 		expect(res.status).toBe(200);
 		expect(gh.ops()).toEqual(['Space', 'ReopenAndSet', 'Issue']);
+	});
+
+	it('REV-27: changing the type in label mode adds and removes only type: labels', async () => {
+		const { cookie, sid } = await setup();
+		const cfg = config();
+		cfg.workTypes.mode = 'label';
+		const many = { ...issue(1), labels: { nodes: [{ name: 'type:task', color: 'x', description: null }, ...Array.from({ length: 29 }, (_, i) => ({ name: `l${i}`, color: 'x', description: null }))] } };
+		const gh = mockGitHub()
+			.graphql('Space', { project: project({ config: cfg }), issues: [many] })
+			.on('DELETE', /^\/repos\/acme\/web\/issues\/1\/labels\//, [])
+			.on('POST', '/repos/acme/web/issues/1/labels', [])
+			.on('PATCH', '/repos/acme/web/issues/1', {})
+			.graphql('Issue', { node: issue(1) });
+		const res = await call('/api/items/I_1', { method: 'PATCH', cookie, body: json({ sid, type: 'Bug' }) });
+		expect(res.status).toBe(200);
+		const rest = gh.calls.filter((c) => c.kind === 'rest') as { method: string; path: string; body: unknown }[];
+		expect(rest.map((c) => `${c.method} ${c.path}`)).toEqual(['DELETE /repos/acme/web/issues/1/labels/type%3Atask', 'POST /repos/acme/web/issues/1/labels']);
+		expect(rest[1]!.body).toEqual({ labels: ['type:bug'] });
+	});
+
+	it('REV-25: label ops past the call budget come back rate_limited instead of failing', async () => {
+		const { cookie, sid } = await setup();
+		const issues = Array.from({ length: 4 }, (_, i) => issue(i + 1));
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues })
+			.on('DELETE', /^\/repos\/acme\/web\/issues\/\d+\/labels\//, [])
+			.graphql('IssuesByIds', { nodes: issues });
+		const ops = issues.map((i) => ({ op: 'labels', itemId: i.id, remove: Array.from({ length: 10 }, (_, k) => `l${k}`) }));
+		const res = await call('/api/batch', { method: 'POST', cookie, body: json({ sid, ops }) });
+		const d = (await res.json()) as { results: { ok: boolean; error?: string }[]; retryAfter?: number };
+		expect(d.results.map((r) => r.ok)).toEqual([true, true, true, false]);
+		expect(d.results[3]!.error).toBe('rate_limited');
+		expect(d.retryAfter).toBeGreaterThan(0);
+		expect(gh.calls.filter((c) => c.kind === 'rest')).toHaveLength(30);
+		const tooMany = await call('/api/batch', { method: 'POST', cookie, body: json({ sid, ops: [{ op: 'labels', itemId: 'I_1', remove: Array.from({ length: 11 }, (_, k) => `l${k}`) }] }) });
+		expect(tooMany.status).toBe(400);
+	});
+
+	it('REV-26: a retried create whose sub-issue link already exists still succeeds', async () => {
+		const { cookie, sid } = await setup();
+		const rid = crypto.randomUUID();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [] })
+			.on('GET', /^\/repos\/acme\/web\/issues\?/, [{ node_id: 'I_5', number: 5, body: `x\n\n${reqMarker(rid)}` }])
+			.graphql('AddToProject', { addProjectV2ItemById: { item: { id: 'PVTI_5' } } })
+			.graphql(
+				'CreateItemFields',
+				new Response(JSON.stringify({ data: { parent: null }, errors: [{ type: 'UNPROCESSABLE', message: 'Issue may not contain duplicate sub-issues', path: ['parent'] }] }))
+			)
+			.graphql('Issue', { node: issue(5) });
+		const res = await call(`/api/spaces/${sid}/items`, { method: 'POST', cookie, body: json({ repo: 'R_1', title: 'Child', clientRequestId: rid, parentId: 'I_9' }) });
+		expect(res.status).toBe(200);
+		expect(gh.ops()).not.toContain('POST /repos/acme/web/issues');
 	});
 
 	it('REV-18: when the status write fails after the close went through, the issue is reopened', async () => {

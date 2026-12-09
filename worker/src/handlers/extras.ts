@@ -4,7 +4,7 @@ import { gh, itemsHint, mapLimit } from '../ctx';
 import { invalid, notFound } from '../errors';
 import { GitHubError, type GitHub } from '../github';
 import { implement } from '../routes';
-import { fetchItem, getSpaceRow, loadSpace, requireIssue, toRepo, type GhRepo, type RepoRow } from '../space';
+import { fetchItem, getSpaceRow, loadSpace, requireIssue, requireProjectItem, toRepo, type GhRepo, type RepoRow } from '../space';
 import { updateConfig } from './spaces';
 
 const enc = encodeURIComponent;
@@ -201,7 +201,9 @@ implement('POST /comments/:cid/reactions', async (_c, { params, body, session })
 });
 
 implement('DELETE /items/:iid', async (c, { params, query, session }) => {
-	await getSpaceRow(c, query.sid);
+	// The issue must be an item of this space (REV-19): the hint then goes to the right room only.
+	const s = await loadSpace(c, session, query.sid, [params.iid]);
+	requireProjectItem(s, requireIssue(s, params.iid));
 	await gh(session).graphql(DOCS.DeleteIssue, { id: params.iid });
 	itemsHint(c, query.sid, session, [params.iid]);
 	return null;

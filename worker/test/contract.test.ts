@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LABEL_PALETTE, pickLabelColor } from '../src/handlers/spaces';
 import { positionFrom } from '../src/handlers/items';
 import { issue, project, seedSpace } from './fixtures';
-import { call, json, mockGitHub, signIn } from './helpers';
+import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
 /** Contract requests from app/CONTRACT-REQUESTS.md (feature worker, 2026-12-09). */
 
@@ -127,6 +127,8 @@ describe('contract requests', () => {
 		const node = { id: 'IC_1', body: 'Hi', bodyHTML: '<p>Hi</p>', createdAt: 't', updatedAt: 't', viewerCanUpdate: true, viewerCanDelete: true, author: null, reactionGroups: [] };
 		mockGitHub()
 			.graphql('CanRead', { node: { id: 'PVT_p1' } })
+			// REV-19: hints only for items of this space (I_1 is; I_other is not visible).
+			.graphql('Space', (c) => ({ project: project(), issues: ((c as GqlCall).variables.iids as string[]).map((id) => (id === 'I_1' ? issue(1) : null)) }))
 			.graphql('AddComment', { addComment: { commentEdge: { node } } })
 			.graphql('EditComment', { updateIssueComment: { issueComment: node } })
 			.graphql('DeleteComment', { deleteIssueComment: { clientMutationId: null } });
@@ -141,6 +143,7 @@ describe('contract requests', () => {
 			})
 		);
 		await call('/api/items/I_1/comments', { method: 'POST', cookie, body: json({ sid, body: 'Hi' }) });
+		await call('/api/comments/IC_1', { method: 'PATCH', cookie, body: json({ body: 'Hi2', sid, itemId: 'I_other' }) }); // no hint
 		await call('/api/comments/IC_1', { method: 'PATCH', cookie, body: json({ body: 'Hi2', sid, itemId: 'I_1' }) });
 		expect((await call(`/api/comments/IC_1?sid=${sid}&itemId=I_1`, { method: 'DELETE', cookie })).status).toBe(204);
 		await three;

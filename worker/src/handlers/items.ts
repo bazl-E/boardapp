@@ -158,6 +158,9 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 		`/repos/${repo.repo_full_name}/issues?creator=${encodeURIComponent(session.user.login)}&state=all&sort=created&direction=desc&per_page=30`
 	);
 	let issueId = recent.find((i) => i.body?.includes(marker))?.node_id;
+	// A retry after a lost response (REV-26): the first attempt may already have run the follow-up
+	// mutation (sub-issue link, fields), so its "already done" errors are ignored this time.
+	const retried = !!issueId;
 
 	if (!issueId) {
 		const labels = [...(body.labels ?? [])];
@@ -191,7 +194,7 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	if (body.afterItemId !== undefined) addPosition(mb, 'pos', s.project.id, itemId, body.afterItemId ?? null, true);
 	let position = -1;
 	if (mb.size) {
-		const d = await s.github.graphql<{ pos?: unknown }>(mb.build('CreateItemFields'), mb.vars);
+		const d = await s.github.graphql<{ pos?: unknown }>(mb.build('CreateItemFields'), mb.vars, { allowPartial: retried });
 		position = positionFrom(d?.pos, itemId);
 	}
 
@@ -314,14 +317,26 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	}
 	if (body.assignees !== undefined) patch.assignees = body.assignees;
 	let labels = body.labels;
+	/** Label-mode type change without a full label list: add and remove only `type:` labels (REV-27). */
+	let typeLabels: { add: string | null; remove: string[] } | null = null;
 	if (body.type !== undefined) {
 		if (s.config.workTypes.mode === 'native') patch.type = body.type;
-		else {
-			labels = (labels ?? issue.labels.nodes.map((l) => l.name)).filter((l) => !/^type:/i.test(l));
+		else if (labels !== undefined) {
+			labels = labels.filter((l) => !/^type:/i.test(l));
 			if (body.type) labels.push(`type:${body.type.toLowerCase()}`);
+		} else {
+			const add = body.type ? `type:${body.type.toLowerCase()}` : null;
+			typeLabels = { add, remove: issue.labels.nodes.map((l) => l.name).filter((l) => /^type:/i.test(l) && l.toLowerCase() !== add) };
 		}
 	}
 	if (labels !== undefined) patch.labels = labels;
+	if (typeLabels) {
+		for (const l of typeLabels.remove)
+			await s.github.rest('DELETE', `${path}/labels/${encodeURIComponent(l)}`).catch((e) => {
+				if (!(e instanceof GitHubError && e.status === 404)) throw e;
+			});
+		if (typeLabels.add) await s.github.rest('POST', `${path}/labels`, { labels: [typeLabels.add] });
+	}
 	if (body.milestone !== undefined) {
 		if (body.milestone === null) patch.milestone = null;
 		else {
@@ -362,12 +377,30 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 
 /* ---------- links ---------- */
 
+/**
+ * Ids (of `ids`) that GitHub shows the caller as items of this space (REV-19): hints go only to
+ * rooms whose space really holds the item, so a client cannot make another space's boards refetch.
+ */
+export async function idsInSpace(c: Context<AppEnv>, session: Session, sid: string | undefined, ids: (string | undefined)[]): Promise<string[]> {
+	const want = [...new Set(ids.filter((x): x is string => !!x))];
+	if (!sid || !want.length) return [];
+	try {
+		const s = await loadSpace(c, session, sid, want);
+		return want.filter((id) => {
+			const issue = s.issues[id];
+			return !!issue && !!projectItemOf(s, issue);
+		});
+	} catch {
+		return [];
+	}
+}
+
 async function simpleMutation(c: Context<AppEnv>, session: Session, sid: string, name: string, field: LinkMutation, input: Record<string, string>, hintIds: string[]) {
 	await getSpaceRow(c, sid); // the space must exist (hints go to its room)
 	const mb = new MutationBuilder();
 	addLink(mb, 'r', field, input);
 	await gh(session).graphql(mb.build(name), mb.vars);
-	itemsHint(c, sid, session, hintIds);
+	itemsHint(c, sid, session, await idsInSpace(c, session, sid, hintIds));
 	return { ok: true as const };
 }
 
@@ -474,14 +507,15 @@ implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
 		DOCS.AddComment,
 		{ id: params.iid, body: body.body }
 	);
-	commentsHint(c, body.sid, session, params.iid);
+	await commentsHint(c, body.sid, session, params.iid);
 	notifyComment(c, session, space, params.iid, body.body);
 	return toComment(d.addComment.commentEdge.node);
 });
 
-/** Comment changes send a `comments` hint (browsers refetch only that item's comments). */
-function commentsHint(c: Context<AppEnv>, sid: string | undefined, session: Session, itemId: string | undefined): void {
-	if (sid && itemId) hint(c, sid, { t: 'comments', itemId, by: session.user.login, at: new Date().toISOString() });
+/** Comment changes send a `comments` hint (browsers refetch only that item's comments), only for an item of that space (REV-19). */
+async function commentsHint(c: Context<AppEnv>, sid: string | undefined, session: Session, itemId: string | undefined): Promise<void> {
+	const [ok] = await idsInSpace(c, session, sid, [itemId]);
+	if (sid && ok) hint(c, sid, { t: 'comments', itemId: ok, by: session.user.login, at: new Date().toISOString() });
 }
 
 implement('PATCH /comments/:cid', async (c, { params, body, session }) => {
@@ -489,19 +523,22 @@ implement('PATCH /comments/:cid', async (c, { params, body, session }) => {
 		DOCS.EditComment,
 		{ id: params.cid, body: body.body }
 	);
-	commentsHint(c, body.sid, session, body.itemId);
+	await commentsHint(c, body.sid, session, body.itemId);
 	return toComment(d.updateIssueComment.issueComment);
 });
 
 implement('DELETE /comments/:cid', async (c, { params, query, session }) => {
 	await gh(session).graphql(DOCS.DeleteComment, { id: params.cid });
-	commentsHint(c, query.sid, session, query.itemId);
+	await commentsHint(c, query.sid, session, query.itemId);
 	return null;
 });
 
 /* ---------- batch ---------- */
 
 type BatchResult = { ok: boolean; item?: Item; error?: string };
+
+/** REST calls the label and assignee ops of one /batch may make (load, mutation and read-back use the rest of the 50). */
+export const BATCH_REST_BUDGET = 30;
 
 implement('POST /batch', async (c, { body, session }) => {
 	const iids = new Set<string>();
@@ -514,7 +551,7 @@ implement('POST /batch', async (c, { body, session }) => {
 	let retryAfter: number | undefined;
 	const mb = new MutationBuilder();
 	const aliasOf = new Map<string, number>(); // alias -> op index
-	const rest: { i: number; run: () => Promise<unknown> }[] = [];
+	const rest: { i: number; cost: number; run: () => Promise<unknown> }[] = [];
 	const reassert: { i: number; itemId: string; write: FieldWrite }[] = [];
 
 	body.ops.forEach((op, i) => {
@@ -541,6 +578,7 @@ implement('POST /batch', async (c, { body, session }) => {
 				const kind = op.op;
 				rest.push({
 					i,
+					cost: (op.add.length ? 1 : 0) + (op.remove.length ? (kind === 'assignees' ? 1 : op.remove.length) : 0),
 					run: async () => {
 						if (op.add.length) await s.github.rest('POST', `${base}/${kind}`, kind === 'labels' ? { labels: op.add } : { assignees: op.add });
 						if (op.remove.length) {
@@ -577,11 +615,16 @@ implement('POST /batch', async (c, { body, session }) => {
 			for (const i of new Set(aliasOf.values())) results[i] = { ok: false, error: e instanceof GitHubError ? e.code : (e as Error).message };
 		}
 	}
+	// Each label removal is its own call (REV-25): ops past the budget are answered `rate_limited` with a
+	// short retryAfter, so the app sends them again in the next request instead of seeing a failure.
+	let restBudget = BATCH_REST_BUDGET;
 	for (const r of rest) {
+		if (retryAfter === undefined && r.cost > restBudget) retryAfter = 1;
 		if (retryAfter !== undefined) {
 			results[r.i] = { ok: false, error: 'rate_limited' };
 			continue;
 		}
+		restBudget -= r.cost;
 		try {
 			await r.run();
 		} catch (e) {
