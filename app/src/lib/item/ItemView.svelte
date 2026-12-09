@@ -15,6 +15,7 @@
 	import { recordRecentView } from '$lib/foryou/recent';
 	import { renderBody } from './attachmentHtml';
 	import AttachmentList from '$lib/attachments/AttachmentList.svelte';
+	import { mediaClicks } from '$lib/media/viewer.svelte';
 	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
 	import { attachmentsKey } from '$lib/attachments/upload';
 	import type { PasteUploadParams } from '$lib/attachments/pasteFiles';
@@ -664,7 +665,7 @@
 					<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
 				</div>
 			{:else}
-				<div class="prose-body text-base">{@html renderBody(c.bodyHTML, attList, findRef)}</div>
+				<div class="prose-body text-base" use:mediaClicks={() => attList}>{@html renderBody(c.bodyHTML, attList, findRef)}</div>
 				<div class="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Reactions">
 					{#each REACTIONS.filter(([k]) => (c.reactions?.[k] ?? 0) > 0) as [k, e] (k)}
 						<button class="flex items-center gap-1 rounded-pill border px-2 py-0.5 text-sm hover:bg-hover {c.myReactions?.includes(k) ? 'border-accent bg-accent-subtle' : 'border-line'}" aria-pressed={c.myReactions?.includes(k) ?? false} aria-label={`${e} ${c.reactions?.[k]}, ${c.myReactions?.includes(k) ? 'remove your' : 'react with'} ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
@@ -827,6 +828,7 @@
 					{:else if d}
 						<button
 							class="prose-body block w-full rounded-sm p-1 text-left {canEdit ? 'hover:bg-hover' : 'cursor-default'}"
+							use:mediaClicks={() => attList}
 							disabled={!canEdit}
 							onclick={() => {
 								bodyDraft = stripWebLinks(d.body);

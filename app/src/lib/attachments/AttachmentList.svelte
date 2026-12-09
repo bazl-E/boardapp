@@ -1,6 +1,6 @@
 <!--
-	Attachments of a work item: image thumbnails, inline video player, file chips; images and video open in a
-	lightbox (arrows to move, Escape to close). Writers can delete. Uploads started with `upload(files)`
+	Attachments of a work item: image thumbnails, inline video player, file chips; images and video open in the
+	shared MediaViewer ($lib/media). Writers can delete. Uploads started with `upload(files)`
 	(bind:this) show progress rows until they finish.
 
 	<AttachmentList bind:this={attachments} itemId={item.id} sid={ctx.sid} canWrite={canWrite} onuploaded={(a) => ...} />
@@ -8,11 +8,13 @@
 <script lang="ts">
 	import type { Attachment } from '@boardapp/shared/attachments';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2, X } from '@lucide/svelte';
+	import { Download, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2 } from '@lucide/svelte';
 	import DownloadAllButton from './zip/DownloadAllButton.svelte';
 	import { itemKeyFromPath } from './zip/index';
 	import { qk } from '$lib/queries';
 	import { api } from '$lib/api';
+	import MediaViewer from '$lib/media/MediaViewer.svelte';
+	import { closeMedia, mediaOf, openMedia, viewer } from '$lib/media/viewer.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import { attachmentsKey, formatBytes, uploadFiles } from './upload';
 
@@ -43,7 +45,6 @@
 		staleTime: 60_000
 	}));
 	const items = $derived(list.data ?? []);
-	const media = $derived(items.filter((a) => a.kind !== 'file'));
 
 	interface Pending {
 		key: number;
@@ -98,7 +99,7 @@
 		try {
 			await api('DELETE /items/:iid/attachments/:id', { params: { iid: itemId, id: a.id } });
 			qc.setQueryData<Attachment[]>(attachmentsKey(itemId), (old) => (old ?? []).filter((x) => x.id !== a.id));
-			if (open?.id === a.id) open = null;
+			if (viewer.open && viewer.list[viewer.index]?.id === a.id) closeMedia();
 			ondeleted?.(a);
 			toast(`${a.name} deleted`, 'success', undefined, 2500);
 		} catch (e) {
@@ -130,23 +131,12 @@
 		qc.getQueryData<{ key?: string }>(qk.item(itemId))?.key ?? (typeof location !== 'undefined' ? itemKeyFromPath(location.pathname) : undefined)
 	);
 
-	let open = $state<Attachment | null>(null);
-	const openIndex = $derived(open ? media.findIndex((m) => m.id === open!.id) : -1);
-	function step(d: number) {
-		if (openIndex < 0 || media.length < 2) return;
-		open = media[(openIndex + d + media.length) % media.length]!;
-	}
-	function onKey(e: KeyboardEvent) {
-		if (!open) return;
-		if (e.key === 'Escape') {
-			e.stopPropagation();
-			open = null;
-		} else if (e.key === 'ArrowRight') step(1);
-		else if (e.key === 'ArrowLeft') step(-1);
+	/** Opens the media viewer at this attachment, with all of the item's media in attachment order. */
+	function show(a: Attachment, e: Event) {
+		const list = mediaOf(items);
+		openMedia(list, Math.max(0, list.findIndex((m) => m.id === a.id)), e.currentTarget as HTMLElement);
 	}
 </script>
-
-<svelte:window onkeydown={onKey} />
 
 <section class="flex flex-col gap-2" aria-label={title} data-testid="attachment-list">
 	<h3 class="flex items-center gap-1.5 text-sm font-semibold text-muted">
@@ -189,7 +179,7 @@
 				{#each items as a (a.id)}
 					<tr class="border-t border-line">
 						<td class="max-w-0 truncate py-1 pr-2">
-							{#if a.kind === 'file'}<a href={a.url} download={a.name} class="text-link hover:underline">{a.name}</a>{:else}<button type="button" class="text-link hover:underline" onclick={() => (open = a)}>{a.name}</button>{/if}
+							{#if a.kind === 'file'}<a href={a.url} download={a.name} class="text-link hover:underline">{a.name}</a>{:else}<button type="button" class="text-link hover:underline" onclick={(e) => show(a, e)}>{a.name}</button>{/if}
 						</td>
 						<td class="py-1 pr-2 whitespace-nowrap text-muted">{formatBytes(a.size)}</td>
 						<td class="py-1 text-right whitespace-nowrap">
@@ -207,11 +197,11 @@
 			{#each view === 'strip' ? items : [] as a (a.id)}
 				<li class="group relative">
 					{#if a.kind === 'image'}
-						<button type="button" class="block size-24 overflow-hidden rounded-md border border-line bg-canvas" onclick={() => (open = a)} aria-label="Open {a.name}">
+						<button type="button" class="block size-24 overflow-hidden rounded-md border border-line bg-canvas" onclick={(e) => show(a, e)} aria-label="Open {a.name}">
 							<img src={a.url} alt={a.name} loading="lazy" class="size-full object-cover" />
 						</button>
 					{:else if a.kind === 'video'}
-						<button type="button" class="relative block h-24 w-40 overflow-hidden rounded-md border border-line bg-inverse-bg" onclick={() => (open = a)} aria-label="Play {a.name}">
+						<button type="button" class="relative block h-24 w-40 overflow-hidden rounded-md border border-line bg-inverse-bg" onclick={(e) => show(a, e)} aria-label="Play {a.name}">
 							<video src={a.url} preload="metadata" muted class="size-full object-cover" aria-hidden="true"></video>
 							<span class="absolute inset-0 flex items-center justify-center text-inverse-text"><Play size={24} aria-hidden="true" /></span>
 						</button>
@@ -257,31 +247,4 @@
 	{/if}
 </section>
 
-{#if open}
-	<div class="z-modal fixed inset-0 flex flex-col bg-black/85" role="dialog" aria-modal="true" aria-label={open.name} data-testid="attachment-lightbox">
-		<div class="flex items-center gap-2 px-4 py-2 text-white">
-			<span class="min-w-0 flex-1 truncate text-base">{open.name} <span class="text-sm opacity-70">{formatBytes(open.size)}</span></span>
-			<a class="icon-btn text-white hover:bg-white/10" href={open.url} download={open.name} aria-label="Download {open.name}"><Download size={18} aria-hidden="true" /></a>
-			<a class="icon-btn text-white hover:bg-white/10" href={open.githubUrl} target="_blank" rel="noopener noreferrer" aria-label="Open on GitHub"><ExternalLink size={18} aria-hidden="true" /></a>
-			{#if canWrite}
-				<button type="button" class="icon-btn text-white hover:bg-white/10" aria-label="Delete {open.name}" onclick={() => remove(open!)}><Trash2 size={18} aria-hidden="true" /></button>
-			{/if}
-			<button type="button" class="icon-btn text-white hover:bg-white/10" aria-label="Close" onclick={() => (open = null)}><X size={20} aria-hidden="true" /></button>
-		</div>
-		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-		<div class="relative flex min-h-0 flex-1 items-center justify-center p-4" onclick={(e) => e.target === e.currentTarget && (open = null)}>
-			{#if media.length > 1}
-				<button type="button" class="icon-btn absolute left-4 text-white hover:bg-white/10" aria-label="Previous" onclick={() => step(-1)}><ChevronLeft size={28} aria-hidden="true" /></button>
-				<button type="button" class="icon-btn absolute right-4 text-white hover:bg-white/10" aria-label="Next" onclick={() => step(1)}><ChevronRight size={28} aria-hidden="true" /></button>
-			{/if}
-			{#if open.kind === 'image'}
-				<img src={open.url} alt={open.name} class="max-h-full max-w-full object-contain" />
-			{:else}
-				{#key open.id}
-					<!-- svelte-ignore a11y_media_has_caption -->
-					<video src={open.url} controls autoplay class="max-h-full max-w-full"></video>
-				{/key}
-			{/if}
-		</div>
-	</div>
-{/if}
+<MediaViewer />
