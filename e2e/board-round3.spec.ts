@@ -116,6 +116,31 @@ test.describe('Scope change warning (57)', () => {
 	});
 });
 
+test.describe('Bulk move, type and watch (80)', () => {
+	test('BK-1 bulk move into the active sprint warns, bulk change type and bulk watch', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/backlog`);
+		await page.getByRole('link', { name: /APP-22\b/ }).click({ modifiers: ['ControlOrMeta'] });
+		await page.getByRole('link', { name: /APP-23\b/ }).click({ modifiers: ['ControlOrMeta'] });
+		const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
+		await expect(bar).toContainText('2 selected');
+		await bar.getByRole('combobox', { name: 'Move to sprint' }).selectOption('it_1');
+		await expect(page.getByText('Scope change: 2 items (2 pts) added to APP Sprint 1, which has already started.')).toBeVisible();
+		await expect.poll(async () => (await mockItem(page, 'APP-23'))?.sprintId).toBe('it_1');
+
+		await page.getByRole('link', { name: /APP-22\b/ }).click({ modifiers: ['ControlOrMeta'] });
+		await page.getByRole('link', { name: /APP-23\b/ }).click({ modifiers: ['ControlOrMeta'] });
+		await bar.getByRole('combobox', { name: 'Change work type' }).selectOption('Bug');
+		await expect(page.getByText('Changed to Bug: 2 items')).toBeVisible();
+		expect((await mockItem(page, 'APP-22'))?.type).toBe('Bug');
+
+		await page.getByRole('link', { name: /APP-22\b/ }).click({ modifiers: ['ControlOrMeta'] });
+		await bar.getByRole('button', { name: 'More bulk actions' }).click();
+		await page.getByRole('menuitem', { name: 'Watch' }).click();
+		await expect(page.getByText('Watching: 1 item')).toBeVisible();
+		expect((await mockItem(page, 'APP-22'))?.watching).toBe(true);
+	});
+});
+
 test.describe('Sprint order, reopen and delete (56)', () => {
 	test('SO-1 move a future sprint up, then delete a completed sprint', async ({ page }) => {
 		await seedWith(

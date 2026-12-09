@@ -14,6 +14,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import { planBulkEdit, planOps, sendToOps, type BulkField, type BulkMode } from './bulk';
+	import { scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
 	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
 
 	let {
@@ -37,11 +38,15 @@
 		ondone?: () => void;
 	} = $props();
 	const qc = useQueryClient();
-	const sprints = $derived(
-		space.sprints
-			.filter((s) => s.state !== 'closed')
-			.sort((a, b) => (a.state === 'active' ? -1 : b.state === 'active' ? 1 : a.startDate.localeCompare(b.startDate)))
-	);
+	const sprints = $derived(sortOpenSprints(space.sprints, space.config.sprints));
+	// Work types for bulk change type (inventory 80): the space's levels, Epic and Subtask included.
+	const types = $derived(Object.keys(space.config.workTypes.levels));
+	function moveTo(v: string) {
+		const target = v === 'backlog' ? null : v;
+		const w = scopeChangeWarning(space.sprints, items, [...selected], target);
+		if (w) toast(w, 'info', undefined, 8000);
+		bulk((id) => ({ op: 'field', itemId: id, write: { field: 'sprint', value: target } }), 'Move');
+	}
 	const chosen = $derived(items.filter((i) => selected.has(i.id)));
 	const allLabels = $derived([...new Set(items.flatMap((i) => i.labels.map((l) => l.name)).filter((n) => !isFieldLabel(n)))].sort());
 
@@ -70,7 +75,7 @@
 
 	/* close as not planned, delete: one call per item */
 	let confirmOpen = $state<'close' | 'delete' | null>(null);
-	async function each(kind: 'close' | 'delete') {
+	async function each(kind: 'close' | 'delete' | 'watch' | 'type', value?: string) {
 		const ids = [...selected];
 		confirmOpen = null;
 		let failed = 0;
@@ -78,6 +83,8 @@
 		for (const [i, id] of ids.entries()) {
 			try {
 				if (kind === 'close') await api('POST /items/:iid/close', { params: { iid: id }, body: { sid, reason: 'not_planned' } });
+				else if (kind === 'watch') await api('PUT /items/:iid/watch', { params: { iid: id }, body: { sid } });
+				else if (kind === 'type') await api('PATCH /items/:iid', { params: { iid: id }, body: { sid, type: value } });
 				else await api('DELETE /items/:iid', { params: { iid: id }, query: { sid } });
 			} catch {
 				failed++;
@@ -86,7 +93,7 @@
 		}
 		progress = null;
 		await qc.invalidateQueries({ queryKey: qk.items(sid) });
-		const what = kind === 'close' ? 'Closed as not planned' : 'Deleted';
+		const what = kind === 'close' ? 'Closed as not planned' : kind === 'watch' ? 'Watching' : kind === 'type' ? `Changed to ${value}` : 'Deleted';
 		toast(failed ? `${what}: ${ids.length - failed} done, ${failed} failed` : `${what}: ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, failed ? 'error' : 'success');
 		selected.clear();
 		ondone?.();
@@ -128,7 +135,7 @@
 				{progress.waiting ? `Slowing down, ${progress.waiting} s…` : `${progress.done} of ${progress.total}`}
 			</span>
 		{:else}
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Move to sprint" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'sprint', value: v === 'backlog' ? null : v } }), 'Move'); }}>
+			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Move to sprint" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) moveTo(v); }}>
 				<option value="">Move to…</option>
 				{#each sprints as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
 				<option value="backlog">Backlog</option>
@@ -136,6 +143,10 @@
 			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set status" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'status', value: v } }), 'Status'); }}>
 				<option value="">Status…</option>
 				{#each space.statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+			</select>
+			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Change work type" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) each('type', v); }}>
+				<option value="">Type…</option>
+				{#each types as t (t)}<option value={t}>{t}</option>{/each}
 			</select>
 			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v } }), 'Priority'); }}>
 				<option value="">Priority…</option>
@@ -156,6 +167,7 @@
 				<button class="rounded-sm p-1 hover:bg-inverse-muted/30" aria-label="More bulk actions" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}><Ellipsis size={16} /></button>
 				{#if moreOpen}
 					<div role="menu" class="absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
+						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; each('watch'); }}>Watch</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; confirmOpen = 'close'; }}>Close as not planned</button>
 						{#if canDelete}<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => { moreOpen = false; confirmOpen = 'delete'; }}>Delete</button>{/if}
 					</div>
