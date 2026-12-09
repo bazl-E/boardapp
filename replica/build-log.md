@@ -1006,3 +1006,61 @@ Commits: `3663e96`, `b9b28c5`, `dec0a65`, `b8c190b`, `fa8b54c`, `271a708`, `e9d8
   three reads (`board/+page.svelte`, `backlog/+page.svelte`, `handlers/sprints.ts` start and reopen).
 - Worker search: shared filters are only stored in config; nothing server side reads them.
 - ITEM: the item view's `p` (priority) wins over the board's `p` when a panel is open, by design.
+
+## Security hardening worker (2026-12-09, 16:18 to 17:00 IST)
+
+### Done
+1. Webhook automation no longer acts as someone else (`worker/src/automation.ts`, `worker/src/handlers/automation.ts`,
+   migration `0003_automation_consent.sql`). Off by default. A space admin turns on "Run automation from GitHub
+   events as me" on the Automation screen (plain explanation that moves and comments are made with their GitHub
+   account). D1 `automation_consent` is the authority; `config.automation.actor` (login + consentedAt, new optional
+   field in the SpaceConfig schema in `shared/src/domain.ts`) only shows it and cannot be set by `PATCH config`.
+   Only that person's live session is used (`loadSessionById`: not revoked, inside idle and absolute limits, token
+   refreshed when needed). Skips, written to `automation_log` and shown on the Automation screen: no active
+   session, Project no longer opens, config no longer names them, no write access to the issue's repo. Every
+   automated move comments "Moved by automation (PR #12 merged)" (smart commit comments say "Posted by automation
+   from commit abc1234 by bob"). Poll-mode PR rules: viewer's own session, only with write access, same comment.
+   New routes `GET /spaces/:sid/automation`, `PUT` and `DELETE /spaces/:sid/automation/actor` (mock in
+   `lib/settings/mock.ts`; the mock's PATCH config keeps `actor` like the Worker). `LinkedPrStates` now reads the
+   PR `number`. Limits: 8 issues per PR, 10 smart commit commands per push (subrequest budget with comments).
+2. Rate limits (`worker/src/ratelimit.ts`, after the session middleware): 120/min per session, 60/min per IP
+   without a session, 20/min per IP on `/auth/login` and `/auth/callback`; 429 `too_many_requests` with
+   `Retry-After`. Webhooks and `/health` exempt. Uses Workers Rate Limiting bindings (`RATE_LIMIT_SESSION`,
+   `RATE_LIMIT_IP`, `RATE_LIMIT_SIGNIN`) when configured, else per-isolate memory windows. D1 and the Durable
+   Object were not used: one write or DO call per request would spend those free budgets as fast as the Worker
+   request budget. The app shows one friendly toast for 429 on queries (`routes/+layout.svelte`, at most every
+   15 s; `errorText` has the wording); the bulk runner already backs off on 429.
+3. Sessions: 7-day sliding idle timeout, 30-day absolute (`slidingExpiry`, `created_at` checked on load); the
+   cron deletes idle, too-old and revoked sessions and automation log entries older than 30 days. The watcher
+   access check in `notify.ts` respects the absolute limit too.
+4. HSTS in `app/static/_headers` (the Worker already sent it on https API responses; test added).
+5. Token-safety sweep: the all-routes sweep resets the rate limiter per call (it makes more calls than a session
+   may per minute); new test runs this round's routes (custom fields, presence, automation, import create,
+   attachments list, download and delete) with valid input against a real seeded space and a GitHub that echoes
+   the Authorization header, plus a consenting webhook delivery; nothing leaks into responses or the log.
+6. `replica/security.md`: token storage, every protection, audit, remaining risks, go-live checklist.
+
+### Audit
+- Before: `pnpm audit --prod` 5 (1 high, 1 moderate, 3 low), all `@sveltejs/kit` 2.70.4 and its `cookie`;
+  `pnpm audit` (all) also had about 25 more in test tooling (`miniflare` > `undici` 7.29.0, `ws` 8.21.0,
+  `sharp` 0.35.2; the pool's `zod` 4.4.3), several high.
+- Fixed: `pnpm.overrides` in the root `package.json` (commit `95f53f6`; the MCP worker's install had already
+  written them into the lockfile in `f737afe`). After: `pnpm audit` and `--prod` both 5 (3 low, 1 moderate,
+  1 high), only SvelteKit 2.
+- Not fixed: SvelteKit's high (DoS in remote-function `form` parsing) needs SvelteKit 3.1.1, a major upgrade.
+  Not exploitable: the app is an `adapter-static` SPA, no SvelteKit server code runs. Follow-up.
+
+### Tests
+- worker 266, 30 files, at 16:45 (new `security.test.ts` 12; `automation.test.ts` 17: off by default, consent required and admin only,
+  only the consenting person's token is used (never the creator's), revoked, idle-expired, 30-day-old and
+  expired-token sessions skip and log, lost write access skips, config edited to another login skips, moves and
+  smart commits comment, config PATCH cannot set the actor, poll rules only for writers), shared 134, app 220.
+- `pnpm -r typecheck` clean (svelte-check 0 errors). Playwright not run (as instructed).
+
+### For other areas and the main session
+- Apply migration `0003_automation_consent.sql` to the local D1 used by `wrangler dev`
+  (`pnpm db:migrate:local`); until then the Automation screen's GET fails with a D1 error and webhook automation
+  logs nothing (it is off anyway without a consent row).
+- To make rate limits global, add the `ratelimits` block from `replica/security.md` to `wrangler.jsonc` (not
+  done here because the running `wrangler dev` reads that file).
+- Existing spaces that relied on the creator's token: automation from webhooks stays off until an admin opts in.

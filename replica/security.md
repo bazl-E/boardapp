@@ -70,7 +70,7 @@ Before this round, webhook automation acted with the space creator's most recent
 
 `pnpm audit --prod` (what ships or builds the app): 5 findings, all in `@sveltejs/kit` 2.70.4 and its `cookie` 0.6.0: 1 high (DoS parsing remote-function `form` data), 1 moderate (`query.batch` collisions), 3 low. **Not exploitable here:** the app is a static single-page build (`adapter-static`); no SvelteKit server, remote functions, form actions or prerender cache runs anywhere. The fix is SvelteKit 3.1.1, a major upgrade; scheduled as a follow-up, not done under this deadline.
 
-`pnpm audit` (all, including dev tools): the rest are in test tooling only (`@cloudflare/vitest-pool-workers` > `miniflare` > `undici` 7.29.0, `ws` 8.21.0, `sharp` 0.35.2, and the pool's own `zod` 4.4.3). Nothing of these is deployed. See the build log (security hardening worker) for what was upgraded through pnpm overrides and the result after.
+`pnpm audit` (all, including dev tools): the rest are in test tooling only (`@cloudflare/vitest-pool-workers` > `miniflare` > `undici` 7.29.0, `ws` 8.21.0, `sharp` 0.35.2, and the pool's own `zod` 4.4.3). Nothing of these is deployed. They were upgraded anyway through `pnpm.overrides` in the root `package.json` (undici 7.30.2, ws 8.23.1, sharp 0.35.5, zod 4.6.7). After that, `pnpm audit` (all) shows only the same 5 SvelteKit findings as `--prod`: 0 critical, 1 high (not applicable, above).
 
 ## 4. Remaining risks
 
