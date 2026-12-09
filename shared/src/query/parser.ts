@@ -23,7 +23,7 @@ export type Expr =
 	| (Span & { type: 'cmp'; field: FieldRef; op: CmpOp; value: ValueNode })
 	| (Span & { type: 'in'; field: FieldRef; negated: boolean; values: ValueNode[] })
 	| (Span & { type: 'empty'; field: FieldRef; negated: boolean })
-	| (Span & { type: 'history'; field: FieldRef; op: 'was' | 'changed'; negated: boolean; values: ValueNode[] });
+	| (Span & { type: 'history'; field: FieldRef; op: 'was' | 'changed'; negated: boolean; values: ValueNode[]; mods?: { kw: string; value: ValueNode }[] });
 
 export interface OrderTerm {
 	field: FieldRef;
@@ -203,13 +203,15 @@ class Parser {
 			if (op === 'changed') {
 				let end = t.end;
 				const values: ValueNode[] = [];
+				const mods: { kw: string; value: ValueNode }[] = [];
 				while (['from', 'to', 'by', 'after', 'before', 'on', 'during'].some((k) => this.isKw(this.peek(), k))) {
-					this.next();
+					const kw = this.next().text.toLowerCase();
 					const v = this.value(t.text);
 					values.push(v);
+					mods.push({ kw, value: v });
 					end = v.end;
 				}
-				return { type: 'history', field, op, negated: false, values, start: field.start, end };
+				return { type: 'history', field, op, negated: false, values, mods, start: field.start, end };
 			}
 			let negated = false;
 			if (this.isKw(this.peek(), 'not')) {

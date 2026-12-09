@@ -25,6 +25,19 @@ export interface QueryContext {
 	teams?: Record<string, string[]>;
 	/** Lets `parent = APP-3` match by key or title. */
 	itemsById?: Map<string, Item> | Record<string, Item>;
+	/**
+	 * Item history for WAS and CHANGED (search only: the Worker reads the issue timeline for the hits, one extra
+	 * GraphQL call per page of 50). Values are status names, logins and label names; matching ignores case.
+	 */
+	history?: (itemId: string) => HistoryEvent[];
+}
+
+export interface HistoryEvent {
+	field: 'status' | 'assignee' | 'labels';
+	from: string | null;
+	to: string | null;
+	by: string | null;
+	at: string;
 }
 
 export interface CompiledQuery {
@@ -353,8 +366,36 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				const p = compile(e.expr);
 				return (it) => !p(it);
 			}
-			case 'history':
-				throw new QueryError(`${e.op.toUpperCase()} needs the item history; use it in search, not on a board`, e.start, e.end);
+			case 'history': {
+				const history = ctx.history;
+				if (!history) throw new QueryError(`${e.op.toUpperCase()} needs the item history; use it in search, not on a board`, e.start, e.end);
+				const field = e.field.name as HistoryEvent['field'];
+				const evsOf = (it: Item) => history(it.id).filter((h) => h.field === field);
+				if (e.op === 'was') {
+					const want = new Set(e.values.flatMap((v) => valueTokens(e.field, v)));
+					return (it) => {
+						const had = new Set(tokens(e.field.name, it));
+						for (const h of evsOf(it)) for (const v of [h.from, h.to]) if (v) had.add(lc(v));
+						const hit = [...want].some((w) => had.has(w));
+						return hit !== e.negated;
+					};
+				}
+				const checks = (e.mods ?? []).map(({ kw, value }): ((h: HistoryEvent) => boolean) => {
+					if (kw === 'from' || kw === 'to') {
+						const want = new Set(valueTokens(e.field, value));
+						return (h) => !!h[kw] && want.has(lc(h[kw]!));
+					}
+					if (kw === 'by') {
+						const want = new Set(valueTokens({ ...e.field, name: 'assignee' }, value));
+						return (h) => !!h.by && want.has(lc(h.by));
+					}
+					const t = resolveDate(value, now).ms;
+					if (kw === 'after') return (h) => Date.parse(h.at) > t;
+					if (kw === 'before') return (h) => Date.parse(h.at) < t;
+					return (h) => Math.abs(Date.parse(h.at) - t) < DAY; // ON, DURING: that day
+				});
+				return (it) => evsOf(it).some((h) => checks.every((c) => c(h)));
+			}
 			case 'empty': {
 				const def = fieldDef(e.field.name);
 				const isEmpty: Pred =
