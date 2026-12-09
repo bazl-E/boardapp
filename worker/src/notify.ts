@@ -216,51 +216,72 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 	const summary = ev.summary.slice(0, 300);
 	const pushTo: string[] = [];
 
-	for (const u of users) {
-		const prefs = prefsOf.get(u.id) ?? DEFAULT_PREFS;
-		if (!wants(prefs, ev, u.login)) continue;
-		const recent = await db
-			.prepare('select id from notifications where user_id = ?1 and issue_node_id = ?2 and kind = ?3 and created_at >= ?4 order by created_at desc limit 1')
-			.bind(u.id, ev.issueId, ev.kind, since)
-			.first<{ id: string }>();
+	// REV-12: a fixed number of D1 statements per event, whatever the audience size:
+	// one read of recent rows for every recipient, then one batch of inserts and updates.
+	const wanted = users.filter((u) => wants(prefsOf.get(u.id) ?? DEFAULT_PREFS, ev, u.login));
+	if (!wanted.length) return result;
+	const recentRows = (await db
+		.prepare(
+			`select id, user_id from notifications where issue_node_id = ?1 and kind = ?2 and created_at >= ?3 and user_id in (${placeholders(wanted.length, 4)}) order by created_at desc`
+		)
+		.bind(ev.issueId, ev.kind, since, ...wanted.map((u) => u.id))
+		.all<{ id: string; user_id: string }>()).results;
+	const recentOf = new Map<string, string>();
+	for (const r of recentRows) if (!recentOf.has(r.user_id)) recentOf.set(r.user_id, r.id);
+	const writes: D1PreparedStatement[] = [];
+	for (const u of wanted) {
+		const recent = recentOf.get(u.id);
 		if (recent) {
-			await db
-				.prepare('update notifications set burst_count = burst_count + 1, summary = ?1, actor_login = ?2, created_at = ?3, updated_at = ?3, read_at = null where id = ?4')
-				.bind(summary, ev.actor, nowIso, recent.id)
-				.run();
+			writes.push(
+				db
+					.prepare('update notifications set burst_count = burst_count + 1, summary = ?1, actor_login = ?2, created_at = ?3, updated_at = ?3, read_at = null where id = ?4')
+					.bind(summary, ev.actor, nowIso, recent)
+			);
 			result.folded.push(u.id);
 		} else {
-			await db
-				.prepare(
-					'insert into notifications (id, user_id, space_id, issue_node_id, issue_key, kind, actor_login, summary, burst_count, created_at, updated_at) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)'
-				)
-				.bind(crypto.randomUUID(), u.id, ev.spaceId, ev.issueId, ev.issueKey, ev.kind, ev.actor, summary, nowIso)
-				.run();
+			writes.push(
+				db
+					.prepare(
+						'insert into notifications (id, user_id, space_id, issue_node_id, issue_key, kind, actor_login, summary, burst_count, created_at, updated_at) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)'
+					)
+					.bind(crypto.randomUUID(), u.id, ev.spaceId, ev.issueId, ev.issueKey, ev.kind, ev.actor, summary, nowIso)
+			);
 			result.inserted.push(u.id);
 			// Folded repeats stay quiet: one push per burst.
-			if (prefs.pushEnabled) pushTo.push(u.id);
+			if ((prefsOf.get(u.id) ?? DEFAULT_PREFS).pushEnabled) pushTo.push(u.id);
 		}
 	}
+	await db.batch(writes);
 
 	if (pushTo.length) {
 		const payload: PushPayload = { title: `${ev.issueKey}: ${ev.actor}`, body: summary, url: itemUrl(ev), tag: `${ev.issueId}:${ev.kind}` };
-		const send = opts.push ?? ((userId: string, p: PushPayload) => pushToUser(env, userId, p));
-		for (const id of pushTo) result.pushed += await send(id, payload).catch(() => 0);
+		// Pushes are subrequests: at most MAX_PUSHES per event. Everyone still gets the inbox row.
+		if (opts.push) {
+			for (const id of pushTo.slice(0, MAX_PUSHES)) result.pushed += await opts.push(id, payload).catch(() => 0);
+		} else result.pushed += await pushToUsers(env, pushTo, payload).catch(() => 0);
 	}
 	return result;
 }
 
+/** Push subscriptions sent per notification event (each is one outgoing fetch; the Worker allows 50 per invocation). */
+export const MAX_PUSHES = 20;
+
 /** Push to every subscription of a user. Drops gone subscriptions (404, 410), counts other failures. Returns how many were delivered. */
 export async function pushToUser(env: Env, userId: string, payload: PushPayload): Promise<number> {
+	return pushToUsers(env, [userId], payload);
+}
+
+/** Push to the subscriptions of several users (at most MAX_PUSHES), with one D1 read and one D1 batch. */
+export async function pushToUsers(env: Env, userIds: string[], payload: PushPayload): Promise<number> {
 	const keys = vapidKeys(env);
-	if (!keys) return 0;
-	const subs = (await env.DB.prepare('select id, endpoint, p256dh, auth from push_subscriptions where user_id = ?1 and failure_count < 3').bind(userId).all<{
-		id: string;
-		endpoint: string;
-		p256dh: string;
-		auth: string;
-	}>()).results;
+	if (!keys || !userIds.length) return 0;
+	const subs = (await env.DB.prepare(
+		`select id, endpoint, p256dh, auth from push_subscriptions where failure_count < 3 and user_id in (${placeholders(userIds.length)}) limit ${MAX_PUSHES}`
+	)
+		.bind(...userIds)
+		.all<{ id: string; endpoint: string; p256dh: string; auth: string }>()).results;
 	let ok = 0;
+	const writes: D1PreparedStatement[] = [];
 	for (const s of subs) {
 		let status = 0;
 		try {
@@ -270,13 +291,14 @@ export async function pushToUser(env: Env, userId: string, payload: PushPayload)
 		}
 		if (status >= 200 && status < 300) {
 			ok++;
-			await env.DB.prepare("update push_subscriptions set failure_count = 0, last_success_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?1").bind(s.id).run();
+			writes.push(env.DB.prepare("update push_subscriptions set failure_count = 0, last_success_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?1").bind(s.id));
 		} else if (status === 404 || status === 410) {
-			await env.DB.prepare('delete from push_subscriptions where id = ?1').bind(s.id).run();
+			writes.push(env.DB.prepare('delete from push_subscriptions where id = ?1').bind(s.id));
 		} else {
-			await env.DB.prepare("update push_subscriptions set failure_count = failure_count + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?1").bind(s.id).run();
+			writes.push(env.DB.prepare("update push_subscriptions set failure_count = failure_count + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?1").bind(s.id));
 		}
 	}
+	if (writes.length) await env.DB.batch(writes);
 	return ok;
 }
 

@@ -165,6 +165,50 @@ describe('notify (D1)', () => {
 		expect(gh.gqlCalls('WatchAccess')).toHaveLength(2);
 	});
 
+	it('REV-12: 30 recipients cost a fixed number of D1 statements and at most MAX_PUSHES pushes', async () => {
+		const { MAX_PUSHES } = await import('../src/notify');
+		const actorLogin = uniq('act');
+		const people: string[] = [];
+		for (let i = 0; i < 30; i++) {
+			const l = uniq('p');
+			people.push(l);
+			await signIn(l);
+		}
+		const sid = await seedSpace((await signIn(actorLogin)).userId);
+		let statements = 0;
+		const db = env.DB;
+		const counted = new Proxy(db, {
+			get(target, prop) {
+				if (prop === 'batch') return (stmts: D1PreparedStatement[]) => (statements++, target.batch(stmts));
+				if (prop === 'prepare')
+					return (sql: string) => {
+						const st = target.prepare(sql);
+						const wrap = (x: D1PreparedStatement): D1PreparedStatement =>
+							new Proxy(x, {
+								get(t, k) {
+									if (k === 'bind') return (...a: unknown[]) => wrap(t.bind(...a));
+									if (k === 'all' || k === 'first' || k === 'run' || k === 'raw') return (...a: unknown[]) => (statements++, (t[k] as (...b: unknown[]) => unknown).apply(t, a));
+									const v = Reflect.get(t, k, t);
+									return typeof v === 'function' ? v.bind(t) : v;
+								}
+							});
+						return wrap(st);
+					};
+				const v = Reflect.get(target, prop, target);
+				return typeof v === 'function' ? v.bind(target) : v;
+			}
+		});
+		const pushes: string[] = [];
+		const r = await notify(
+			{ ...env, DB: counted } as typeof env,
+			{ kind: 'sprint_started', spaceId: sid, issueId: uniq('SPR_'), issueKey: 'Sprint 9', actor: actorLogin, summary: 'started Sprint 9', targets: people },
+			{ push: async (u) => (pushes.push(u), 1) }
+		);
+		expect(r.inserted).toHaveLength(30);
+		expect(pushes.length).toBeLessThanOrEqual(MAX_PUSHES);
+		expect(statements).toBeLessThanOrEqual(5);
+	});
+
 	it('folds repeats on the same item and kind within 60 seconds, then starts a new row', async () => {
 		const actorLogin = uniq('act');
 		await signIn(actorLogin);
