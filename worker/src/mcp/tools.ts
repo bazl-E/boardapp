@@ -23,8 +23,19 @@ export interface ToolDef {
 	body?: boolean;
 	destructive?: boolean;
 	/** Custom runner name in server.ts instead of the plain route call. */
-	custom?: 'upload' | 'download' | 'summary';
+	custom?: 'upload' | 'download' | 'summary' | 'report';
+	/** For `custom: 'report'`: which aggregate of shared/src/reports/aggregate.ts to return. */
+	report?: ReportKind;
 }
+
+export type ReportKind = 'velocity' | 'cycle_time' | 'time_in_status' | 'workload' | 'cumulative_flow';
+
+/** Shared wording for the report tools' query object (the Reports screen's filters, as text). */
+const REPORT_QUERY =
+	'query (all optional): range = this-sprint, last-sprint, 7d, 30d (default), 90d or custom (with from and to, YYYY-MM-DD); ' +
+	'filters sprint, type, assignee, status, priority, label as comma-separated ids or names (assignee: logins, @me, @none), ' +
+	'and not-<filter> to leave those out (for example not-status=Done). Reads at most 500 items and the history of the first 400.';
+const R = (report: ReportKind) => ({ custom: 'report' as const, report, query: true });
 
 const t = (name: string, route: RouteKey, scope: McpScope, title: string, description: string, o: Partial<ToolDef> = {}): ToolDef => ({
 	name,
@@ -69,6 +80,11 @@ export const TOOLS: ToolDef[] = [
 	...('GET /spaces/:sid/reports/history' in routes
 		? [t('report_history', 'GET /spaces/:sid/reports/history' as RouteKey, 'read', 'Report history', 'Status, close, reopen and assignment events, paged with query.cursor.', { query: true })]
 		: []),
+	t('report_velocity', 'GET /spaces/:sid/items', 'read', 'Velocity per sprint', `Committed and completed items and story points per started sprint, with average cycle time (by the items' current Sprint value). ${REPORT_QUERY}`, R('velocity')),
+	t('report_cycle_time', 'GET /spaces/:sid/items', 'read', 'Cycle time', `Days from first in-progress to done, for items completed in the date range: average, median, 85th percentile, per sprint, and the slowest items. ${REPORT_QUERY}`, R('cycle_time')),
+	t('report_time_in_status', 'GET /spaces/:sid/items', 'read', 'Average time in each status', `Average days items spent in each status (time in the current status counts up to now). ${REPORT_QUERY}`, R('time_in_status')),
+	t('report_workload', 'GET /spaces/:sid/items', 'read', 'Workload by assignee', `Items and story points per assignee, split by status (an item with two assignees counts for both; unassigned last). ${REPORT_QUERY}`, R('workload')),
+	t('report_cumulative_flow', 'GET /spaces/:sid/items', 'read', 'Cumulative flow', `Items in each status at the end of every day of the date range (at most 120 days). ${REPORT_QUERY}`, R('cumulative_flow')),
 	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
 	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters. Run one with search_items using its query.'),
 

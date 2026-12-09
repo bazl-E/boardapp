@@ -41,7 +41,7 @@ one connection, so the assistant can never do more than the person can on GitHub
 `admin` includes `write`, `write` includes `read`. The consent screen offers read and write ticked; admin is never pre-ticked,
 even when the client asks for it. The person can also limit the connection to chosen spaces.
 
-## Tools (76: read 23, write 38, admin 15)
+## Tools (81: read 28, write 38, admin 15)
 
 Tools marked * are destructive: annotated `destructiveHint`, and they only describe what would happen unless called with
 `confirm: true` (14 tools). Read tools are annotated `readOnlyHint`. Arguments: the route's path ids at the top level
@@ -54,7 +54,20 @@ the route's zod schema) where the route has them.
   query), `get_item` (with links, sub-tasks), `list_comments`, `get_item_social` (votes, watchers), `list_attachments`,
   `get_attachment` (base64, 5 MB at most, images as image content), `get_development` (linked PRs, branches),
   `report_summary` (counts by status, priority, assignee, open vs done, points), `report_history` (status, close,
-  reopen and assignment events, from the reports worker's route), `list_notifications`, `list_saved_filters`.
+  reopen and assignment events, from the reports worker's route), the five report tools below, `list_notifications`,
+  `list_saved_filters`.
+- **reports (read):** `report_velocity` (committed and completed items and points per started sprint, average cycle
+  time), `report_cycle_time` (items completed in the range: average, median, 85th percentile, per sprint, the 20 slowest),
+  `report_time_in_status` (average days per status), `report_workload` (items and points per assignee, split by
+  status), `report_cumulative_flow` (items per status at the end of each day). Same numbers as the Reports tab: they
+  run the shared functions in `shared/src/reports/aggregate.ts` over `GET /spaces/:sid` (statuses, sprints),
+  `GET /spaces/:sid/items` (5 pages, 500 items) and, except workload, `GET /spaces/:sid/reports/history` (2 pages,
+  about 400 items, 12 GitHub calls). `query` (all optional): `range` = `this-sprint`, `last-sprint`, `7d`, `30d`
+  (default), `90d` or `custom` with `from` and `to` (`YYYY-MM-DD`, 120 days at most); filters `sprint`, `type`,
+  `assignee`, `status`, `priority`, `label` as comma-separated ids or names (`@me`, `@none`), and `not-<filter>` for
+  "is not". Range and unknown keys are checked before any GitHub call. Results say `truncated` when the space has more
+  items than one call reads, and `someHistoryCut` when an issue had more than 100 timeline events. Sprint titles,
+  status names and item titles come back as `untrusted_text`.
 - **write:** `create_item`, `update_item` (title, description, status, assignees, priority, labels, sprint, points, due
   date, components, fix version, flag), `set_item_fields`, `set_start_date`, `set_custom_field`, `rank_item`,
   `add_child`, `add_blocked_by`, `add_relates`, `close_item` (resolution, or reopen), `restore_item`, `vote_item`,
@@ -108,7 +121,7 @@ connections; deleting the account removes them (foreign key cascade). Audit rows
 | Over-reach by the assistant | Scopes checked on every call against both the grant row and the token; space allow-list on every tool that names a space, and for space-limited grants every item, link target, bulk op, comment and attachment repo must be inside an allowed space; search and lists are cut to those spaces. | tools: per-category scope tests, allow-list sweep over every spaced tool, containment tests |
 | Permission bypass | GitHub decides: calls use the person's own (connection's) token, so a person without write access gets GitHub's refusal. | tools: GitHub refusal passes through |
 | Prompt injection in board content | User-written text only inside `untrusted_text`; server instructions and every tool description say it is data; tools never act on returned text; destructive tools need `confirm: true`, otherwise they only describe. | tools: injection via saved filter and via an item title; confirm sweep |
-| Secret leakage | Errors are our own codes and short messages (no stacks); every tool result is scrubbed of the grant's GitHub token and any token-shaped text (GitHub error text can echo headers); audit rows hold ids and field names only, never values or file contents. | tools: leak sweep over every tool and error path with a hostile GitHub that echoes the Authorization header |
+| Secret leakage | Errors are our own codes and short messages (no stacks); every tool result is scrubbed of the grant's GitHub token and any token-shaped text (GitHub error text can echo headers), error results also of long hex and base64 runs, with the helper in `worker/src/redact.ts` that the app API's error bodies use too; audit rows hold ids and field names only, never values or file contents. | tools: leak sweep over every tool and error path with a hostile GitHub that echoes the Authorization header |
 | DNS rebinding / browser attacks on `/mcp` | Browser `Origin` must be our `APP_URL` origin (requests without Origin, from CLI and servers, pass); bearer header only, no cookies. | tools: bad Origin 403 |
 | Resource exhaustion | `/mcp` body cap 14 MB (413); arguments 64 KB except uploads; per connection 60 calls a minute (memory, per isolate) and 1,000 a day (D1 audit count); per IP 10 a minute on `/oauth/register`, 60 on `/oauth/token`, 30 on `/oauth/authorize` and the GitHub callback. | tools and oauth: per-grant, daily, per-IP registration and token limits |
 | SSRF | No tool fetches a URL; attachments come from our own route by owner/repo/number/file name (regex-checked). | (by construction) |

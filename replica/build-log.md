@@ -1282,3 +1282,51 @@ some embedded browsers block (it returns false at once), so the action cancelled
 ### Tests
 - `pnpm --filter app typecheck`: 0 errors (3 warnings, none in these files). `pnpm --filter app test`: 36 files,
   226 tests passed.
+
+## Small fixes worker (2026-12-09, 16:56 to 17:10 IST)
+
+Owned `worker/`, `shared/` (read only in the end), `scripts/`. Commits: `fc74b91` (redaction, deploy guard, deploy.md),
+then the MCP report tools and docs commit. Nothing deployed, no real GitHub call, `app/` untouched.
+
+### 1. Token redaction in app API errors (defence in depth)
+- New `worker/src/redact.ts` (moved out of `worker/src/mcp/server.ts`, which now imports it): `redactText` and
+  `redactValue` scrub exact secrets plus `gho_`, `ghu_`, `ghs_`, `ghr_`, `ghp_`, `github_pat_`, `Bearer`/`token`/`basic`
+  values and our OAuth `user:grant:secret` tokens; `strict` mode also scrubs 32+ hex runs and 40+ base64 runs that mix
+  upper, lower and digits (paths and branch slugs with several `/` or `-` are kept).
+- Applied at three layers: `GitHubError` (message and details, strict), `errorFromResponse` / `errorFromGraphQL` and
+  partial GraphQL `__errors` (also the client's own token, exactly), and `errorJson` (every error body the API sends,
+  plus the request session's token). Handlers that copy `e.message` into 200 bodies (bulk results, space setup steps)
+  inherit it from `GitHubError`. MCP error results get the strict pass too.
+- `token-safety.test.ts` +2: a GitHub stub that echoes the Authorization header in REST `message`, REST `errors[]`
+  and GraphQL `errors[].message` over every app API route (more than 30 error responses; no token, no `Bearer x`,
+  no `gh*_` text), and unit checks of the helpers.
+
+### 2. Deploy guard
+- `scripts/deploy.sh` step 1 lists every `REPLACE-*` value outside comments and every all-zero D1 or KV id in
+  `env.production`, with line numbers, then stops with the fix for each (D1 create, subdomain, KV create). Today it
+  reports lines 44 (`REPLACE-SUBDOMAIN`), 51 (D1) and 56 (KV). `bash -n` could not be run here (needs approval);
+  the node check inside it was run on the real `wrangler.jsonc`.
+- `replica/deploy.md`: 2b KV namespace (deploy.sh now checks it), new 2c migrations (0001 to 0004, `0004_mcp.sql`,
+  how to list them remotely, local `pnpm db:migrate:local`), new 2d connector URL (`<app>/mcp`, claude.ai, Claude
+  Code, curl checks, Connected apps page).
+
+### 3. MCP report tools
+- `report_velocity`, `report_cycle_time`, `report_time_in_status`, `report_workload`, `report_cumulative_flow` (read
+  scope, space required) in `worker/src/mcp/tools.ts`, runner `reportTool` in `server.ts`. They call the existing
+  routes in-process (`GET /spaces/:sid`, `GET /spaces/:sid/items` 5 pages, `GET /spaces/:sid/reports/history` 2
+  pages; workload skips history) and the shared `filterItems`, `resolveRange`, `factsFor`, `sprintStats`,
+  `avgTimeInStatus`, `workload`, `cumulativeFlow`. No new business logic in the Worker beyond median and 85th
+  percentile for cycle time. Query: `range`, `from`, `to`, filters by id or name with `not-` variants; bad range and
+  unknown keys refused before any GitHub call; at most 120 days. Same scope check, allow-list, rate limits, audit,
+  `untrusted_text` marking and redaction as every tool (they run through `runTool`).
+- Tool count 81 (read 28, write 38, admin 15). `replica/mcp.md` updated (tools list, reports section, secret leakage row).
+
+### Tests
+- worker 318 of 318, 33 files, at 17:03 (315 after part 1, then +3 report tests); `tools.test.ts`
+  27 of 27 (new: all five on a read grant with real numbers from a fixture space, names and `not-` filters, bad
+  input without GitHub calls, catalogue check). The scope, allow-list and leak sweeps iterate `TOOLS`, so they now
+  cover the five new tools.
+- shared 154 of 154. `pnpm --filter worker typecheck` clean.
+
+### For other areas
+- `wrangler dev` on 8787 was not touched. No migration added.

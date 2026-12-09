@@ -14,7 +14,25 @@ import { MemoryLimiter } from '../ratelimit';
 import { redactText, redactValue } from '../redact';
 import { registerRoutes } from '../routes';
 import { audit, callsToday, getGrant, grantSession, splitList, type GrantRow } from './grants';
-import { pathParams, TOOLS, type ToolDef } from './tools';
+import type { Item, Sprint, StatusOption } from '@boardapp/shared/domain';
+import {
+	avgTimeInStatus,
+	cumulativeFlow,
+	dayKey,
+	daysBetween,
+	factsFor,
+	filterItems,
+	FILTER_KEYS,
+	resolveRange,
+	sprintStats,
+	workload,
+	type DateRange,
+	type ItemFacts,
+	type RangePreset,
+	type ReportFilters
+} from '@boardapp/shared/reports/aggregate';
+import type { ItemHistory, ReportHistoryPage } from '@boardapp/shared/reports/history';
+import { pathParams, TOOLS, type ReportKind, type ToolDef } from './tools';
 
 /** Per grant: 60 calls a minute (memory, per isolate) and 1,000 a day (D1 audit log, global). */
 export const MCP_LIMITS = { perMinute: 60, perDay: 1000 } as const;
@@ -327,6 +345,7 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 	for (const p of pathParams(d.route)) params[p] = String(args[p]);
 
 	if (d.custom === 'summary') return reportSummary(cc, session, sid!);
+	if (d.custom === 'report') return reportTool(cc, session, sid!, d.report!, (args.query as Record<string, string> | undefined) ?? {});
 
 	if (d.custom === 'download') {
 		const res = await callRoute(env, ctx, session, d.route, params, {}, undefined);
@@ -414,6 +433,172 @@ async function reportSummary(cc: McpCallContext, session: Session, sid: string):
 		byAssignee: count((i) => (i.assignees.length ? i.assignees.map((a) => a.login) : ['Unassigned'])),
 		truncated: !!cursor
 	});
+}
+
+/* ---------------- report tools (shared/src/reports/aggregate.ts over the existing routes) ---------------- */
+
+/** Same caps as report_summary: 5 item pages (500 items) and 2 history pages (about 400 items, 12 GitHub calls). */
+export const REPORT_LIMITS = { itemPages: 5, historyPages: 2, maxDays: 120, slowest: 20 } as const;
+const RANGES: RangePreset[] = ['this-sprint', 'last-sprint', '7d', '30d', '90d', 'custom'];
+const NEEDS_HISTORY: ReportKind[] = ['velocity', 'cycle_time', 'time_in_status', 'cumulative_flow'];
+const round1 = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Report query (the Reports screen's filter row as text) to filters. Names are matched to ids, case-insensitively. */
+export function reportFilters(q: Record<string, string>, space: { statuses: StatusOption[]; sprints: Sprint[]; priorities: { id: string; name: string }[] }): ReportFilters {
+	const lookup: Partial<Record<string, Map<string, string>>> = {
+		status: new Map(space.statuses.map((s) => [s.name.trim().toLowerCase(), s.id])),
+		sprint: new Map(space.sprints.map((s) => [s.title.trim().toLowerCase(), s.id])),
+		priority: new Map(space.priorities.map((p) => [p.name.trim().toLowerCase(), p.id]))
+	};
+	const out: ReportFilters = {};
+	for (const key of FILTER_KEYS) {
+		for (const [qk, op] of [[key, '='], [`not-${key}`, '!=']] as const) {
+			const raw = q[qk];
+			if (!raw) continue;
+			const values = raw
+				.split(',')
+				.map((v) => v.trim())
+				.filter(Boolean)
+				.slice(0, 50)
+				.map((v) => (v.startsWith('@') ? v.toLowerCase() : (lookup[key]?.get(v.toLowerCase()) ?? v)));
+			if (values.length) out[key] = { op, values };
+		}
+	}
+	return out;
+}
+
+/** Null when the range arguments are well-formed (checked before any GitHub call); otherwise the reason. */
+export function reportRangeError(q: Record<string, string>): string | null {
+	const preset = (q.range ?? '30d') as RangePreset;
+	if (!RANGES.includes(preset)) return `range must be one of ${RANGES.join(', ')}`;
+	if (preset === 'custom' && !(DATE.test(q.from ?? '') && DATE.test(q.to ?? '') && !Number.isNaN(Date.parse(q.from!)) && !Number.isNaN(Date.parse(q.to!))))
+		return 'range=custom needs from and to as YYYY-MM-DD';
+	if (preset === 'custom') {
+		const [a, b] = [q.from!, q.to!].sort();
+		if (daysBetween(a!, b!).length > REPORT_LIMITS.maxDays) return `The date range can be ${REPORT_LIMITS.maxDays} days at most.`;
+	}
+	return null;
+}
+
+export function reportRange(q: Record<string, string>, sprints: Sprint[], now: number): DateRange | string {
+	const bad = reportRangeError(q);
+	if (bad) return bad;
+	const r = resolveRange((q.range ?? '30d') as RangePreset, sprints, now, { from: q.from, to: q.to });
+	if (daysBetween(r.from, r.to).length > REPORT_LIMITS.maxDays) return `The date range can be ${REPORT_LIMITS.maxDays} days at most.`;
+	return r;
+}
+
+async function reportTool(cc: McpCallContext, session: Session, sid: string, kind: ReportKind, q: Record<string, string>): Promise<CallToolResult> {
+	const label = TOOLS.find((t) => t.report === kind)?.title ?? 'Report';
+	const allowedKeys = new Set(['range', 'from', 'to', ...FILTER_KEYS, ...FILTER_KEYS.map((k) => `not-${k}`)]);
+	const unknown = Object.keys(q).filter((k) => !allowedKeys.has(k));
+	if (unknown.length) return fail('invalid', `Unknown query keys: ${unknown.slice(0, 5).join(', ')}`);
+	const badRange = reportRangeError(q);
+	if (badRange) return fail('invalid', badRange);
+
+	const sres = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid', { sid }, {}, undefined);
+	if (!sres.ok) return fromResponse(sres, label);
+	const space = (await sres.json()) as { statuses: StatusOption[]; sprints: Sprint[]; priorities?: { id: string; name: string }[] };
+	const statuses = space.statuses ?? [];
+	const sprints = space.sprints ?? [];
+	const now = Date.now();
+	const range = reportRange(q, sprints, now);
+	if (typeof range === 'string') return fail('invalid', range);
+	const filters = reportFilters(q, { statuses, sprints, priorities: space.priorities ?? [] });
+
+	const all: Item[] = [];
+	let cursor: string | null | undefined;
+	for (let page = 0; page < REPORT_LIMITS.itemPages; page++) {
+		const res = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid/items', { sid }, cursor ? { cursor } : {}, undefined);
+		if (!res.ok) return fromResponse(res, label);
+		const j = (await res.json()) as { items: Item[]; cursor: string | null };
+		all.push(...j.items);
+		cursor = j.cursor;
+		if (!cursor) break;
+	}
+	const itemsTruncated = !!cursor;
+
+	const history = new Map<string, ItemHistory>();
+	let historyTruncated = false;
+	let historyIncomplete = false;
+	if (NEEDS_HISTORY.includes(kind)) {
+		let hc: string | null | undefined;
+		for (let page = 0; page < REPORT_LIMITS.historyPages; page++) {
+			const res = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid/reports/history', { sid }, hc ? { cursor: hc } : {}, undefined);
+			if (!res.ok) return fromResponse(res, label);
+			const j = (await res.json()) as ReportHistoryPage;
+			for (const h of j.items) {
+				history.set(h.id, h);
+				if (h.truncated) historyIncomplete = true;
+			}
+			hc = j.cursor;
+			if (!hc) break;
+		}
+		historyTruncated = !!hc;
+	}
+
+	const items = filterItems(all, filters, session.user.login);
+	const facts: Map<string, ItemFacts> = factsFor(items, history, statuses, now);
+	const statusName = (id: string) => (id === '@none' ? 'No status' : (statuses.find((s) => s.id === id)?.name ?? id));
+	const notes = {
+		range,
+		itemsInScope: items.length,
+		itemsRead: all.length,
+		truncated: itemsTruncated || historyTruncated,
+		...(NEEDS_HISTORY.includes(kind) ? { itemsWithHistory: items.filter((i) => history.has(i.id)).length, someHistoryCut: historyIncomplete } : {})
+	};
+	const more = notes.truncated ? ' (first items only: the space has more than one report reads)' : '';
+
+	switch (kind) {
+		case 'velocity': {
+			const rows = sprintStats(items, facts, statuses, sprints).map((r) => ({ ...r, avgCycleDays: round1(r.avgCycleDays) }));
+			return ok(`${label}: ${rows.length} sprints${more}.`, { ...notes, sprints: rows });
+		}
+		case 'cycle_time': {
+			const fromT = Date.parse(`${range.from}T00:00:00Z`);
+			const toT = Date.parse(`${range.to}T00:00:00Z`) + 86_400_000;
+			const done = items
+				.map((it) => ({ it, f: facts.get(it.id)! }))
+				.filter(({ f }) => f.resolved != null && f.resolved >= fromT && f.resolved < toT && f.cycleDays != null)
+				.sort((a, b) => b.f.cycleDays! - a.f.cycleDays!);
+			const ds = done.map((x) => x.f.cycleDays!).sort((a, b) => a - b);
+			const pct = (p: number) => (ds.length ? ds[Math.min(ds.length - 1, Math.ceil(p * ds.length) - 1)]! : null);
+			const perSprint = sprintStats(items, facts, statuses, sprints).map((r) => ({ sprintId: r.sprintId, title: r.title, completedCount: r.completedCount, avgCycleDays: round1(r.avgCycleDays) }));
+			return ok(`${label}: ${ds.length} items completed in ${range.from} to ${range.to}${more}.`, {
+				...notes,
+				completed: ds.length,
+				avgDays: round1(ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : null),
+				medianDays: round1(pct(0.5)),
+				p85Days: round1(pct(0.85)),
+				perSprint,
+				slowest: done.slice(0, REPORT_LIMITS.slowest).map(({ it, f }) => ({ id: it.id, number: it.number, title: it.title, cycleDays: round1(f.cycleDays), resolvedOn: dayKey(f.resolved!) }))
+			});
+		}
+		case 'time_in_status': {
+			const rows = avgTimeInStatus(items, facts, statuses).map((r) => ({ ...r, avgDays: round1(r.avgDays) }));
+			return ok(`${label}: ${rows.length} statuses${more}.`, { ...notes, statuses: rows });
+		}
+		case 'workload': {
+			const rows = workload(items).map((r) => ({
+				login: r.login ?? 'Unassigned',
+				total: r.total,
+				points: r.points,
+				byStatus: Object.entries(r.byStatus).map(([id, count]) => ({ statusId: id === '@none' ? null : id, name: statusName(id), count }))
+			}));
+			return ok(`${label}: ${rows.length} assignees${more}.`, { ...notes, assignees: rows });
+		}
+		case 'cumulative_flow': {
+			const points = cumulativeFlow(items, facts, range);
+			const used = new Set(points.flatMap((p) => Object.keys(p.counts)));
+			const columns = [...statuses.map((s) => s.id).filter((id) => used.has(id)), ...[...used].filter((id) => !statuses.some((s) => s.id === id))];
+			return ok(`${label}: ${points.length} days${more}.`, {
+				...notes,
+				statuses: columns.map((id) => ({ statusId: id === '@none' ? null : id, name: statusName(id) })),
+				days: points.map((p) => ({ day: p.day, counts: columns.map((id) => p.counts[id] ?? 0) }))
+			});
+		}
+	}
 }
 
 /* ---------------- the MCP endpoint ---------------- */
