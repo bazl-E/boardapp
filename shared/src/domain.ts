@@ -137,7 +137,11 @@ export const Board = z.object({
 		colors: z.array(z.object({ query: z.string(), color: z.string() })).optional()
 	}),
 	estimation: z.enum(['points', 'count', 'none']),
-	kanbanBacklog: z.boolean()
+	kanbanBacklog: z.boolean(),
+	/** Kanban: done items closed more than this many days ago are hidden (default 14 when absent, 0 = never hide). */
+	hideDoneAfterDays: z.number().int().min(0).nullable().optional(),
+	/** Scrum: allow several active sprints at once; the board then shows a sprint picker. */
+	parallelSprints: z.boolean().optional()
 });
 export type Board = z.infer<typeof Board>;
 
@@ -173,7 +177,7 @@ export const SpaceConfig = z.object({
 	boards: z.array(Board),
 	sprints: z.record(
 		z.string(),
-		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable() })
+		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable(), order: z.number().optional() })
 	),
 	components: z.record(
 		z.string(),
