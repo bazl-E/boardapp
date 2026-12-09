@@ -7,11 +7,11 @@ test.describe('Recently updated quick filter', () => {
 		await gotoBoard(page);
 		const all = await cardKeys(page);
 		expect(all.length).toBeGreaterThan(2);
-		const button = page.getByRole('button', { name: 'Recently updated', exact: true });
-		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		const button = await quickFilter(page, 'Recently updated');
+		await expect(button).not.toBeChecked();
 
 		await button.click();
-		await expect(button).toHaveAttribute('aria-pressed', 'true');
+		await expect(button).toBeChecked();
 		await expect(page).toHaveURL(/[?&]recent=1/);
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-11', 'APP-6']);
 
