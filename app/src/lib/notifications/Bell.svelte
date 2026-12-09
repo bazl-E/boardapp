@@ -60,14 +60,19 @@
 	async function openOne(n: Notification, close: () => void) {
 		close();
 		if (!n.readAt) {
+			// Opening the menu starts a refetch; cancel it so its older reply cannot undo the local read.
+			await qc.cancelQueries({ queryKey: notificationsKey });
 			markLocal([n.id]);
-			api('POST /notifications/read', { body: { ids: [n.id] } }).catch((e) => toastError(e, 'Could not mark it as read'));
+			api('POST /notifications/read', { body: { ids: [n.id] } })
+				.catch((e) => toastError(e, 'Could not mark it as read'))
+				.finally(() => qc.invalidateQueries({ queryKey: notificationsKey }));
 		}
 		const href = notificationLink(n);
 		if (href) goto(href);
 	}
 
 	async function readAll() {
+		await qc.cancelQueries({ queryKey: notificationsKey });
 		markLocal('all');
 		try {
 			await api('POST /notifications/read', { body: { all: true } });

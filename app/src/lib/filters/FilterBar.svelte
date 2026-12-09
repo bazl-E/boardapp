@@ -31,8 +31,22 @@
 	let saveOpen = $state(false);
 	const active = $derived(count + (f.assignees?.length ?? 0) + (f.custom?.length ?? 0) + (f.recentlyUpdated ? 1 : 0));
 	let text = $state('');
+	// Follow the URL's text (back, Clear, a saved filter), but only when that text changes: any other URL
+	// change (say the Lanes select) while typing waits to be written used to put the old text back.
+	// The echo of our own write is skipped, so it cannot undo what was typed since.
+	let urlText: string | undefined;
+	let sent: string | undefined;
 	$effect(() => {
-		text = f.text ?? '';
+		const v = f.text ?? '';
+		if (v === urlText) return;
+		urlText = v;
+		if (v === sent) {
+			sent = undefined;
+			return;
+		}
+		clearTimeout(t);
+		t = undefined;
+		text = v;
 	});
 
 	function set(next: UrlFilter) {
@@ -44,7 +58,11 @@
 	let t: ReturnType<typeof setTimeout> | undefined;
 	function onText() {
 		clearTimeout(t);
-		t = setTimeout(() => patch({ text: text || undefined }), 200);
+		t = setTimeout(() => {
+			t = undefined;
+			sent = text !== urlText ? text : undefined;
+			patch({ text: text || undefined });
+		}, 200);
 	}
 	const TYPES = ['Epic', 'Story', 'Task', 'Bug', 'Subtask'];
 </script>

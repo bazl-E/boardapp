@@ -34,7 +34,9 @@
 	const sort = $derived(parseSort(page.url.searchParams.get('sort')));
 	const all = $derived(ctx.items ?? []);
 	const titles = $derived(new Map(all.map((i) => [i.id, i.title])));
-	const rows = $derived(applyFilter(all, filter, space, me).sort(makeComparator(sort, space, titles)));
+	// Sort a copy: with no filter applyFilter can hand back the cached items array itself. Sorting that in
+	// place mutated the query cache and kept the same reference, so changing the sort never re-rendered.
+	const rows = $derived([...applyFilter(all, filter, space, me)].sort(makeComparator(sort, space, titles)));
 
 	const membersQ = createQuery(() => ({
 		queryKey: qk.members(ctx.sid ?? ''),

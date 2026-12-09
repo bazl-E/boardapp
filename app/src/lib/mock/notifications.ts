@@ -38,7 +38,7 @@ export function seedNotifications(spaceId: string, spaceKey: string): MockNotify
 	return {
 		items: [
 			n('N_4', 'mentioned', 'sam-ortiz', 7, `mentioned you in a comment on ${spaceKey}-7`, 4),
-			n('N_3', 'assigned', 'riya-k', 3, `assigned you ${spaceKey}-3: Sign in with GitHub`, 35),
+			n('N_3', 'assigned', 'riya-k', 4, `assigned you ${spaceKey}-4: Sign in with GitHub`, 35),
 			n('N_2', 'status_changed', 'riya-k', 8, `moved ${spaceKey}-8 to In Review`, 90, false, 3),
 			n('N_1', 'commented', 'sam-ortiz', 7, `commented on ${spaceKey}-7: I can reproduce this on the staging build.`, 60 * 26, true)
 		],
