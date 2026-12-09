@@ -23,12 +23,14 @@ export interface ToolDef {
 	body?: boolean;
 	destructive?: boolean;
 	/** Custom runner name in server.ts instead of the plain route call. */
-	custom?: 'upload' | 'download' | 'summary' | 'report';
+	custom?: 'upload' | 'download' | 'summary' | 'report' | 'dashboards' | 'rules';
+	/** Extra id arguments a custom runner takes besides the route's path parameters. */
+	args?: ('did' | 'ruleId')[];
 	/** For `custom: 'report'`: which aggregate of shared/src/reports/aggregate.ts to return. */
 	report?: ReportKind;
 }
 
-export type ReportKind = 'velocity' | 'cycle_time' | 'time_in_status' | 'workload' | 'cumulative_flow';
+export type ReportKind = 'velocity' | 'cycle_time' | 'time_in_status' | 'workload' | 'cumulative_flow' | 'burndown';
 
 /** Shared wording for the report tools' query object (the Reports screen's filters, as text). */
 const REPORT_QUERY =
@@ -48,6 +50,12 @@ const t = (name: string, route: RouteKey, scope: McpScope, title: string, descri
 });
 
 const W = { body: true } as const;
+
+/** Shared wording for the optional transition input of status moves (workflow transition rules). */
+const TRANSITION =
+	' When the space has workflow transition rules, a status move may need more: pass body.transition = { resolution, comment, assignee } ' +
+	'(resolution = completed or not_planned, only for a move to a done status). A move a rule needs fields for fails with workflow_fields and details.missing; ' +
+	'a move a rule keeps from this person fails with workflow_forbidden.';
 const D = { body: true, destructive: true } as const;
 
 export const TOOLS: ToolDef[] = [
@@ -85,16 +93,22 @@ export const TOOLS: ToolDef[] = [
 	t('report_time_in_status', 'GET /spaces/:sid/items', 'read', 'Average time in each status', `Average days items spent in each status (time in the current status counts up to now). ${REPORT_QUERY}`, R('time_in_status')),
 	t('report_workload', 'GET /spaces/:sid/items', 'read', 'Workload by assignee', `Items and story points per assignee, split by status (an item with two assignees counts for both; unassigned last). ${REPORT_QUERY}`, R('workload')),
 	t('report_cumulative_flow', 'GET /spaces/:sid/items', 'read', 'Cumulative flow', `Items in each status at the end of every day of the date range (at most 120 days). ${REPORT_QUERY}`, R('cumulative_flow')),
+	t('report_burndown', 'GET /spaces/:sid/items', 'read', 'Sprint burndown', "Work left at the end of each working day of a sprint, the ideal line, and scope added after the start (by the items' current Sprint value; the space's working days). query (all optional): sprint = id or name (default: the active sprint, else the latest started one), unit = points (default) or count, and the report filters type, assignee, status, priority, label (and not-<filter>). Reads at most 500 items and the history of the first 400.", R('burndown')),
+	t('dashboard_list', 'GET /spaces/:sid/dashboards', 'read', 'List dashboards', 'Dashboards of the space: the shared ones (space settings) and your private ones, with id, name, shared and the widget kinds.', { custom: 'dashboards' }),
+	t('dashboard_get', 'GET /spaces/:sid/dashboards', 'read', 'Get a dashboard', 'One dashboard (shared or your private one) with its widgets, their filters, ranges and queries. did: the id from dashboard_list. Run a widget with the report tools or search_items.', {
+		custom: 'dashboards',
+		args: ['did']
+	}),
 	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
 	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters. Run one with search_items using its query.'),
 
 	// ---- items (write)
 	t('create_item', 'POST /spaces/:sid/items', 'write', 'Create an item', 'Create an item in the space. body: the create-item fields (title, type, status, assignees...).', W),
 	t('update_item', 'PATCH /items/:iid', 'write', 'Update an item', 'Change title, description, status, assignees, labels, priority, sprint, points, due date, components, fix version, flag. body: the fields to change.', W),
-	t('set_item_fields', 'PATCH /items/:iid/fields', 'write', 'Set board fields', 'Set project fields (status, priority, sprint, points, due date) of an item.', W),
+	t('set_item_fields', 'PATCH /items/:iid/fields', 'write', 'Set board fields', `Set project fields (status, priority, sprint, points, due date) of an item.${TRANSITION}`, W),
 	t('set_start_date', 'PUT /items/:iid/start-date', 'write', 'Set start date', 'body.date: YYYY-MM-DD or null.', W),
 	t('set_custom_field', 'PUT /items/:iid/custom/:fid', 'write', 'Set a custom field', 'Set a custom field value of an item.', W),
-	t('rank_item', 'POST /items/:iid/rank', 'write', 'Rank an item', 'Move an item before or after another one.', W),
+	t('rank_item', 'POST /items/:iid/rank', 'write', 'Rank an item', `Move an item before or after another one, optionally into another status (body.statusOptionId).${TRANSITION}`, W),
 	t('add_child', 'POST /items/:iid/children', 'write', 'Add a sub-task', 'Make body.childId a sub-task (child) of the item.', W),
 	t('add_blocked_by', 'POST /items/:iid/blocked-by', 'write', 'Add a blocking link', 'Mark the item as blocked by body.issueId.', W),
 	t('add_relates', 'POST /items/:iid/relates', 'write', 'Add a relates link', 'Link the item to body.issueId as related.', W),
@@ -140,6 +154,15 @@ export const TOOLS: ToolDef[] = [
 	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space.', W),
 	t('create_custom_field', 'POST /spaces/:sid/fields', 'admin', 'Create a custom field', 'Create a custom field.', W),
 	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options.', W),
+	t('list_automation_rules', 'GET /spaces/:sid/automation-rules', 'admin', 'List automation rules', 'Automation rules of the space (when an event happens, if a query matches, then act), with who changed them last.'),
+	t('create_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Create an automation rule', 'Add a rule. body: { id? (made up when left out), name, enabled, trigger: { event: created, status_changed (toStatus?), assigned, field_changed (field), commented, pr_opened or pr_merged }, condition (query, \'\' for every item), actions (1 to 5: set_field, assign, add_label, comment, transition), triggersOthers? }. Try it first with dry_run_automation_rule. A space has 20 rules at most.', { body: true, custom: 'rules' }),
+	t('update_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Change an automation rule', 'Change the rule ruleId: body holds the fields to change (name, enabled, trigger, condition, actions, triggersOthers); the rest stays.', {
+		body: true,
+		custom: 'rules',
+		args: ['ruleId']
+	}),
+	t('delete_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Delete an automation rule', 'Delete the rule ruleId.', { custom: 'rules', args: ['ruleId'], destructive: true }),
+	t('dry_run_automation_rule', 'POST /spaces/:sid/automation-rules/dry-run', 'admin', 'Dry-run an automation rule', 'Which items (first 200 of the board) body.rule would change right now and how, plus problems with the rule. Changes nothing.', W),
 	t('enable_automation', 'PUT /spaces/:sid/automation/actor', 'admin', 'Run automation as me', 'Turn on webhook automation, acting as you.'),
 	t('disable_automation', 'DELETE /spaces/:sid/automation/actor', 'admin', 'Turn automation off', 'Turn off webhook automation.', { destructive: true }),
 	t('transfer_item', 'POST /items/:iid/transfer', 'admin', 'Transfer an item', 'Move an item to another repository (body.repoId).', D),

@@ -14,7 +14,9 @@ import { MemoryLimiter } from '../ratelimit';
 import { redactText, redactValue } from '../redact';
 import { registerRoutes } from '../routes';
 import { audit, callsToday, getGrant, grantSession, splitList, type GrantRow } from './grants';
-import type { Item, Sprint, StatusOption } from '@boardapp/shared/domain';
+import type { Dashboard, Item, Sprint, StatusOption, WorkingDays } from '@boardapp/shared/domain';
+import { defaultBurndownSprint, sprintBurndown } from '@boardapp/shared/reports/burndown';
+import { workingDaysOf } from '@boardapp/shared/reports/workdays';
 import {
 	avgTimeInStatus,
 	cumulativeFlow,
@@ -96,7 +98,7 @@ export async function callRoute(
 /* ---------------- output shaping ---------------- */
 
 /** Keys whose string values people write. Wrapped as `{ untrusted_text }` wherever they appear. */
-const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch']);
+const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch', 'condition', 'filterName']);
 
 export function markUntrusted(v: unknown, key = ''): unknown {
 	if (typeof v === 'string') return USER_TEXT_KEYS.has(key) ? { untrusted_text: v } : v;
@@ -163,6 +165,7 @@ export function inputShape(d: ToolDef) {
 	if (d.route.includes('/comments/:cid')) shape.iid = Id.optional().describe('The item the comment is on (required for connections limited to chosen spaces).');
 	if (d.query) shape.query = QueryObj.optional();
 	if (d.body) shape.body = BodyObj.optional().describe("Fields for the action, checked by the app's own rules.");
+	for (const a of d.args ?? []) shape[a] = Id.describe(a === 'did' ? 'Dashboard id (from dashboard_list).' : 'Rule id (from list_automation_rules).');
 	if (d.destructive) shape.confirm = z.boolean().optional().describe('Must be true to really do it. Without it the tool only describes what would happen.');
 	if (d.custom === 'upload') {
 		shape.name = z.string().min(1).max(200);
@@ -174,7 +177,7 @@ export function inputShape(d: ToolDef) {
 
 /** A short audit line: the tool's ids and which body fields were sent (never their values or file contents). */
 export function summarize(d: ToolDef, args: Record<string, unknown>): string {
-	const ids = [...pathParams(d.route), ...(d.space === 'required' && !pathParams(d.route).includes('sid') ? ['sid'] : [])]
+	const ids = [...pathParams(d.route), ...(d.space === 'required' && !pathParams(d.route).includes('sid') ? ['sid'] : []), ...(d.args ?? [])]
 		.filter((k) => args[k] !== undefined)
 		.map((k) => `${k}=${String(args[k]).slice(0, 60)}`);
 	const body = args.body && typeof args.body === 'object' ? `fields: ${Object.keys(args.body).slice(0, 12).join(',')}` : '';
@@ -346,6 +349,8 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 
 	if (d.custom === 'summary') return reportSummary(cc, session, sid!);
 	if (d.custom === 'report') return reportTool(cc, session, sid!, d.report!, (args.query as Record<string, string> | undefined) ?? {});
+	if (d.custom === 'dashboards') return dashboardsTool(cc, session, sid!, typeof args.did === 'string' ? args.did : undefined);
+	if (d.custom === 'rules') return rulesTool(cc, d, session, sid!, args);
 
 	if (d.custom === 'download') {
 		const res = await callRoute(env, ctx, session, d.route, params, {}, undefined);
@@ -440,7 +445,7 @@ async function reportSummary(cc: McpCallContext, session: Session, sid: string):
 /** Same caps as report_summary: 5 item pages (500 items) and 2 history pages (about 400 items, 12 GitHub calls). */
 export const REPORT_LIMITS = { itemPages: 5, historyPages: 2, maxDays: 120, slowest: 20 } as const;
 const RANGES: RangePreset[] = ['this-sprint', 'last-sprint', '7d', '30d', '90d', 'custom'];
-const NEEDS_HISTORY: ReportKind[] = ['velocity', 'cycle_time', 'time_in_status', 'cumulative_flow'];
+const NEEDS_HISTORY: ReportKind[] = ['velocity', 'cycle_time', 'time_in_status', 'cumulative_flow', 'burndown'];
 const round1 = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -491,21 +496,31 @@ export function reportRange(q: Record<string, string>, sprints: Sprint[], now: n
 
 async function reportTool(cc: McpCallContext, session: Session, sid: string, kind: ReportKind, q: Record<string, string>): Promise<CallToolResult> {
 	const label = TOOLS.find((t) => t.report === kind)?.title ?? 'Report';
-	const allowedKeys = new Set(['range', 'from', 'to', ...FILTER_KEYS, ...FILTER_KEYS.map((k) => `not-${k}`)]);
+	const allowedKeys = new Set([...(kind === 'burndown' ? ['unit'] : ['range', 'from', 'to']), ...FILTER_KEYS, ...FILTER_KEYS.map((k) => `not-${k}`)]);
 	const unknown = Object.keys(q).filter((k) => !allowedKeys.has(k));
 	if (unknown.length) return fail('invalid', `Unknown query keys: ${unknown.slice(0, 5).join(', ')}`);
 	const badRange = reportRangeError(q);
 	if (badRange) return fail('invalid', badRange);
+	if (kind === 'burndown' && q.unit && q.unit !== 'points' && q.unit !== 'count') return fail('invalid', 'unit must be points or count');
 
 	const sres = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid', { sid }, {}, undefined);
 	if (!sres.ok) return fromResponse(sres, label);
-	const space = (await sres.json()) as { statuses: StatusOption[]; sprints: Sprint[]; priorities?: { id: string; name: string }[] };
+	const space = (await sres.json()) as { statuses: StatusOption[]; sprints: Sprint[]; priorities?: { id: string; name: string }[]; config?: { workingDays?: WorkingDays | null } };
 	const statuses = space.statuses ?? [];
 	const sprints = space.sprints ?? [];
 	const now = Date.now();
 	const range = reportRange(q, sprints, now);
 	if (typeof range === 'string') return fail('invalid', range);
 	const filters = reportFilters(q, { statuses, sprints, priorities: space.priorities ?? [] });
+	const wd = workingDaysOf(space.config);
+	let bdSprint: Sprint | null = null;
+	if (kind === 'burndown') {
+		// The burndown's sprint: the one named (by id or name), else the active one, else the latest started one.
+		const named = filters.sprint?.op === '=' ? filters.sprint.values[0] : undefined;
+		bdSprint = named ? (sprints.find((s) => s.id === named) ?? null) : defaultBurndownSprint(sprints, now);
+		if (!bdSprint) return fail('invalid', named ? 'No sprint with that id or name in this space.' : 'This space has no active or started sprint. Name one with query.sprint.');
+		delete filters.sprint;
+	}
 
 	const all: Item[] = [];
 	let cursor: string | null | undefined;
@@ -539,7 +554,7 @@ async function reportTool(cc: McpCallContext, session: Session, sid: string, kin
 	}
 
 	const items = filterItems(all, filters, session.user.login);
-	const facts: Map<string, ItemFacts> = factsFor(items, history, statuses, now);
+	const facts: Map<string, ItemFacts> = factsFor(items, history, statuses, now, wd);
 	const statusName = (id: string) => (id === '@none' ? 'No status' : (statuses.find((s) => s.id === id)?.name ?? id));
 	const notes = {
 		range,
@@ -588,6 +603,16 @@ async function reportTool(cc: McpCallContext, session: Session, sid: string, kin
 			}));
 			return ok(`${label}: ${rows.length} assignees${more}.`, { ...notes, assignees: rows });
 		}
+		case 'burndown': {
+			const b = sprintBurndown(bdSprint!, items, facts, wd, now, q.unit === 'count' ? 'count' : 'points');
+			const { range: _range, ...rest } = notes;
+			return ok(`${label}: ${b.remaining} of ${b.scope} ${b.unit === 'points' ? 'points' : 'items'} left in ${bdSprint!.title}${more}.`, {
+				...rest,
+				sprint: { id: bdSprint!.id, title: bdSprint!.title, startDate: bdSprint!.startDate, duration: bdSprint!.duration, state: bdSprint!.state },
+				workingDays: wd,
+				...b
+			});
+		}
 		case 'cumulative_flow': {
 			const points = cumulativeFlow(items, facts, range);
 			const used = new Set(points.flatMap((p) => Object.keys(p.counts)));
@@ -599,6 +624,52 @@ async function reportTool(cc: McpCallContext, session: Session, sid: string, kin
 			});
 		}
 	}
+}
+
+/* ---------------- dashboards (read) ---------------- */
+
+/** dashboard_list and dashboard_get: shared dashboards from the space config plus the caller's private ones. */
+async function dashboardsTool(cc: McpCallContext, session: Session, sid: string, did: string | undefined): Promise<CallToolResult> {
+	const label = did ? 'Get a dashboard' : 'List dashboards';
+	const sres = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid', { sid }, {}, undefined);
+	if (!sres.ok) return fromResponse(sres, label);
+	const shared = (((await sres.json()) as { config?: { dashboards?: Dashboard[] } }).config?.dashboards ?? []).map((x) => ({ ...x, shared: true }));
+	const pres = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid/dashboards', { sid }, {}, undefined);
+	if (!pres.ok) return fromResponse(pres, label);
+	const mine = ((await pres.json()) as { dashboards: Dashboard[] }).dashboards.map((x) => ({ ...x, shared: false }));
+	const all = [...shared, ...mine];
+	if (did) {
+		const one = all.find((x) => x.id === did);
+		return one ? ok(`${label}: ${one.widgets.length} widgets.`, one) : fail('not_found', 'No dashboard with that id in this space.');
+	}
+	return ok(`${label}: ${shared.length} shared, ${mine.length} private.`, {
+		dashboards: all.map((x) => ({ id: x.id, name: x.name, shared: x.shared, widgets: x.widgets.length, widgetKinds: [...new Set(x.widgets.map((w) => w.kind))] }))
+	});
+}
+
+/* ---------------- automation rules (admin) ---------------- */
+
+/**
+ * create, update and delete: read the space's rules, change one, and save the whole list through
+ * PUT /spaces/:sid/automation-rules, whose schema, admin check and limits decide.
+ */
+async function rulesTool(cc: McpCallContext, d: ToolDef, session: Session, sid: string, args: Record<string, unknown>): Promise<CallToolResult> {
+	const cur = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid/automation-rules', { sid }, {}, undefined);
+	if (!cur.ok) return fromResponse(cur, d.title);
+	const rules = ((await cur.json()) as { rules: { id: string }[] }).rules;
+	const body = (args.body && typeof args.body === 'object' ? args.body : {}) as Record<string, unknown>;
+	const ruleId = typeof args.ruleId === 'string' ? args.ruleId : undefined;
+	let next: unknown[];
+	if (d.name === 'create_automation_rule') {
+		const id = typeof body.id === 'string' && body.id ? body.id : `r_${crypto.randomUUID().slice(0, 8)}`;
+		if (rules.some((r) => r.id === id)) return fail('conflict', 'A rule with that id exists. Use update_automation_rule to change it.');
+		next = [...rules, { triggersOthers: false, ...body, id }];
+	} else {
+		const at = rules.findIndex((r) => r.id === ruleId);
+		if (at < 0) return fail('not_found', 'No rule with that id in this space.');
+		next = d.name === 'delete_automation_rule' ? rules.filter((_, i) => i !== at) : rules.map((r, i) => (i === at ? { ...r, ...body, id: ruleId } : r));
+	}
+	return fromResponse(await callRoute(cc.env, cc.ctx, session, 'PUT /spaces/:sid/automation-rules', { sid }, {}, { rules: next }), d.title);
 }
 
 /* ---------------- the MCP endpoint ---------------- */
@@ -615,7 +686,7 @@ export function buildServer(cc: McpCallContext): McpServer {
 		{ name: 'boardapp', version: '1.0.0' },
 		{
 			instructions:
-				'Board app tools: spaces, boards, backlog, items, comments, sprints, versions, components, attachments, reports, notifications and saved filters. ' +
+				'Board app tools: spaces, boards, backlog, items, comments, sprints, versions, components, attachments, reports, dashboards, notifications, saved filters and automation rules. ' +
 				UNTRUSTED_NOTE +
 				' Tools marked destructive need confirm: true; ask the person first.'
 		}

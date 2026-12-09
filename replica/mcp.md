@@ -34,17 +34,17 @@ one connection, so the assistant can never do more than the person can on GitHub
 
 | Scope | Allows |
 | --- | --- |
-| `read` | list, get, search, reports, notifications, saved filters, attachments download |
+| `read` | list, get, search, reports (burndown too), dashboards, notifications, saved filters, attachments download |
 | `write` | create, edit, move, comment, sprints (create, edit, start, complete), versions and components (create, edit), links, sub-tasks, votes, watchers, attachments upload and delete, archive, branch |
-| `admin` | space and board settings, workflow (statuses), priorities, labels, repositories, custom fields, automation, delete and transfer items, delete sprints, versions, components |
+| `admin` | space and board settings, workflow (statuses), priorities, labels, repositories, custom fields, automation (consent and rules), delete and transfer items, delete sprints, versions, components |
 
 `admin` includes `write`, `write` includes `read`. The consent screen offers read and write ticked; admin is never pre-ticked,
 even when the client asks for it. The person can also limit the connection to chosen spaces.
 
-## Tools (81: read 28, write 38, admin 15)
+## Tools (89: read 31, write 38, admin 20)
 
 Tools marked * are destructive: annotated `destructiveHint`, and they only describe what would happen unless called with
-`confirm: true` (14 tools). Read tools are annotated `readOnlyHint`. Arguments: the route's path ids at the top level
+`confirm: true` (15 tools). Read tools are annotated `readOnlyHint`. Arguments: the route's path ids at the top level
 (`sid`, `iid`, `spid`, `cid`, `fid`...), plus `query` (paging and filters) and `body` (the route's own fields, checked by
 the route's zod schema) where the route has them.
 
@@ -54,8 +54,8 @@ the route's zod schema) where the route has them.
   query), `get_item` (with links, sub-tasks), `list_comments`, `get_item_social` (votes, watchers), `list_attachments`,
   `get_attachment` (base64, 5 MB at most, images as image content), `get_development` (linked PRs, branches),
   `report_summary` (counts by status, priority, assignee, open vs done, points), `report_history` (status, close,
-  reopen and assignment events, from the reports worker's route), the five report tools below, `list_notifications`,
-  `list_saved_filters`.
+  reopen and assignment events, from the reports worker's route), the six report tools below, `dashboard_list`,
+  `dashboard_get`, `list_notifications`, `list_saved_filters`.
 - **reports (read):** `report_velocity` (committed and completed items and points per started sprint, average cycle
   time), `report_cycle_time` (items completed in the range: average, median, 85th percentile, per sprint, the 20 slowest),
   `report_time_in_status` (average days per status), `report_workload` (items and points per assignee, split by
@@ -68,8 +68,21 @@ the route's zod schema) where the route has them.
   "is not". Range and unknown keys are checked before any GitHub call. Results say `truncated` when the space has more
   items than one call reads, and `someHistoryCut` when an issue had more than 100 timeline events. Sprint titles,
   status names and item titles come back as `untrusted_text`.
+- **burndown (read, round 4):** `report_burndown` runs `sprintBurndown` from `shared/src/reports/burndown.ts` over the
+  same three routes (history included, so done dates are right) with the space's working days
+  (`config.workingDays`, every day when unset): remaining work at the end of each working day, the ideal line, scope
+  added after the start, and the totals. `query`: `sprint` (id or name; default the active sprint, else the latest
+  started one), `unit` = `points` (default) or `count`, and the filters above except `range`, `from` and `to` (refused).
+- **dashboards (read, round 4):** `dashboard_list` gives the space's shared dashboards (from the space config) and the
+  caller's private ones (`GET /spaces/:sid/dashboards`, D1): id, name, `shared`, widget count and kinds.
+  `dashboard_get` takes `did` and returns one dashboard with its widgets (kind, range, filters, query, sprint). Names,
+  widget titles, queries and filter names come back as `untrusted_text`. The assistant runs a widget with the report
+  tools or `search_items`.
 - **write:** `create_item`, `update_item` (title, description, status, assignees, priority, labels, sprint, points, due
-  date, components, fix version, flag), `set_item_fields`, `set_start_date`, `set_custom_field`, `rank_item`,
+  date, components, fix version, flag), `set_item_fields` and `rank_item` (both take an optional
+  `body.transition` = `{ resolution, comment, assignee }` for a status move whose workflow transition rule needs
+  fields; a missing field is `workflow_fields` with `details.missing`, a move a rule keeps from the person is
+  `workflow_forbidden`; `batch_update` also takes the `transfer` op), `set_start_date`, `set_custom_field`,
   `add_child`, `add_blocked_by`, `add_relates`, `close_item` (resolution, or reopen), `restore_item`, `vote_item`,
   `unvote_item`, `watch_item`, `unwatch_item`, `add_watcher`, `create_branch`, `batch_update`, `upload_attachment`
   (base64, 10 MB, the app's type and content checks), `add_comment`, `edit_comment`, `react_comment`, `unreact_comment`,
@@ -77,8 +90,16 @@ the route's zod schema) where the route has them.
   `create_component`, `edit_component`, `mark_notifications_read`, `archive_item`*, `remove_child`*,
   `remove_blocked_by`*, `remove_watcher`*, `delete_comment`*, `delete_attachment`*.
 - **admin:** `update_space_config`, `set_statuses`, `set_priorities`, `set_labels`, `set_space_repos`,
-  `create_custom_field`, `edit_custom_field`, `enable_automation`, `disable_automation`*, `transfer_item`*,
+  `create_custom_field`, `edit_custom_field`, `list_automation_rules`, `create_automation_rule`,
+  `update_automation_rule`, `delete_automation_rule`*, `dry_run_automation_rule`, `enable_automation`, `disable_automation`*, `transfer_item`*,
   `delete_item`*, `delete_sprint`*, `delete_version`*, `delete_component`*, `delete_custom_field`*.
+
+The automation rule tools (round 4) read the space's rules with `GET /spaces/:sid/automation-rules` and save the
+whole list with `PUT` (the route's schema, admin check and 20-rule limit decide): create adds one (an `id` is made up
+when left out; an existing id is `conflict`), update merges `body` into rule `ruleId`, delete removes it (needs
+`confirm: true`). `dry_run_automation_rule` calls the dry-run route, which changes nothing. They are admin tools even
+for reading, since rules act for people in the space. Read-then-save has no revision check, like the app's own Rules
+screen: the last save wins.
 
 Every result has a short text line plus `structuredContent` `{ untrusted_data_note, result }`. Every string people write
 (titles, descriptions, comments, names, labels, file names, queries) is wrapped as `{ "untrusted_text": "..." }`.
@@ -134,4 +155,7 @@ connections; deleting the account removes them (foreign key cascade). Audit rows
   does the same with `create_item` and `update_item`. Same for "run saved filter": `list_saved_filters` then `search_items`.
 - Comment tools take the item (`iid`) as a check only when the connection is limited to spaces; the comment routes
   themselves are not space-scoped.
+- Tools with extra ids beyond the route's path (`dashboard_get` `did`, rule tools `ruleId`) declare them in `ToolDef.args`;
+  the scope, allow-list, confirm, injection and leak sweeps in `worker/test/mcp/tools.test.ts` loop over `TOOLS`, and
+  their `argsFor` fills these ids, so every new tool is covered.
 - Client ID Metadata Documents are off (needs the `global_fetch_strictly_public` flag); clients use dynamic registration.
