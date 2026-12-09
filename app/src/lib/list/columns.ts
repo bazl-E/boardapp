@@ -111,9 +111,10 @@ export function loadColumns(raw: string | null): ColumnId[] {
 	try {
 		const v = JSON.parse(raw);
 		if (!Array.isArray(v)) return DEFAULT_COLUMNS;
-		const set = new Set(v.filter((x): x is string => typeof x === 'string' && IDS.has(x)));
-		for (const c of COLUMNS) if (c.required) set.add(c.id);
-		return COLUMNS.filter((c) => set.has(c.id)).map((c) => c.id);
+		// Saved order wins (columns can be dragged, inventory 79); required columns missing from it go first.
+		const saved = [...new Set(v.filter((x): x is ColumnId => typeof x === 'string' && IDS.has(x)))];
+		const missing = COLUMNS.filter((c) => c.required && !saved.includes(c.id)).map((c) => c.id);
+		return [...missing, ...saved];
 	} catch {
 		return DEFAULT_COLUMNS;
 	}
@@ -121,10 +122,7 @@ export function loadColumns(raw: string | null): ColumnId[] {
 
 export function toggleColumn(cols: ColumnId[], id: ColumnId): ColumnId[] {
 	if (COLUMNS.find((c) => c.id === id)?.required) return cols;
-	const set = new Set(cols);
-	if (set.has(id)) set.delete(id);
-	else set.add(id);
-	return COLUMNS.filter((c) => set.has(c.id)).map((c) => c.id);
+	return cols.includes(id) ? cols.filter((c) => c !== id) : [...cols, id];
 }
 
 /** Ids between two rows (inclusive), for shift-click range selection. */

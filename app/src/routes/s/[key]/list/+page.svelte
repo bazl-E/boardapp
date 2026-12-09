@@ -16,7 +16,9 @@
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
 	import { patchItem, setField, usersFor } from '$lib/item/actions';
 	import { COLUMNS, encodeSort, loadColumns, makeComparator, nextSort, parseSort, rangeIds, toggleColumn, type ColumnId } from '$lib/list/columns';
-	import { qk } from '$lib/queries';
+	import { GROUP_BYS, groupRows, isDone, moveColumn, nestChildren, rowsAsText, type GroupBy } from '$lib/list/view';
+	import { newRequestId, qk, replaceItem } from '$lib/queries';
+	import { toast, toastError } from '$lib/toast.svelte';
 	import { getSpaceCtx, openCreate, ui } from '$lib/ui.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -24,7 +26,7 @@
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelChip from '$lib/ui/LabelChip.svelte';
-	import { ArrowDown, ArrowUp, Columns3, Flag, Plus } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, Columns3, Copy, Flag, Plus } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -36,7 +38,73 @@
 	const titles = $derived(new Map(all.map((i) => [i.id, i.title])));
 	// Sort a copy: with no filter applyFilter can hand back the cached items array itself. Sorting that in
 	// place mutated the query cache and kept the same reference, so changing the sort never re-rendered.
-	const rows = $derived([...applyFilter(all, filter, space, me)].sort(makeComparator(sort, space, titles)));
+	// View options in the URL (inventory 34, 79): done=hide, group=<field>, nest=1 (children under parents).
+	const hideDone = $derived(page.url.searchParams.get('done') === 'hide');
+	const groupBy = $derived((GROUP_BYS.find((g) => g.id === page.url.searchParams.get('group'))?.id ?? 'none') as GroupBy);
+	const nest = $derived(page.url.searchParams.get('nest') === '1');
+	function setParam(k: string, v: string | null) {
+		const sp = new URLSearchParams(page.url.search);
+		if (v) sp.set(k, v);
+		else sp.delete(k);
+		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+	}
+	const rows = $derived([...applyFilter(all, filter, space, me)].filter((i) => !hideDone || !isDone(i, space)).sort(makeComparator(sort, space, titles)));
+	const display = $derived.by(() => {
+		let offset = 0;
+		return groupRows(rows, groupBy, space).map((g) => {
+			const list = nest ? nestChildren(g.items) : g.items.map((item) => ({ item, depth: 0 }));
+			const out = { ...g, list, offset };
+			offset += list.length;
+			return out;
+		});
+	});
+
+	/* copy selected rows as text */
+	async function copyRows() {
+		const picked = rows.filter((r) => selected.has(r.id));
+		try {
+			await navigator.clipboard.writeText(rowsAsText(picked, shown, space, titles));
+			toast(`Copied ${picked.length} ${picked.length === 1 ? 'row' : 'rows'}`, 'success');
+		} catch {
+			toast('Could not copy to the clipboard', 'error');
+		}
+	}
+
+	/* inline create at the bottom of the table */
+	let creating = $state(false);
+	let newTitle = $state('');
+	async function inlineCreate() {
+		const title = newTitle.trim();
+		if (!title || !ctx.sid) return;
+		newTitle = '';
+		try {
+			const item = await api('POST /spaces/:sid/items', {
+				params: { sid: ctx.sid },
+				body: { repo: space.config.defaultRepo || space.repos[0]!.id, type: 'Task', title, fields: [], clientRequestId: newRequestId() }
+			});
+			qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, item));
+			toast(`${item.key} created`, 'success');
+		} catch (e) {
+			toastError(e, 'Could not create the item');
+			newTitle = title;
+		}
+	}
+
+	/* drag a column header to reorder the columns */
+	let dragCol = $state<number | null>(null);
+	function dropCol(to: number) {
+		if (dragCol == null) return;
+		const ids = shown.map((c) => c.id);
+		const next = moveColumn(ids, dragCol, to);
+		dragCol = null;
+		if (next === ids) return;
+		cols = next;
+		try {
+			localStorage.setItem(storeKey, JSON.stringify(cols));
+		} catch {
+			/* not saved, still applied for this visit */
+		}
+	}
 
 	const membersQ = createQuery(() => ({
 		queryKey: qk.members(ctx.sid ?? ''),
@@ -67,7 +135,7 @@
 			/* not saved, still applied for this visit */
 		}
 	}
-	const shown = $derived(COLUMNS.filter((c) => cols.includes(c.id)));
+	const shown = $derived(cols.map((id) => COLUMNS.find((c) => c.id === id)!).filter(Boolean));
 
 	function setSort(col: ColumnId) {
 		const sp = new URLSearchParams(page.url.search);
@@ -195,6 +263,12 @@
 	<div class="flex items-center gap-2">
 		<h1 class="text-xl">List</h1>
 		<span class="ml-auto"></span>
+		{#if selected.size}<button class="btn btn-subtle btn-sm" onclick={copyRows}><Copy size={14} /> Copy {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>{/if}
+		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={hideDone} onchange={(e) => setParam('done', e.currentTarget.checked ? 'hide' : null)} />Hide done</label>
+		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={nest} onchange={(e) => setParam('nest', e.currentTarget.checked ? '1' : null)} />Children under parents</label>
+		<select class="input h-8 w-auto" aria-label="Group rows by" value={groupBy} onchange={(e) => setParam('group', e.currentTarget.value === 'none' ? null : e.currentTarget.value)}>
+			{#each GROUP_BYS as g (g.id)}<option value={g.id}>{g.id === 'none' ? g.label : `Group: ${g.label}`}</option>{/each}
+		</select>
 		<Menu label="Choose columns" align="right" triggerClass="btn btn-secondary btn-sm" width="w-52">
 			{#snippet trigger()}<Columns3 size={14} /> Columns{/snippet}
 			{#snippet children()}
@@ -230,11 +304,17 @@
 						<th class="sticky top-0 z-[2] w-9 border-b border-line bg-surface px-2 text-left">
 							<input type="checkbox" aria-label="Select all shown items" checked={allSelected} indeterminate={selected.size > 0 && !allSelected} onchange={toggleAll} />
 						</th>
-						{#each shown as c (c.id)}
+						{#each shown as c, hi (c.id)}
 							<th
-								class="sticky top-0 z-[2] border-b border-line bg-surface px-2 text-left text-xs font-semibold whitespace-nowrap text-muted {c.id === 'key' ? 'left-9 z-[3]' : ''}"
+								class="sticky top-0 z-[2] border-b border-line bg-surface px-2 text-left text-xs font-semibold whitespace-nowrap text-muted {c.id === 'key' ? 'left-9 z-[3]' : ''} {dragCol != null && dragCol !== hi ? 'outline-dashed outline-1 outline-line' : ''}"
 								aria-sort={ariaSort(c.id)}
 								scope="col"
+								draggable="true"
+								data-col={c.id}
+								ondragstart={(e) => { dragCol = hi; e.dataTransfer?.setData('text/plain', c.id); }}
+								ondragover={(e) => e.preventDefault()}
+								ondrop={(e) => { e.preventDefault(); dropCol(hi); }}
+								ondragend={() => (dragCol = null)}
 							>
 								<button class="flex items-center gap-1 rounded-xs hover:text-fg" onclick={() => setSort(c.id)}>
 									{c.label}
@@ -245,7 +325,13 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each rows as it, r (it.id)}
+					{#each display as g (g.key)}
+					{#if groupBy !== 'none'}
+						<tr class="h-8 bg-sunken"><th colspan={shown.length + 1} scope="rowgroup" class="px-2 text-left text-xs font-semibold text-muted">{g.name} <span class="font-normal">({g.items.length})</span></th></tr>
+					{/if}
+					{#each g.list as row, gi (row.item.id)}
+						{@const it = row.item}
+						{@const r = g.offset + gi}
 						{@const sel = selected.has(it.id)}
 						<tr
 							class="h-10 border-b border-line last:border-b-0 {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
@@ -270,7 +356,7 @@
 									{:else if c.id === 'type'}
 										<span class="flex items-center gap-1"><TypeIcon type={it.type} /><span class="max-md:hidden">{it.type ?? ''}</span></span>
 									{:else if c.id === 'title'}
-										<span class="flex min-w-0 items-center gap-1">
+										<span class="flex min-w-0 items-center gap-1" style:padding-left={row.depth ? `${row.depth * 20}px` : undefined} data-depth={row.depth}>
 											{#if isFlagged(it)}<Flag size={12} class="shrink-0 fill-current text-flagged-icon" aria-label="Flagged" />{/if}
 											<a href={`/s/${ctx.key}/item/${it.number}`} tabindex="-1" class="truncate hover:underline" onclick={(e) => openItem(it, e)}>{it.title}</a>
 										</span>
@@ -343,10 +429,28 @@
 								</td>
 							{/each}
 						</tr>
-					{:else}
-						<tr><td colspan={shown.length + 1} class="p-8 text-center text-muted">No items match these filters.</td></tr>
 					{/each}
+					{/each}
+					{#if rows.length === 0}
+						<tr><td colspan={shown.length + 1} class="p-8 text-center text-muted">No items match these filters.</td></tr>
+					{/if}
 				</tbody>
+				{#if ctx.canWrite}
+					<tfoot>
+						<tr>
+							<td colspan={shown.length + 1} class="px-2 py-1">
+								{#if creating}
+									<form onsubmit={(e) => { e.preventDefault(); inlineCreate(); }}>
+										<!-- svelte-ignore a11y_autofocus -->
+										<input class="input" placeholder="What needs doing? Press Enter to add" aria-label="New item title" bind:value={newTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (creating = false)} onblur={() => !newTitle && (creating = false)} />
+									</form>
+								{:else}
+									<button class="btn btn-subtle btn-sm text-muted" aria-label="Create an item in the list" onclick={() => { creating = true; newTitle = ''; }}><Plus size={14} /> Create</button>
+								{/if}
+							</td>
+						</tr>
+					</tfoot>
+				{/if}
 			</table>
 		</div>
 	{/if}
