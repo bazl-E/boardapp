@@ -1,5 +1,6 @@
 <!-- Values per day: lines (created vs resolved) or stacked areas (cumulative flow). A crosshair and tooltip follow the pointer or the arrow keys. -->
 <script lang="ts">
+	import { axisFont, labelStep } from './axis';
 	interface Props {
 		days: string[];
 		series: { key: string; name: string; color: string; values: number[] }[];
@@ -10,12 +11,15 @@
 
 	const W = 640;
 	const H = 220;
-	const L = 36;
-	const B = 22;
+	// Text renders at about 12.5px whatever the card width (the SVG scales with the card).
+	let cw = $state(0);
+	const fs = $derived(axisFont(cw, W));
+	const L = $derived(Math.round(fs * 3.2));
+	const B = $derived(Math.round(fs * 2));
 	const T = 8;
 	const R = 8;
-	const pw = W - L - R;
-	const ph = H - T - B;
+	const pw = $derived(W - L - R);
+	const ph = $derived(H - T - B);
 	// Areas stack bottom to top in series order; lines share one zero-based axis.
 	const stacks = $derived.by(() => {
 		const acc = days.map(() => 0);
@@ -32,7 +36,7 @@
 	const path = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
 	const area = (lo: number[], hi: number[]) => `${path(hi)}${lo.map((v, i) => `L${x(lo.length - 1 - i).toFixed(1)},${y(lo[lo.length - 1 - i]!).toFixed(1)}`).join('')}Z`;
 	const ticks = $derived([0, nice / 2, nice]);
-	const labelEvery = $derived(Math.max(1, Math.ceil(days.length / 6)));
+	const labelEvery = $derived(labelStep(days.length, pw, fs));
 	const short = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 	let hover = $state<number | null>(null);
@@ -52,7 +56,7 @@
 	const tipLeft = $derived(hover == null ? 0 : (x(hover) / W) * 100);
 </script>
 
-<div class="relative">
+<div class="relative" bind:clientWidth={cw}>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<svg
 		bind:this={svg}
@@ -68,11 +72,11 @@
 	>
 		{#each ticks as t (t)}
 			<line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--ba-border)" stroke-width="1" />
-			<text x={L - 6} y={y(t)} text-anchor="end" dominant-baseline="middle" class="fill-current text-[11px] text-muted tabular-nums">{t}</text>
+			<text x={L - 6} y={y(t)} text-anchor="end" dominant-baseline="middle" font-size={fs} fill="var(--ba-text-muted)" class="tabular-nums">{t}</text>
 		{/each}
 		{#each days as d, i (d)}
 			{#if i % labelEvery === 0}
-				<text x={x(i)} y={H - 6} text-anchor="middle" class="fill-current text-[11px] text-muted">{short(d)}</text>
+				<text x={x(i)} y={H - fs * 0.6} text-anchor="middle" font-size={fs} fill="var(--ba-text-muted)" class="axis-x">{short(d)}</text>
 			{/if}
 		{/each}
 		{#each series as s, si (s.key)}

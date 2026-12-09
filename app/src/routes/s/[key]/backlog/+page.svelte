@@ -32,6 +32,7 @@
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import { afterSprintChange } from '$lib/sprint/refresh';
+	import { sprintDaysLeft } from '$lib/sprint/daysLeft';
 	import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { confirmDialog } from '$lib/ui/confirm';
@@ -714,7 +715,8 @@
 						<h2 id={`h-${c.id}`} class="font-semibold">{c.sprint ? c.sprint.title : 'Backlog'}</h2>
 						{#if c.sprint}
 							<span class="text-sm text-muted">{fmtDate(c.sprint.startDate)} to {fmtDate(sprintEnd(c.sprint))}</span>
-							{#if c.sprint.state === 'active'}<span class="rounded-xs bg-success-subtle px-1.5 text-xs font-semibold text-success-text">Active</span>{/if}
+							{#if c.sprint.state === 'active'}<span class="rounded-xs bg-success-subtle px-1.5 text-xs font-semibold text-success-text">Active</span>
+								<span class="text-sm text-muted" data-testid="sprint-days-left">{sprintDaysLeft(c.sprint, space.config).text}</span>{/if}
 						{/if}
 						<span class="text-sm text-muted">({t.count} work {t.count === 1 ? 'item' : 'items'})</span>
 						<span class="ml-auto flex items-center gap-2">

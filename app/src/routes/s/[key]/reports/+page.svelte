@@ -27,6 +27,9 @@
 	import { toastError } from '$lib/toast.svelte';
 	import { cachedHistory, forgetHistory, loadHistory } from '$lib/reports/history';
 	import { decodeState, encodeState, FILTER_LABELS, statusColors, type ReportState } from '$lib/reports/state';
+	import { defaultBurndownSprint, sprintBurndown, type BurndownUnit } from '@boardapp/shared/reports/burndown';
+	import { workingDaysOf } from '@boardapp/shared/reports/workdays';
+	import BurndownChart from '$lib/reports/BurndownChart.svelte';
 	import { buildCsv, buildZip, download, EXPORTS, type ExportInput } from '$lib/reports/export';
 	import FilterChip from '$lib/reports/FilterChip.svelte';
 	import ChartCard from '$lib/reports/ChartCard.svelte';
@@ -94,7 +97,10 @@
 	const histMap = $derived(new Map<string, ItemHistory>((history ?? []).map((h: ItemHistory) => [h.id, h])));
 	const all = $derived(ctx.items ?? []);
 	const scoped = $derived(filterItems(all, rs.filters, me));
-	const facts = $derived(space ? factsFor(scoped, histMap, space.statuses, now) : new Map());
+	// Working days (board settings): cycle time and the burndown count working time only.
+	const wd = $derived(workingDaysOf(space?.config));
+	const hasWd = $derived(!!space?.config.workingDays);
+	const facts = $derived(space ? factsFor(scoped, histMap, space.statuses, now, space.config.workingDays) : new Map());
 	const summary = $derived(space ? summarize(scoped, facts, space.statuses, range) : null);
 	const breakdown = $derived(space ? statusBreakdown(scoped, space.statuses) : []);
 	const load = $derived(workload(scoped));
@@ -103,6 +109,17 @@
 	const sprintRows = $derived(space ? sprintStats(scoped, facts, space.statuses, space.sprints) : []);
 	const timeIn = $derived(space ? avgTimeInStatus(scoped, facts, space.statuses) : []);
 	const colors = $derived(statusColors(space?.statuses ?? []));
+
+	/* ---- sprint burndown ---- */
+	const startedSprints = $derived((space?.sprints ?? []).filter((s) => s.state !== 'future').sort((a, b) => b.startDate.localeCompare(a.startDate)));
+	let bdSprintId = $state<string | null>(null);
+	let bdUnitPick = $state<BurndownUnit | null>(null);
+	const bdUnit = $derived<BurndownUnit>(bdUnitPick ?? (space?.config.boards[0]?.estimation === 'points' ? 'points' : 'count'));
+	const bdSprint = $derived(startedSprints.find((s) => s.id === bdSprintId) ?? (space ? defaultBurndownSprint(space.sprints, now) : null));
+	// The burndown keeps every filter but Sprint (the picker chooses the sprint).
+	const bdItems = $derived(filterItems(all, { ...rs.filters, sprint: undefined }, me));
+	const bdFacts = $derived(space ? factsFor(bdItems, histMap, space.statuses, now, space.config.workingDays) : new Map());
+	const burndown = $derived(space && bdSprint ? sprintBurndown(bdSprint, bdItems, bdFacts, wd, now, bdUnit) : null);
 	const statusSeries = $derived([...(space?.statuses ?? []).map((s) => ({ key: s.id, name: s.name, color: colors.get(s.id)! })), { key: NONE, name: 'No status', color: colors.get(NONE)! }]);
 	const usedStatusSeries = $derived(statusSeries.filter((s) => s.key !== NONE || scoped.some((i) => !i.statusId)));
 	const nameOfUser = (login: string | null) => (login == null ? 'Unassigned' : login === me ? `${login} (you)` : login);
@@ -119,9 +136,9 @@
 	});
 
 	/* ---- export ---- */
-	const exportInput = (): ExportInput => ({ key: ctx.key, range, space: space!, items: scoped, facts, status: breakdown, workload: load, sprints: sprintRows, flow });
+	const exportInput = (): ExportInput => ({ key: ctx.key, range, space: space!, items: scoped, facts, status: breakdown, workload: load, sprints: sprintRows, flow, burndown });
 	const exportItems = $derived([
-		...EXPORTS.map((e) => ({
+		...EXPORTS.filter((e) => e.kind !== 'burndown' || burndown).map((e) => ({
 			label: e.label,
 			onSelect: () => {
 				const f = buildCsv(e.kind, exportInput());
@@ -220,6 +237,34 @@
 		{/if}
 
 		<div class="grid gap-4 lg:grid-cols-2">
+			<div class="lg:col-span-2">
+				<ChartCard
+					id="burndown"
+					title="Sprint burndown"
+					description={`Work left in ${bdSprint?.title ?? 'the sprint'} at the end of each ${hasWd ? 'working ' : ''}day, against an ideal line. Triangles mark work added after the sprint started.`}
+					legend={[{ name: 'Remaining', color: 'var(--ba-danger)' }, { name: 'Ideal', color: 'var(--ba-text-muted)' }, { name: 'Scope added', color: 'var(--ba-warning)' }]}
+					columns={['Day', bdUnit === 'points' ? 'Remaining points' : 'Remaining items', 'Ideal', 'Added', 'Done']}
+					rows={(burndown?.points ?? []).map((p) => [p.day, p.remaining ?? '', p.ideal, p.added, p.done])}
+					empty={!burndown}
+					emptyText="No started sprint yet."
+				>
+					{#snippet actions()}
+						<select class="input h-8 w-auto py-0" aria-label="Burndown sprint" value={bdSprint?.id ?? ''} onchange={(e) => (bdSprintId = e.currentTarget.value)} data-testid="burndown-sprint">
+							{#each startedSprints as sp (sp.id)}<option value={sp.id}>{sp.title}</option>{/each}
+						</select>
+						<select class="input h-8 w-auto py-0" aria-label="Burndown unit" value={bdUnit} onchange={(e) => (bdUnitPick = e.currentTarget.value as BurndownUnit)} data-testid="burndown-unit">
+							<option value="points">Story points</option>
+							<option value="count">Work items</option>
+						</select>
+					{/snippet}
+					{#if burndown}
+						<p class="mb-1 text-sm" data-testid="burndown-summary">
+							<b class="tabular-nums">{burndown.remaining}</b> of <b class="tabular-nums">{burndown.scope}</b> {bdUnit === 'points' ? 'points' : 'items'} left{burndown.scope !== burndown.initial ? `, ${Math.round((burndown.scope - burndown.initial) * 100) / 100} added after the start` : ''}
+						</p>
+						<BurndownChart data={burndown} label="Sprint burndown" />
+					{/if}
+				</ChartCard>
+			</div>
 			<ChartCard
 				id="status"
 				title="Status now"

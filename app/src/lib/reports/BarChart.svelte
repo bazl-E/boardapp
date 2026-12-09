@@ -1,5 +1,6 @@
 <!-- Horizontal stacked bars: one row per category, one segment per series. Hover or focus a segment for its value. -->
 <script lang="ts">
+	import { axisFont, charsFit, fitLabel } from './axis';
 	export interface BarRow {
 		label: string;
 		values: Record<string, number>;
@@ -14,11 +15,15 @@
 	}
 	let { rows, series, unit = '', digits = 0, label }: Props = $props();
 
-	const ROW = 28;
-	const GAP = 10;
-	const LABEL_W = 132;
 	const W = 640;
-	const plotW = W - LABEL_W - 56;
+	// Text renders at about 12.5px whatever the card width; rows and the label column grow with it.
+	let cw = $state(0);
+	const fs = $derived(axisFont(cw, W));
+	const ROW = $derived(Math.max(28, Math.round(fs * 2.1)));
+	const GAP = $derived(Math.round(ROW / 3));
+	const LABEL_W = $derived(Math.min(W * 0.38, Math.max(132, fs * 10.5)));
+	const plotW = $derived(W - LABEL_W - fs * 4.5);
+	const labelChars = $derived(charsFit(LABEL_W - 10, fs));
 	const totals = $derived(rows.map((r) => series.reduce((a, s) => a + (r.values[s.key] ?? 0), 0)));
 	const max = $derived(Math.max(1, ...totals));
 	const H = $derived(rows.length * (ROW + GAP) + 4);
@@ -32,12 +37,13 @@
 	};
 </script>
 
-<div class="relative">
+<div class="relative" bind:clientWidth={cw}>
 	<svg viewBox="0 0 {W} {H}" class="block h-auto w-full" role="img" aria-label={label}>
 		{#each rows as r, i (r.label + i)}
 			{@const y = i * (ROW + GAP) + 2}
 			{@const segs = series.filter((s) => (r.values[s.key] ?? 0) > 0)}
-			<text x={LABEL_W - 8} y={y + ROW / 2} dominant-baseline="middle" text-anchor="end" class="fill-current text-[12px] text-muted">{r.label.length > 18 ? r.label.slice(0, 17) + '…' : r.label}</text>
+			{@const fit = fitLabel(r.label, labelChars)}
+			<text x={LABEL_W - 8} y={y + ROW / 2} dominant-baseline="middle" text-anchor="end" font-size={fs} fill="var(--ba-text-muted)" class="bar-label">{#if fit.cut}<title>{r.label}</title>{/if}{fit.text}</text>
 			{#each segs as s, j (s.key)}
 				{@const before = segs.slice(0, j).reduce((a, x) => a + (r.values[x.key] ?? 0), 0)}
 				{@const v = r.values[s.key] ?? 0}
@@ -61,7 +67,7 @@
 					class="outline-none focus-visible:stroke-[var(--ba-focus)] focus-visible:stroke-2"
 				/>
 			{/each}
-			<text x={LABEL_W + (totals[i]! / max) * plotW + 6} y={y + ROW / 2} dominant-baseline="middle" class="fill-current text-[12px] tabular-nums">{fmt(totals[i]!)}{unit}</text>
+			<text x={LABEL_W + (totals[i]! / max) * plotW + 6} y={y + ROW / 2} dominant-baseline="middle" font-size={fs} fill="var(--ba-text)" class="tabular-nums">{fmt(totals[i]!)}{unit}</text>
 		{/each}
 	</svg>
 	{#if tip}

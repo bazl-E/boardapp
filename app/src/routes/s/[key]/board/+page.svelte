@@ -35,6 +35,7 @@
 	import { sendToOps } from '$lib/backlog/bulk';
 	import { runBatch } from '$lib/batch';
 	import { toast } from '$lib/toast.svelte';
+	import { sprintDaysLeft } from '$lib/sprint/daysLeft';
 	import { ArrowDownToLine, Check, Rows3, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -366,7 +367,8 @@
 	}
 
 	let completeOpen = $state(false);
-	const daysLeft = $derived(sprint ? Math.ceil((Date.parse(sprintEnd(sprint)) - Date.parse(todayIso())) / 86400_000) : 0);
+	// Working days when the space sets them (board settings, Working days).
+	const daysLeft = $derived(sprint ? sprintDaysLeft(sprint, space.config) : null);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -390,7 +392,7 @@
 		{#if scrum && sprint}
 			<div class="flex items-center gap-3">
 				<span class="flex items-center gap-1 text-sm text-muted" title={`${fmtDate(sprint.startDate)} to ${fmtDate(sprintEnd(sprint))}`}>
-					<Clock size={14} />{daysLeft >= 0 ? `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} remaining` : `${-daysLeft} days over`}
+					<Clock size={14} /><span data-testid="sprint-days-left">{daysLeft?.text}</span>
 				</span>
 				{#if ctx.canWrite}<button class="btn btn-primary" onclick={() => (completeOpen = true)}>Complete sprint</button>{/if}
 			</div>

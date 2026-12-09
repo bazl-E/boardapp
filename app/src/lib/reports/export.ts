@@ -1,7 +1,8 @@
 // Reports export: CSV files and a ZIP of all of them, built in the browser (nothing is sent anywhere).
 import type { Item, SpaceDetail } from '@boardapp/shared';
 import type { DateRange, FlowPoint, ItemFacts, SprintRow, StatusRow, WorkloadRow } from '@boardapp/shared/reports/aggregate';
-import { exportName, flowCsv, itemsCsv, sprintCsv, statusCsv, workloadCsv } from '@boardapp/shared/reports/csv';
+import { exportName, flowCsv, itemsCsv, sprintCsv, statusCsv, toCsv, workloadCsv } from '@boardapp/shared/reports/csv';
+import { burndownCsv, type Burndown } from '@boardapp/shared/reports/burndown';
 import { strToU8, zipSync } from 'fflate';
 
 export interface ExportInput {
@@ -14,19 +15,22 @@ export interface ExportInput {
 	workload: WorkloadRow[];
 	sprints: SprintRow[];
 	flow: FlowPoint[];
+	/** The sprint burndown, when there is a started sprint. */
+	burndown?: Burndown | null;
 }
 
-export type ExportKind = 'items' | 'status' | 'assignees' | 'sprints' | 'flow';
+export type ExportKind = 'items' | 'status' | 'assignees' | 'sprints' | 'flow' | 'burndown';
 
 export const EXPORTS: { kind: ExportKind; label: string }[] = [
 	{ kind: 'items', label: 'Items in scope (CSV)' },
 	{ kind: 'status', label: 'Status counts (CSV)' },
 	{ kind: 'assignees', label: 'Assignee by status (CSV)' },
 	{ kind: 'sprints', label: 'Velocity per sprint (CSV)' },
-	{ kind: 'flow', label: 'Daily cumulative flow (CSV)' }
+	{ kind: 'flow', label: 'Daily cumulative flow (CSV)' },
+	{ kind: 'burndown', label: 'Sprint burndown (CSV)' }
 ];
 
-const WHAT: Record<ExportKind, string> = { items: 'items', status: 'status-counts', assignees: 'assignee-by-status', sprints: 'sprint-velocity', flow: 'cumulative-flow' };
+const WHAT: Record<ExportKind, string> = { items: 'items', status: 'status-counts', assignees: 'assignee-by-status', sprints: 'sprint-velocity', flow: 'cumulative-flow', burndown: 'sprint-burndown' };
 
 export function buildCsv(kind: ExportKind, x: ExportInput): { name: string; text: string } {
 	const ctx = { statuses: x.space.statuses, priorities: x.space.priorities, sprints: x.space.sprints };
@@ -39,7 +43,9 @@ export function buildCsv(kind: ExportKind, x: ExportInput): { name: string; text
 					? workloadCsv(x.workload, x.space.statuses)
 					: kind === 'sprints'
 						? sprintCsv(x.sprints)
-						: flowCsv(x.flow, x.space.statuses);
+						: kind === 'burndown'
+							? toCsv(x.burndown ? burndownCsv(x.burndown) : [['No started sprint']])
+							: flowCsv(x.flow, x.space.statuses);
 	return { name: exportName(x.key, WHAT[kind], x.range, 'csv'), text };
 }
 
@@ -47,6 +53,7 @@ export function buildCsv(kind: ExportKind, x: ExportInput): { name: string; text
 export function buildZip(x: ExportInput): { name: string; bytes: Uint8Array } {
 	const files: Record<string, Uint8Array> = {};
 	for (const e of EXPORTS) {
+		if (e.kind === 'burndown' && !x.burndown) continue;
 		const f = buildCsv(e.kind, x);
 		files[f.name] = strToU8('﻿' + f.text);
 	}

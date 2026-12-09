@@ -15,8 +15,11 @@
 	import { CARD_FIELDS, COLOR_BY, customCardId } from '$lib/board/cards';
 	import { copyBoardTo } from '$lib/board/copy';
 	import { createQuery } from '@tanstack/svelte-query';
+	import { page } from '$app/state';
+	import { savedFiltersKey } from '$lib/filters/saved';
 	import { fetchSpace } from '$lib/queries';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { DEFAULT_WEEKDAYS, WEEKDAY_NAMES, parseDates } from '@boardapp/shared/reports/workdays';
 
 	const ctx = getSpaceCtx();
 	const qctx = $derived(completionContext(ctx.space ? [ctx.space] : [], ctx.items ?? []));
@@ -41,6 +44,14 @@
 	let cardFields = $state<string[]>([]);
 	let colorBy = $state<Board['card']['colorBy']>('none');
 	let colorQueries = $state<{ id: string; query: string; color: string }[]>([]);
+	// Working days (space setting, edited here): weekdays that count and holidays.
+	let wdOn = $state(false);
+	let wdDays = $state<number[]>([...DEFAULT_WEEKDAYS]);
+	let wdOff = $state('');
+	// Card options.
+	let daysInColumn = $state(false);
+	let cardCovers = $state(false);
+	let filterSource = $state<Board['filterSource']>(null);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedRev = -1;
@@ -61,6 +72,13 @@
 		cardFields = [...b.card.fields];
 		colorBy = b.card.colorBy;
 		colorQueries = (b.card.colors ?? []).map((c) => ({ id: `cq${++n}`, query: c.query, color: c.color }));
+		const wd = space.config.workingDays;
+		wdOn = !!wd;
+		wdDays = wd ? [...wd.weekdays] : [...DEFAULT_WEEKDAYS];
+		wdOff = (wd?.nonWorking ?? []).join('\n');
+		daysInColumn = !!b.daysInColumn;
+		cardCovers = !!b.cardCovers;
+		filterSource = b.filterSource ?? null;
 		dirty = false;
 		loadedRev = space.config.rev;
 	}
@@ -129,6 +147,9 @@
 		for (const f of filters) if (f.query.trim() && ctx.space && queryProblem(f.query, ctx.space)) out.push(`Quick filter "${f.name || 'untitled'}" has a query error.`);
 		if (boardQuery.trim() && ctx.space && queryProblem(boardQuery, ctx.space)) out.push('The board query has an error.');
 		for (const c of colorQueries) if (!c.query.trim() || (ctx.space && queryProblem(c.query, ctx.space))) out.push('Every card colour needs a valid query.');
+		if (wdOn && !wdDays.length) out.push('Pick at least one working weekday.');
+		const badDates = parseDates(wdOff).bad;
+		if (wdOn && badDates.length) out.push(`Non-working dates must look like 2026-12-25 (${badDates.slice(0, 3).join(', ')}).`);
 		if (laneBy === 'query' && !laneQueries.length) out.push('Add at least one lane query, or group lanes another way.');
 		for (const q of laneQueries) if (!q.name.trim() || !q.query.trim()) out.push('Every lane needs a name and a query.');
 		for (const q of laneQueries) if (q.query.trim() && ctx.space && queryProblem(q.query, ctx.space)) out.push(`Lane "${q.name || 'untitled'}" has a query error.`);
@@ -148,10 +169,13 @@
 			hideDoneAfterDays: Math.max(0, Math.floor(Number(hideDays) || 0)),
 			parallelSprints: parallel,
 			filter: boardQuery.trim(),
+			daysInColumn,
+			cardCovers,
+			filterSource: filterSource && boardQuery.trim() ? filterSource : null,
 			card: { fields: cardFields, colorBy, colors: colorQueries.map((c) => ({ query: c.query.trim(), color: c.color })) }
 		};
 		try {
-			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)] } } });
+			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)], ...workingDaysPatch() } } });
 			dirty = false;
 			await qc.invalidateQueries({ queryKey: qk.space(ctx.sid) });
 			toast('Board settings saved', 'success');
@@ -162,6 +186,18 @@
 		} finally {
 			saving = false;
 		}
+	}
+
+	/** Only send `workingDays` when it changed, so saving the board never rewrites it by accident. */
+	function workingDaysPatch() {
+		const next = wdOn ? { weekdays: [...wdDays].sort((a, b) => a - b), nonWorking: parseDates(wdOff).dates } : undefined;
+		const cur = space.config.workingDays;
+		if (JSON.stringify(next ?? null) === JSON.stringify(cur ?? null)) return {};
+		return { workingDays: next };
+	}
+	function toggleWeekday(d: number, on: boolean) {
+		wdDays = on ? [...new Set([...wdDays, d])] : wdDays.filter((x) => x !== d);
+		changed();
 	}
 
 	/* statuses */
@@ -221,6 +257,34 @@
 		}
 	}
 	const countIn = (id: string) => (ctx.items ?? []).filter((i) => i.statusId === id).length;
+
+	/* board scope from a saved filter */
+	const filtersQ = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));
+	const savedFilters = $derived((filtersQ.data?.filters ?? []).filter((f) => !f.spaceId || f.spaceId === ctx.sid));
+	function useSavedFilter(id: string) {
+		const f = savedFilters.find((x) => x.id === id);
+		if (!f) {
+			filterSource = null;
+			changed();
+			return;
+		}
+		boardQuery = f.query;
+		filterSource = { id: f.id, name: f.name };
+		changed();
+	}
+	// "Create board from this filter" on the Filters page opens this page with `?fromFilter=<id>`.
+	let fromFilterDone = '';
+	$effect(() => {
+		const id = page.url.searchParams.get('fromFilter');
+		if (!id || fromFilterDone === id || !savedFilters.length || loadedRev < 0) return;
+		fromFilterDone = id;
+		untrack(() => {
+			if (!savedFilters.some((f) => f.id === id)) return toast('That saved filter is not in this space', 'error');
+			useSavedFilter(id);
+			toast('Board query taken from the saved filter. Save changes to keep it.');
+			tick().then(() => document.getElementById('bq-h')?.scrollIntoView({ block: 'start' }));
+		});
+	});
 
 	/* copy this board's settings into another space (inventory 49) */
 	const spacesQ = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
@@ -416,10 +480,37 @@
 		{/if}
 	</section>
 
+	<section class="mt-8 max-w-2xl" aria-labelledby="wd-h" data-testid="working-days">
+		<h2 id="wd-h" class="mb-1 text-md">Working days</h2>
+		<p class="mb-2 text-sm text-muted">The sprint burndown, cycle time and days remaining on the board and sprint headers count only these days. This is a space setting: it applies to every report in {space.name}.</p>
+		<label class="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={wdOn} disabled={!admin} onchange={changed} data-testid="wd-on" /> Count working days only</label>
+		{#if wdOn}
+			<fieldset class="mb-3 flex flex-wrap gap-3 text-sm" disabled={!admin}>
+				<legend class="mb-1 text-sm font-semibold">Working weekdays</legend>
+				{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}
+					<label class="flex items-center gap-1.5"><input type="checkbox" checked={wdDays.includes(d)} onchange={(e) => toggleWeekday(d, e.currentTarget.checked)} />{WEEKDAY_NAMES[d]}</label>
+				{/each}
+			</fieldset>
+			<label class="block text-sm"><span class="field-label">Non-working dates (holidays)</span>
+				<textarea class="input min-h-20 font-mono text-sm" placeholder="2026-12-25&#10;2027-01-01" bind:value={wdOff} disabled={!admin} oninput={changed} data-testid="wd-off"></textarea>
+				<span class="text-xs text-muted">One date per line, or separated by commas.</span>
+			</label>
+		{/if}
+	</section>
+
 	<section class="mt-8 max-w-2xl" aria-labelledby="bq-h">
 		<h2 id="bq-h" class="mb-1 text-md">Board query</h2>
 		<p class="mb-2 text-sm text-muted">Only items that match this query show on the board. Leave it empty to show every item.</p>
-		<QueryInput bind:value={boardQuery} ctx={qctx} problem={ctx.space && boardQuery.trim() ? queryProblem(boardQuery, ctx.space, ui.me?.user.login) : null} label="Board query" placeholder="labels = frontend" disabled={!admin} oninput={changed} />
+		{#if admin && savedFilters.length}
+			<label class="mb-2 flex flex-wrap items-center gap-2 text-sm">Use a saved filter
+				<select class="input h-8 w-auto" value={filterSource?.id ?? ''} onchange={(e) => useSavedFilter(e.currentTarget.value)} data-testid="board-saved-filter">
+					<option value="">None (type a query)</option>
+					{#each savedFilters as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+				</select>
+			</label>
+		{/if}
+		{#if filterSource && boardQuery.trim()}<p class="mb-2 text-sm" data-testid="board-filter-source">Board scope from the saved filter <b>{filterSource.name}</b>. Editing the query below keeps it as a copy.</p>{/if}
+		<QueryInput bind:value={boardQuery} ctx={qctx} problem={ctx.space && boardQuery.trim() ? queryProblem(boardQuery, ctx.space, ui.me?.user.login) : null} label="Board query" placeholder="labels = frontend" disabled={!admin} oninput={() => { changed(); if (filterSource && savedFilters.find((f) => f.id === filterSource!.id)?.query !== boardQuery.trim()) filterSource = null; }} />
 	</section>
 
 	<section class="mt-8 max-w-2xl" aria-labelledby="cards-h">
@@ -430,6 +521,13 @@
 			{#each cardFieldChoices as f (f.id)}
 				<label class="flex items-center gap-1.5"><input type="checkbox" checked={cardFields.includes(f.id)} onchange={(e) => { cardFields = e.currentTarget.checked ? [...cardFields, f.id] : cardFields.filter((x) => x !== f.id); changed(); }} />{f.label}</label>
 			{/each}
+		</fieldset>
+		<fieldset class="mb-3 flex flex-col gap-2 text-sm" disabled={!admin}>
+			<legend class="mb-1 text-sm font-semibold">Card extras</legend>
+			<label class="flex items-start gap-2"><input type="checkbox" bind:checked={daysInColumn} onchange={changed} data-testid="opt-days-in-column" />
+				<span>Days in column<span class="block text-muted">Dots on each card for the days it has spent in its column, read from the status history of the cards on the board.</span></span></label>
+			<label class="flex items-start gap-2"><input type="checkbox" bind:checked={cardCovers} onchange={changed} data-testid="opt-card-covers" />
+				<span>Card covers<span class="block text-muted">The first image attached to an item shows at the top of its card. Images load as cards scroll into view.</span></span></label>
 		</fieldset>
 		<label class="mb-2 flex items-center gap-2 text-sm">Colour cards by
 			<select class="input h-8 w-auto" bind:value={colorBy} disabled={!admin} onchange={changed}>{#each COLOR_BY as c (c.id)}<option value={c.id}>{c.label}</option>{/each}</select>
