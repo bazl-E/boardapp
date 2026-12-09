@@ -72,6 +72,14 @@
 		{/snippet}
 	</Menu>
 
+	<Menu label="Filters" triggerClass="btn btn-subtle max-md:hidden">
+		{#snippet trigger()}Filters<ChevronDown size={14} />{/snippet}
+		{#snippet children(close)}
+			<a role="menuitem" class="menu-item" href="/filters" onclick={close}>View all filters</a>
+			<a role="menuitem" class="menu-item" href="/search" onclick={close}>Search work items</a>
+		{/snippet}
+	</Menu>
+
 	<form role="search" class="relative ml-auto w-72 max-md:w-40 max-sm:hidden" onsubmit={submitSearch}>
 		<Search size={16} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
 		<input bind:this={searchEl} bind:value={q} class="input pl-8" placeholder="Search work items" aria-label="Search work items" aria-keyshortcuts="/" />

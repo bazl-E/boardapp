@@ -5,6 +5,12 @@
 	const rows: [string, string][] = [
 		['c', 'Create a work item'],
 		['/', 'Search'],
+		['j', 'Next work item (board and backlog)'],
+		['k', 'Previous work item (board and backlog)'],
+		['i', 'Assign the open item to me'],
+		['a', 'Assign the open item'],
+		['m', 'Comment on the open item'],
+		['.', 'Actions for the open item'],
 		['?', 'Show this list'],
 		['Esc', 'Close the panel or dialog']
 	];

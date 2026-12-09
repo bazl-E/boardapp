@@ -102,13 +102,25 @@
 
 	const savedFilters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));
 	const starred = $derived(sortFilters((savedFilters.data?.filters ?? []).filter((f) => f.starred && (!isBoardFilter(f) || f.spaceId === sid))));
-	const nav = $derived([
-		{ href: `/s/${key}/board`, label: 'Board', I: Columns3 },
-		{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo },
-		{ href: `/s/${key}/list`, label: 'List', I: Table2 },
-		{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
-		{ href: `/s/${key}/components`, label: 'Components', I: Puzzle },
-		{ href: `/s/${key}/settings/board`, label: 'Board settings', I: Settings }
+	// Grouped like Jira's space sidebar: planning views first, then releases and components, then settings.
+	const isKanban = $derived(space.data?.config.boards[0]?.type === 'kanban');
+	const navGroups = $derived([
+		{
+			title: 'Planning',
+			items: [
+				...(isKanban && !space.data?.config.boards[0]?.kanbanBacklog ? [] : [{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo }]),
+				{ href: `/s/${key}/board`, label: 'Board', I: Columns3 },
+				{ href: `/s/${key}/list`, label: 'List', I: Table2 }
+			]
+		},
+		{
+			title: 'Development',
+			items: [
+				{ href: `/s/${key}/releases`, label: 'Releases', I: Package },
+				{ href: `/s/${key}/components`, label: 'Components', I: Puzzle }
+			]
+		},
+		{ title: '', items: [{ href: `/s/${key}/settings/board`, label: 'Space settings', I: Settings }] }
 	]);
 	$effect(() => {
 		page.url.pathname;
@@ -127,21 +139,25 @@
 		{/if}
 	</div>
 	<nav aria-label="Space">
-		<ul class="flex flex-col gap-0.5 px-2">
-			{#each nav as n (n.href)}
-				{@const current = page.url.pathname === n.href}
-				<li>
-					<a
-						href={n.href}
-						aria-current={current ? 'page' : undefined}
-						title={collapsed ? n.label : undefined}
-						class="flex items-center gap-2 rounded-sm px-2 py-1.5 {current ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
-					>
-						<n.I size={16} />{#if !collapsed}<span>{n.label}</span>{/if}
-					</a>
-				</li>
-			{/each}
-		</ul>
+		{#each navGroups as g, gi (gi)}
+			{#if gi > 0}<div class="mx-3 my-2 border-t border-line"></div>{/if}
+			{#if g.title && !collapsed}<div class="px-4 pb-1 text-xs font-semibold text-muted uppercase">{g.title}</div>{/if}
+			<ul class="flex flex-col gap-0.5 px-2" aria-label={g.title || undefined}>
+				{#each g.items as n (n.href)}
+					{@const current = page.url.pathname === n.href || (n.label === 'Space settings' && page.url.pathname.startsWith(`/s/${key}/settings`))}
+					<li>
+						<a
+							href={n.href}
+							aria-current={current ? 'page' : undefined}
+							title={collapsed ? n.label : undefined}
+							class="flex items-center gap-2 rounded-sm px-2 py-1.5 {current ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
+						>
+							<n.I size={16} />{#if !collapsed}<span>{n.label}</span>{/if}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/each}
 	</nav>
 	{#if !collapsed}
 		<!-- Starred personal filters: search ones everywhere, board ones in their own space. -->
