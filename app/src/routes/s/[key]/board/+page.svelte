@@ -308,11 +308,15 @@
 		const id = e.detail.info.id;
 		const ov = overlay;
 		const allowed = drag?.allowed ?? null;
+		// Released over a column the workflow blocks: the drag library puts the card in the last allowed column it
+		// crossed; refuse instead (inventory 10). The card snaps back when `dragging` clears.
+		const overBlocked = hoverCi >= 0 && hoverCi !== ci && blocked(hoverCi);
 		setTimeout(() => {
 			dragging = false;
 			endDrag();
 		}, 0);
 		if (!list.some((x) => x.id === id)) return; // the source column
+		if (overBlocked) return;
 		const item = (ctx.items ?? []).find((x) => x.id === id);
 		if (!item || !ctx.sid) return;
 		const col = columns[ci]!;

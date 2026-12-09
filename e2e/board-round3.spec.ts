@@ -106,11 +106,11 @@ test.describe('Restricted workflow on the board (10)', () => {
 });
 
 test.describe('Scope change warning (57)', () => {
-	test('SC-1 dragging backlog work into the active sprint warns about the scope change', async ({ page }) => {
+	test('SC-1 moving backlog work into the active sprint warns about the scope change', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/backlog`);
-		const sprint = page.getByRole('region', { name: /^APP Sprint 1/ });
 		const backlog = page.getByRole('region', { name: 'Backlog' });
-		await drag(page, backlog.getByRole('link', { name: /APP-22\b/ }), sprint.getByRole('link', { name: /APP-12\b/ }), 'bottom');
+		await backlog.getByRole('link', { name: /APP-22\b/ }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Move to APP Sprint 1' }).click();
 		await expect(page.getByText('Scope change: APP-22 (1 pts) added to APP Sprint 1, which has already started.')).toBeVisible();
 		await expect.poll(async () => (await mockItem(page, 'APP-22'))?.sprintId).toBe('it_1');
 	});
