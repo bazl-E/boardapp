@@ -9,6 +9,7 @@
 	import { toastError } from '$lib/toast.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { notificationLink, notificationsKey } from './link';
+	import { INBOX_TABS, emptyInboxText, filterInbox, loadInboxView, saveInboxView, unreadByTab, type InboxTab } from './inbox';
 	import { ArrowRightLeft, AtSign, Bell, CalendarCheck, Rocket, Flag, MessageSquare, PlusSquare, Settings, UserMinus, UserPlus, Layers } from '@lucide/svelte';
 
 	const qc = useQueryClient();
@@ -20,6 +21,16 @@
 		refetchOnWindowFocus: true
 	}));
 	const unread = $derived(inbox.data?.unread ?? 0);
+	const saved = typeof localStorage !== 'undefined' ? loadInboxView() : { tab: 'all' as InboxTab, onlyUnread: false };
+	let tab = $state<InboxTab>(saved.tab);
+	let onlyUnread = $state(saved.onlyUnread);
+	const shown = $derived(filterInbox(inbox.data?.items ?? [], tab, onlyUnread));
+	const tabUnread = $derived(unreadByTab(inbox.data?.items ?? []));
+	function setView(t: InboxTab, u: boolean) {
+		tab = t;
+		onlyUnread = u;
+		saveInboxView({ tab: t, onlyUnread: u });
+	}
 
 	$effect(() => {
 		if (open) qc.invalidateQueries({ queryKey: notificationsKey });
@@ -98,12 +109,39 @@
 				<a class="icon-btn" href="/settings/notifications" aria-label="Notification settings" onclick={close}><Settings size={16} /></a>
 			</div>
 		</div>
+		<div class="flex items-center gap-1 border-b border-line px-2 py-1.5">
+			<div class="flex items-center gap-1" role="group" aria-label="Show">
+				{#each INBOX_TABS as t (t.id)}
+					<button
+						type="button"
+						class="btn btn-subtle h-7 px-2 text-sm {tab === t.id ? 'bg-accent-subtle text-accent-text' : ''}"
+						aria-pressed={tab === t.id}
+						onclick={() => setView(t.id, onlyUnread)}
+					>
+						{t.label}{#if tabUnread[t.id]}<span class="ml-1 text-xs text-muted">{tabUnread[t.id]}</span>{/if}
+					</button>
+				{/each}
+			</div>
+			<!-- A button switch (named by its text, not a label), so the rows' "Unread" dots stay the only labelled "Unread" things. -->
+			<button
+				type="button"
+				role="switch"
+				aria-checked={onlyUnread}
+				class="ml-auto flex items-center gap-1.5 rounded-sm px-1 text-sm {onlyUnread ? 'text-fg' : 'text-muted'} hover:bg-hover"
+				onclick={() => setView(tab, !onlyUnread)}
+			>
+				<span class="relative inline-block h-4 w-7 rounded-pill transition-colors {onlyUnread ? 'bg-accent' : 'bg-sunken'}" aria-hidden="true">
+					<span class="absolute top-0.5 size-3 rounded-pill bg-raised shadow-raised transition-all {onlyUnread ? 'left-3.5' : 'left-0.5'}"></span>
+				</span>
+				Only unread
+			</button>
+		</div>
 		{#if inbox.isPending}
 			<div class="px-3 py-6 text-center text-sm text-muted">Loading…</div>
 		{:else if inbox.isError}
 			<div class="px-3 py-6 text-center text-sm text-muted">Could not load your notifications.</div>
 		{:else}
-			{#each inbox.data?.items ?? [] as n (n.id)}
+			{#each shown as n (n.id)}
 				{@const Icon = ICONS[n.kind]}
 				<button role="menuitem" class="menu-item items-start gap-3 py-2 {n.readAt ? '' : 'bg-accent-subtle/40'}" onclick={() => openOne(n, close)} data-testid="notification">
 					<span class="mt-0.5 text-muted"><Icon size={16} /></span>
@@ -118,7 +156,7 @@
 					{#if !n.readAt}<span class="mt-1.5 size-2 shrink-0 rounded-pill bg-accent" aria-label="Unread"></span>{/if}
 				</button>
 			{:else}
-				<div class="px-3 py-8 text-center text-sm text-muted">You are all caught up.</div>
+				<div class="px-3 py-8 text-center text-sm text-muted" data-testid="inbox-empty">{emptyInboxText(tab, onlyUnread)}</div>
 			{/each}
 		{/if}
 	{/snippet}
