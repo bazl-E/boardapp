@@ -222,103 +222,105 @@ Source: help navigation, "Integrate your work items and development tools", "Wor
 
 ## Sorted implementation list (everything missing or partial)
 
+Status at commit 53edf52 (2026-12-09, 17:20 IST), from the code and tests: **[done]** built and tested, **[partial]** with what is left, **[open]** not built.
+
 Files key: BOARD = `app/src/routes/s/[key]/board/+page.svelte`, `app/src/lib/board/*`; BACKLOG = `app/src/routes/s/[key]/backlog/+page.svelte`, `app/src/lib/backlog/*`; LIST = `app/src/routes/s/[key]/list/+page.svelte`, `app/src/lib/list/*`; FILTERS = `app/src/lib/filters/*`, `app/src/routes/filters`, `app/src/routes/search`, `shared/src/filters.ts`; QUERY = `shared/src/query/*`; ITEM = `app/src/lib/item/*`; SHELL = `app/src/lib/shell/*`; BSET = `app/src/routes/s/[key]/settings/board`; SSET = new `app/src/routes/s/[key]/settings/*` pages; NOTIF = `app/src/lib/notifications/*`, `app/src/routes/settings/notifications`; W-ITEMS = `worker/src/handlers/items.ts`; W-EXTRAS = `worker/src/handlers/extras.ts`; W-SPACES = `worker/src/handlers/spaces.ts`; W-SPRINTS = `worker/src/handlers/sprints.ts`; W-USER = `worker/src/handlers/user.ts`; API = `shared/src/api.ts`; CFG = `shared/src/config.ts`.
 
 Suggested worker split with no file overlap: (A) BOARD + BSET + CFG, (B) BACKLOG + W-SPRINTS, (C) ITEM + W-ITEMS + W-EXTRAS, (D) FILTERS + QUERY + LIST, (E) SHELL + NOTIF + W-USER, (F) SSET + W-SPACES. Rows touching API need a short lock (one worker at a time).
 
 ### must
-1. Basic search field pickers on the search page: reuse FilterBar pickers to build a query; FILTERS (`app/src/routes/search`).
-2. Copy link and key: add Copy key next to Copy link; ITEM (`ShareMenu.svelte`, `ItemView.svelte`).
-3. Priority list customization screen: settings page calling existing PUT /priorities; SSET.
-4. Multi-select send to top / bottom and drag several rows: row menu calling POST /batch rank ops; BACKLOG.
-5. Create a Kanban board tests: Worker test plus e2e for template kanban; tests only (worker/test, e2e).
-6. Edit or delete a future sprint tests: e2e and Worker tests for PATCH / DELETE sprints; tests only.
+1. Basic search field pickers on the search page: reuse FilterBar pickers to build a query; FILTERS (`app/src/routes/search`). **[done]**
+2. Copy link and key: add Copy key next to Copy link; ITEM (`ShareMenu.svelte`, `ItemView.svelte`). **[done]**
+3. Priority list customization screen: settings page calling existing PUT /priorities; SSET. **[done]**
+4. Multi-select send to top / bottom and drag several rows: row menu calling POST /batch rank ops; BACKLOG. **[done]**
+5. Create a Kanban board tests: Worker test plus e2e for template kanban; tests only (worker/test, e2e). **[done]**
+6. Edit or delete a future sprint tests: e2e and Worker tests for PATCH / DELETE sprints; tests only. **[done]**
 
 ### should
-7. Bulk change status and labels: add op status to BatchOp (field write already exists) and a Status / Labels menu in BulkBar; BACKLOG + API + W-ITEMS (batch handler).
-8. Inline edit summary / assignee / priority / parent / estimate on backlog rows: reuse List view cell editors; BACKLOG (`Row.svelte`).
-9. Bulk edit modes Add / Find and remove / Replace all / Remove all with a review step: side sheet over BulkBar building labels / assignees batch ops; BACKLOG + LIST.
-10. Workflow transitions (allowed moves): transitions map in board config, enforced in status menu and drop zones; CFG + BSET + BOARD + ITEM (status menu only).
-11. Due date tests and filter: tests only plus due filter check; FILTERS.
-12. Components and fix version editable in the item view: Details panel pickers; ITEM.
-13. Flag with a comment: optional comment box posting a comment; ITEM.
-14. Epic panel in the backlog: left panel listing epics with create, drop-to-set-parent, click-to-filter; BACKLOG.
-15. Kanban backlog: per-board toggle; first column statuses go to a backlog page; CFG + BSET + BACKLOG.
-16. Kanban sub-filter (hide done older than N days): closedAt check in board apply; CFG + BSET + BOARD.
-17. Estimation statistic item count: add 'count' to estimation enum, show counts in sprint headers and columns; CFG + BSET + BACKLOG + BOARD.
-18. Swimlanes by stories: lane per parent with its subtasks; BOARD (`swimlanes.ts`).
-19. Sprint workload per assignee: avatars with point totals in sprint header; BACKLOG.
-20. Delete in bulk: BulkBar Delete calling DELETE /items/:iid (admins) or close as not planned; BACKLOG + LIST.
-21. Custom fields (text / number / date / single select): GitHub Project custom fields; read in items scan, edit in Details panel, create in settings; W-SPACES + W-ITEMS + ITEM + SSET + API.
-22. Edit space details (name / avatar / description; key change rewrites prefix only): SSET + W-SPACES.
-23. Delete or archive a space: remove our space config, leave the GitHub Project; SSET + W-SPACES.
-24. Toggle agile features per space (backlog / sprints / estimation / releases): config flags hiding nav tabs; CFG + SSET + `app/src/routes/s/[key]/+layout.svelte`.
-25. Child item table with progress and columns: progress bar from subIssues summary, status / assignee columns; ITEM.
-26. Created / updated / resolved dates in Details: closedAt for resolved; ITEM.
-27. Recent work items: keep last 20 viewed ids per user in the Worker (or localStorage); list in search popup and top bar; SHELL + W-USER.
-28. "For you" page: assigned to me, recently viewed, starred filters, across spaces via GET /search; new route `app/src/routes/+page.svelte` (home) + W-USER.
-29. Export search results to CSV: build CSV in the browser from the result rows; FILTERS (`app/src/routes/search`) + LIST.
-30. Bulk edit from search results: reuse BulkBar on the search page; FILTERS.
-31. JQL month / year date functions: add startOfMonth / endOfMonth / startOfYear / endOfYear to FUNCTIONS and resolveDate; QUERY.
-32. Keyboard o / e / n / p: open selected, edit estimate, next and previous column; SHELL (`ShortcutsDialog.svelte`) + `app/src/lib/item/jk.ts` + BOARD.
-33. Inbox filters (direct / watching, unread only): tab and toggle on the notification list; NOTIF.
-34. Hide done items toggle in the list: LIST.
-35. Development panel: closingIssuesReferences, linked branches and commits from the GitHub timeline; ITEM + W-ITEMS.
-36. Linked PR moves status: webhook on pull_request opened / merged maps to In Review / Done; `worker/src/index.ts` webhook + W-SPACES config.
-37. Create a branch from a work item: GitHub createLinkedBranch named KEY-123-summary; ITEM + W-ITEMS.
-38. Smart commits: push webhook parses KEY-123 #comment / #done; `worker/src/notify-hooks.ts` area.
-39. Manage labels page (rename / recolour / delete): uses PUT /spaces/:sid/labels; SSET.
-40. Recently updated quick filter test: e2e for the default Recently updated filter; tests only.
-41. Create work item inline in a board column: small inline form at the bottom of the first column; BOARD.
-42. Card context menu (right-click): reuse item actions menu; BOARD + BACKLOG.
-43. Keyboard w to watch the open item (closes the csv shortcuts row with 32): SHELL + ITEM.
+7. Bulk change status and labels: add op status to BatchOp (field write already exists) and a Status / Labels menu in BulkBar; BACKLOG + API + W-ITEMS (batch handler). **[done]**
+8. Inline edit summary / assignee / priority / parent / estimate on backlog rows: reuse List view cell editors; BACKLOG (`Row.svelte`). **[done]**
+9. Bulk edit modes Add / Find and remove / Replace all / Remove all with a review step: side sheet over BulkBar building labels / assignees batch ops; BACKLOG + LIST. **[done]**
+10. Workflow transitions (allowed moves): transitions map in board config, enforced in status menu and drop zones; CFG + BSET + BOARD + ITEM (status menu only). **[done]**
+11. Due date tests and filter: tests only plus due filter check; FILTERS. **[done]**
+12. Components and fix version editable in the item view: Details panel pickers; ITEM. **[done]**
+13. Flag with a comment: optional comment box posting a comment; ITEM. **[done]**
+14. Epic panel in the backlog: left panel listing epics with create, drop-to-set-parent, click-to-filter; BACKLOG. **[done]**
+15. Kanban backlog: per-board toggle; first column statuses go to a backlog page; CFG + BSET + BACKLOG. **[done]**
+16. Kanban sub-filter (hide done older than N days): closedAt check in board apply; CFG + BSET + BOARD. **[done]**
+17. Estimation statistic item count: add 'count' to estimation enum, show counts in sprint headers and columns; CFG + BSET + BACKLOG + BOARD. **[done]**
+18. Swimlanes by stories: lane per parent with its subtasks; BOARD (`swimlanes.ts`). **[done]**
+19. Sprint workload per assignee: avatars with point totals in sprint header; BACKLOG. **[done]**
+20. Delete in bulk: BulkBar Delete calling DELETE /items/:iid (admins) or close as not planned; BACKLOG + LIST. **[done]**
+21. Custom fields (text / number / date / single select): GitHub Project custom fields; read in items scan, edit in Details panel, create in settings; W-SPACES + W-ITEMS + ITEM + SSET + API. **[done]**
+22. Edit space details (name / avatar / description; key change rewrites prefix only): SSET + W-SPACES. **[done]**
+23. Delete or archive a space: remove our space config, leave the GitHub Project; SSET + W-SPACES. **[done]**
+24. Toggle agile features per space (backlog / sprints / estimation / releases): config flags hiding nav tabs; CFG + SSET + `app/src/routes/s/[key]/+layout.svelte`. **[done]**
+25. Child item table with progress and columns: progress bar from subIssues summary, status / assignee columns; ITEM. **[partial]** columns of the child table not chosen.
+26. Created / updated / resolved dates in Details: closedAt for resolved; ITEM. **[done]**
+27. Recent work items: keep last 20 viewed ids per user in the Worker (or localStorage); list in search popup and top bar; SHELL + W-USER. **[done]**
+28. "For you" page: assigned to me, recently viewed, starred filters, across spaces via GET /search; new route `app/src/routes/+page.svelte` (home) + W-USER. **[done]**
+29. Export search results to CSV: build CSV in the browser from the result rows; FILTERS (`app/src/routes/search`) + LIST. **[done]**
+30. Bulk edit from search results: reuse BulkBar on the search page; FILTERS. **[done]**
+31. JQL month / year date functions: add startOfMonth / endOfMonth / startOfYear / endOfYear to FUNCTIONS and resolveDate; QUERY. **[done]**
+32. Keyboard o / e / n / p: open selected, edit estimate, next and previous column; SHELL (`ShortcutsDialog.svelte`) + `app/src/lib/item/jk.ts` + BOARD. **[done]**
+33. Inbox filters (direct / watching, unread only): tab and toggle on the notification list; NOTIF. **[done]**
+34. Hide done items toggle in the list: LIST. **[done]**
+35. Development panel: closingIssuesReferences, linked branches and commits from the GitHub timeline; ITEM + W-ITEMS. **[done]**
+36. Linked PR moves status: webhook on pull_request opened / merged maps to In Review / Done; `worker/src/index.ts` webhook + W-SPACES config. **[done]**
+37. Create a branch from a work item: GitHub createLinkedBranch named KEY-123-summary; ITEM + W-ITEMS. **[done]**
+38. Smart commits: push webhook parses KEY-123 #comment / #done; `worker/src/notify-hooks.ts` area. **[done]**
+39. Manage labels page (rename / recolour / delete): uses PUT /spaces/:sid/labels; SSET. **[done]**
+40. Recently updated quick filter test: e2e for the default Recently updated filter; tests only. **[done]**
+41. Create work item inline in a board column: small inline form at the bottom of the first column; BOARD. **[done]**
+42. Card context menu (right-click): reuse item actions menu; BOARD + BACKLOG. **[done]**
+43. Keyboard w to watch the open item (closes the csv shortcuts row with 32): SHELL + ITEM. **[done]**
 
 ### could
-44. Card layout extra fields and card colors: BSET Cards section + Card.svelte; BSET + BOARD.
-45. Days in column: status-change time from the timeline ProjectV2ItemStatusChangedEvent; W-ITEMS + BOARD.
-46. Card covers: first image attachment as a cover; BOARD + `app/src/lib/attachments`.
-47. Collapse swimlanes and columns, collapse all: BOARD.
-48. Board created from a saved filter and editable board query: board config query evaluated with QUERY; BSET + BOARD.
-49. Copy an existing board: duplicate board config into another space; BSET + W-SPACES.
-50. Global transitions, transition screens, workflow per type, workflow rules: CFG + BSET + ITEM.
-51. Manage work types: GitHub org issue types (create needs org admin); SSET + W-SPACES.
-52. Version panel in the backlog: BACKLOG.
-53. Split a work item: create a copy (type / labels / priority / parent), relate them, choose target sprint; BACKLOG + W-ITEMS.
-54. Drag the divider to move several items into a sprint: BACKLOG.
-55. New item lands under the selected backlog item: rank after selection; BACKLOG.
-56. Reorder future sprints, reopen a completed sprint, delete a completed sprint: sprint order and state in board config; GitHub iterations stay; W-SPRINTS + BACKLOG.
-57. Scope change warning when adding to an active sprint: BACKLOG.
-58. Parallel sprints: allow several active sprints, board picks one; W-SPRINTS + BOARD.
-59. Clone a work item: new issue with same body, labels, fields, link as relates; ITEM + W-ITEMS.
-60. Convert subtask to item and back: remove or add sub-issue parent; ITEM.
-61. Archive a work item: GitHub archiveProjectV2Item (hidden from board, kept in repo); ITEM + W-ITEMS.
-62. Move to another space UI: existing transfer route; ITEM.
-63. Link relates / clones / causes UI: relates is native; clones / causes as a marker line in the body; ITEM + W-ITEMS.
-64. Web links: Markdown list section in the body or a comment; ITEM.
-65. Watcher list, votes (+1 reaction count): ITEM + W-ITEMS.
-66. Reactions UI on comments and link to a single comment: ITEM.
-67. Share an item with a person: mention comment or Web Push to a chosen user; ITEM + W-USER.
-68. Attachments extras: download all as zip in the browser, strip / list switch, insert existing into description; `app/src/lib/attachments`.
-69. Pin a field, find a field, field layout per type: ITEM + CFG.
-70. Strikethrough done children and links: ITEM.
-71. Rank from the item view (top / bottom): ITEM.
-72. Environment, start date, affects version: GitHub Project text / date fields or labels; W-ITEMS + ITEM.
-73. Smart links: unfurl GitHub and our own item URLs into chips; ITEM (`MarkdownEditor.svelte`, `sanitize.ts`).
-74. Presence (who is viewing): through the existing space WebSocket (`worker/src/space-room.ts`); ITEM.
-75. Auto-assign to component lead: create handler picks lead when assignee empty; W-ITEMS.
-76. JQL WAS / CHANGED predicates, more functions and fields (version, watched, history, linked, parentEpic, work-type functions, description, comment, creator, resolved, space, link type, votes, lastViewed): QUERY + W-EXTRAS search translation.
-77. Search results list / detail view switch: FILTERS.
-78. Copy a filter, shared filters, filter email subscriptions: W-USER + FILTERS.
-79. List view: drag to reorder columns, manual rank, group by field, child rows, inline create, copy rows: LIST.
-80. Bulk move, bulk change type, bulk watch: BatchOp additions; API + W-ITEMS + BACKLOG.
-81. Command palette and turn shortcuts off: SHELL.
-82. Keyboard field edits for the selected item: SHELL + ITEM.
-83. Email notifications and per-space notification rules: needs an email provider; W-USER + `worker/src/notify.ts` + NOTIF.
-84. Customize the space navigation and custom space templates: SSET + `app/src/routes/s/[key]/+layout.svelte`.
-85. Deployments on the item: GitHub deployments API; ITEM + W-ITEMS.
-86. Dark mode switch: SHELL (`TopBar.svelte`).
-87. Delete a work item test, Due date test, Components tests: tests only.
-88. Import from a Jira CSV export: new import page + `worker/src/import.ts`.
+44. Card layout extra fields and card colors: BSET Cards section + Card.svelte; BSET + BOARD. **[done]**
+45. Days in column: status-change time from the timeline ProjectV2ItemStatusChangedEvent; W-ITEMS + BOARD. **[open]** not built.
+46. Card covers: first image attachment as a cover; BOARD + `app/src/lib/attachments`. **[open]** not built.
+47. Collapse swimlanes and columns, collapse all: BOARD. **[done]**
+48. Board created from a saved filter and editable board query: board config query evaluated with QUERY; BSET + BOARD. **[partial]** board query done; creating a board from a saved filter not.
+49. Copy an existing board: duplicate board config into another space; BSET + W-SPACES. **[done]**
+50. Global transitions, transition screens, workflow per type, workflow rules: CFG + BSET + ITEM. **[partial]** global and per-type workflows done; transition screens and workflow rules open.
+51. Manage work types: GitHub org issue types (create needs org admin); SSET + W-SPACES. **[partial]** custom label types with a level; no icons or native issue type creation.
+52. Version panel in the backlog: BACKLOG. **[done]**
+53. Split a work item: create a copy (type / labels / priority / parent), relate them, choose target sprint; BACKLOG + W-ITEMS. **[done]**
+54. Drag the divider to move several items into a sprint: BACKLOG. **[done]**
+55. New item lands under the selected backlog item: rank after selection; BACKLOG. **[done]**
+56. Reorder future sprints, reopen a completed sprint, delete a completed sprint: sprint order and state in board config; GitHub iterations stay; W-SPRINTS + BACKLOG. **[done]**
+57. Scope change warning when adding to an active sprint: BACKLOG. **[done]**
+58. Parallel sprints: allow several active sprints, board picks one; W-SPRINTS + BOARD. **[done]**
+59. Clone a work item: new issue with same body, labels, fields, link as relates; ITEM + W-ITEMS. **[done]**
+60. Convert subtask to item and back: remove or add sub-issue parent; ITEM. **[done]**
+61. Archive a work item: GitHub archiveProjectV2Item (hidden from board, kept in repo); ITEM + W-ITEMS. **[done]**
+62. Move to another space UI: existing transfer route; ITEM. **[done]**
+63. Link relates / clones / causes UI: relates is native; clones / causes as a marker line in the body; ITEM + W-ITEMS. **[partial]** relates to done; no causes link type.
+64. Web links: Markdown list section in the body or a comment; ITEM. **[done]**
+65. Watcher list, votes (+1 reaction count): ITEM + W-ITEMS. **[done]**
+66. Reactions UI on comments and link to a single comment: ITEM. **[partial]** reactions done; link to a single comment open.
+67. Share an item with a person: mention comment or Web Push to a chosen user; ITEM + W-USER. **[done]**
+68. Attachments extras: download all as zip in the browser, strip / list switch, insert existing into description; `app/src/lib/attachments`. **[done]**
+69. Pin a field, find a field, field layout per type: ITEM + CFG. **[open]** not built.
+70. Strikethrough done children and links: ITEM. **[done]**
+71. Rank from the item view (top / bottom): ITEM. **[done]**
+72. Environment, start date, affects version: GitHub Project text / date fields or labels; W-ITEMS + ITEM. **[done]**
+73. Smart links: unfurl GitHub and our own item URLs into chips; ITEM (`MarkdownEditor.svelte`, `sanitize.ts`). **[done]**
+74. Presence (who is viewing): through the existing space WebSocket (`worker/src/space-room.ts`); ITEM. **[done]**
+75. Auto-assign to component lead: create handler picks lead when assignee empty; W-ITEMS. **[done]**
+76. JQL WAS / CHANGED predicates, more functions and fields (version, watched, history, linked, parentEpic, work-type functions, description, comment, creator, resolved, space, link type, votes, lastViewed): QUERY + W-EXTRAS search translation. **[partial]** WAS / CHANGED and most fields done; version and work-type functions, space / link type / hierarchy / lastViewed open.
+77. Search results list / detail view switch: FILTERS. **[done]**
+78. Copy a filter, shared filters, filter email subscriptions: W-USER + FILTERS. **[partial]** copy and shared filters done; email subscriptions open.
+79. List view: drag to reorder columns, manual rank, group by field, child rows, inline create, copy rows: LIST. **[partial]** all but manual rank by dragging rows.
+80. Bulk move, bulk change type, bulk watch: BatchOp additions; API + W-ITEMS + BACKLOG. **[partial]** change type and watch done; bulk move to another space open.
+81. Command palette and turn shortcuts off: SHELL. **[done]**
+82. Keyboard field edits for the selected item: SHELL + ITEM. **[partial]** s / l / p / w keys; no direct parent / sprint / due / link keys.
+83. Email notifications and per-space notification rules: needs an email provider; W-USER + `worker/src/notify.ts` + NOTIF. **[open]** not built (no email provider; per-user prefs only).
+84. Customize the space navigation and custom space templates: SSET + `app/src/routes/s/[key]/+layout.svelte`. **[partial]** space navigation done; custom space templates open.
+85. Deployments on the item: GitHub deployments API; ITEM + W-ITEMS. **[done]**
+86. Dark mode switch: SHELL (`TopBar.svelte`). **[done]**
+87. Delete a work item test, Due date test, Components tests: tests only. **[done]**
+88. Import from a Jira CSV export: new import page + `worker/src/import.ts`. **[done]**
 
 ### GitHub cannot support (skip)
 - Comment visibility by group or role; security levels, classification, redaction: GitHub has no per-comment or per-issue visibility inside a repo.

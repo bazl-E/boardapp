@@ -1,127 +1,153 @@
 # Status
 
-2026-12-09, at commit 55dbcab (the UX worker's uncommitted `ItemView.svelte` edits are not counted).
-`clone` in `replica/features.csv` was filled from the code and tests: `yes` means built and covered by a unit or
-e2e test, or confirmed on real GitHub in the main session's smoke run (all 18 steps passed). `partial` notes say
-what is missing. Unit tests at this commit: worker 146 passed (14 files).
+2026-12-09, at commit 53edf52 (all round 3 work committed: board, item, space, media viewer, ZIP download,
+reports, MCP, security hardening, UI polish, confirm dialogs). `clone` in `replica/features.csv` was refilled from
+the code and tests at this commit: `yes` means built and covered by a unit or e2e test (or the real-GitHub smoke
+run), `partial` notes say what is missing. The Reports rows that the user had excluded are now in scope and scored.
+New rows: media viewer, download all as ZIP, the MCP server and its four tool groups, Connected apps, reports
+charts and export, rate limits and token redaction (command palette, CSV import and automation already had rows).
 
 ## Summary
 
-Parity **79.5 / 100**. 102 features counted (12 skipped on purpose).
+Parity **93.8 / 100**. 191 features counted (15 skipped on purpose). Up from 79.5 at 55dbcab.
 
 | priority | done (original features) | new for this app |
 | --- | --- | --- |
-| must | 38 of 44 (6 partial) | 3 of 3 |
-| should | 18 of 32 (11 partial, 3 no) | 1 of 2 (linked PR status not built) |
-| could | 4 of 26 (5 partial, 17 no) | 0 of 1 (Jira CSV import not built) |
+| must | 45 of 45 | 3 of 3 |
+| should | 62 of 63 (1 partial) | 8 of 8 |
+| could | 57 of 83 (11 partial, 15 no) | 3 of 3 |
 
-### Must-haves not fully done (build order)
+All must-haves are done, so the parity script no longer reports "Not shippable".
 
-1. Multi-select in the backlog: send to top / bottom is missing (and dragging several selected rows).
-2. Create a Kanban board: built, but no test and not in the real-GitHub smoke run.
-3. Basic search with field pickers: words search only; no field pickers on the search page.
-4. Edit or delete a future sprint: built (sprint menu), but no test and not in the smoke run.
-5. Copy link and key: Copy link only; no copy key; neither tested.
-6. Priority list customization: setting a priority works; no screen to edit the list (Worker route only).
+## Still missing or partial (priority order)
 
-### Partial (should and could)
+### Should
+1. Child item table with progress and columns (partial): progress bar and struck-through done children are built;
+   no way to choose the table's columns.
 
-- Should: edit estimates inline in the backlog (List view only); epic panel in the backlog (Filter menu only);
-  bulk edit (no bulk status or labels); keyboard shortcuts (no next / previous / watch); fix version and components
-  (not editable in the item view at HEAD; the UX worker is adding them); manage labels (no page); manage the priority
-  list (no screen); delete a work item (no test); due date (no test); flag with an optional comment (no comment).
-- Could: version panel in the backlog; reactions (Worker route only); relates to / clones / causes (Worker relates
-  route only, no UI); dark mode (tokens, no switch or test); move an item to another space (Worker route only).
+### Could, partial
+2. Reports (burndown / velocity): velocity, cycle time, cumulative flow, created vs resolved built; no sprint burndown chart.
+3. Dashboards: the Reports tab has fixed tiles and charts; no configurable dashboards.
+4. Automation rules: PR rules and smart commits only; no general trigger / condition / action builder.
+5. Board created from a saved filter: board query works; no "create board from a saved filter" flow.
+6. Link relates to / clones / causes: relates to (and Clone / Split relate) built; no causes link type.
+7. Keyboard field edits: s / l / p / w / a / i and the . menu; no direct parent / sprint / due / link keys.
+8. Per-space notification rules: per-user preferences only.
+9. JQL fields: space, link type, hierarchy level and lastViewed missing (description, comment, creator, resolved, linked, votes work).
+10. JQL watched / voted / history / linked / parentEpic functions: the field forms work, the function forms do not.
+11. Manage work types: custom label types with a level; no icons and no native GitHub issue type creation (org admin).
+12. Workflow rules: restricted transitions enforced; no who-can-move, required field or assign-on-move rules.
+
+### Could, not built
+13. Days-in-column indicator (the reports history route could feed it).
+14. Card covers.
+15. Bulk move to another space.
+16. Manual rank by dragging list rows.
+17. Link to a single comment.
+18. Transition screen that asks for fields.
+19. Pin a field, find a field, field layout per work type (three rows).
+20. JQL version functions; JQL standardWorkTypes / subtaskWorkTypes / componentsLeadByUser.
+21. Custom space templates.
+22. Email notifications and filter email subscriptions (need an email provider).
+23. Working days for sprints (reports count calendar days).
+
+## What GitHub cannot support (not scored)
+
+- Comment visibility by group or role; security levels, classification, redaction: no per-comment or per-issue
+  visibility inside a repo.
+- Restrict access to a work type; permission and notification schemes; adding people to a space: access comes from
+  GitHub repo roles.
+- Customize the resolution list: GitHub `state_reason` is a fixed set. Custom emojis: reactions are a fixed set.
+- Filter RSS feeds and admin management of others' filters: no org-level filter admin.
+- Marketplace, Confluence / Bitbucket, security vulnerabilities panel, Atlassian AI: partner or owner features.
+- Still excluded by the user: calendar, timeline, forms, goals, work log.
+- Limits inside built features: report history is the first 100 timeline events per issue, and only Status has
+  field history on GitHub (velocity uses each item's current Sprint); PDFs show a file card, not a preview.
+
+## Tests (main session's clean run at 53edf52)
+
+- Typecheck (`pnpm -r typecheck`): 0 errors.
+- Unit: shared 154, app 226, worker 318, all passing.
+- Playwright: 230 passed, 0 failed; 125 visual screenshot tests (`@visual`) skipped by default.
 
 ## parity.py output
 
 ```
-Parity: 79.5 / 100
+Parity: 93.8 / 100
 
-features 79.5  (102 counted, must-haves 38 of 44 done)
-
-Not shippable yet: 6 must-have features are not done.
+features 93.8  (191 counted, must-haves 45 of 45 done)
 
 By area, weakest first
-- integrations                   0.0  (1 features)
-- settings                      40.0  (3 features)
-- releases                      50.0  (3 features)
-- navigation                    50.0  (1 features)
-- bulk                          50.0  (1 features)
-- search                        61.1  (5 features)
-- workflow                      64.3  (7 features)
-- backlog                       71.4  (9 features)
-- boards                        72.2  (4 features)
-- work items                    80.2  (28 features)
-- comments                      81.2  (4 features)
-- sprints                       89.3  (5 features)
-- board                         91.4  (16 features)
-- links                         91.7  (3 features)
-- ux                            91.7  (3 features)
+- automation                    50.0  (1 features)
+- reports                       60.0  (5 features)
+- notifications                 81.2  (5 features)
+- search                        81.8  (15 features)
+- comments                      87.5  (4 features)
+- settings                      88.5  (8 features)
+- workflow                      90.0  (8 features)
+- list                          90.0  (8 features)
+- bulk                          90.9  (7 features)
+- links                         92.9  (4 features)
+- boards                        95.0  (5 features)
+- work items                    95.3  (45 features)
+- board                         95.7  (23 features)
+- navigation                    96.2  (8 features)
 - spaces                       100.0  (2 features)
-- board settings               100.0  (2 features)
-- list                         100.0  (1 features)
+- board settings               100.0  (4 features)
+- backlog                      100.0  (15 features)
+- sprints                      100.0  (10 features)
+- releases                     100.0  (3 features)
 - components                   100.0  (1 features)
-- notifications                100.0  (2 features)
-- realtime                     100.0  (1 features)
+- realtime                     100.0  (2 features)
+- integrations                 100.0  (4 features)
+- ux                           100.0  (3 features)
+- fields                       100.0  (1 features)
 
 Missing, in build order
-- [must] backlog: Multi-select in the backlog; send to sprint / top / bottom, partial  (cmd/shift-click and Move to sprint work (e2e F12-H1 and F12-H2); missing: send to top / bottom of the backlog; dragging several selected rows)
-- [must] boards: Create a Kanban board, partial  (built (template kanban in create space; board shows all items); missing: no e2e or Worker test of a Kanban space and not in the real-GitHub smoke run)
-- [must] search: Basic search with field pickers, partial  (Words search works (search page; real-GitHub search); missing: field pickers on the search page (the board Filter menu covers loaded items only))
-- [must] sprints: Edit or delete a future sprint, partial  (built (sprint menu Edit and Delete; PATCH and DELETE /sprints); missing: no unit or e2e test and not in the real-GitHub smoke run)
-- [must] work items: Copy link and key, partial  (Copy link button in the item view; missing: no copy key action and no test of either)
-- [must] work items: Priority (Highest / High / Medium / Low / Lowest; customizable), partial  (setting priority works (e2e F06-H8 and LV-H1); missing: no screen to customize the priority list (only PUT /priorities in the Worker))
-- [should] backlog: Kanban backlog (optional per board), no
-- [should] integrations: Development panel (linked branches / PRs / commits), no  (native GitHub data)
-- [should] workflow: Workflow transitions (allowed moves between statuses), no  (not enforced in the status menu or drop zones (build-log))
-- [should] backlog: Edit estimates inline in the backlog, partial  (inline points edit exists in the List view (e2e LV-H1); missing: backlog rows show points read-only)
-- [should] backlog: Epic panel in the backlog (filter by epic), partial  (filter by epic works through the Filter menu (e2e F11-H5); missing: the epic side panel)
-- [should] bulk: Bulk edit (status / assignee / labels / sprint / priority), partial  (throttled; sprint / priority / assignee through /batch (e2e F12-H1 and F12-H2; batch.test.ts); missing: bulk status and labels)
-- [should] navigation: Keyboard shortcuts (create / next / previous / watch / search), partial  (c (e2e F08-H2) / search and ? help built; missing: next / previous / watch shortcuts)
-- [should] releases: Fix version, partial  (GitHub milestone (one per issue); set in the create form; missing: not editable in the item view at HEAD (UX worker is adding it))
-- [should] settings: Manage labels, partial  (labels are created from the label picker (e2e F08-H3); missing: no page to rename / recolour / delete labels)
-- [should] settings: Manage the priority list, partial  (Worker PUT /priorities with REV-08 test; missing: no settings screen)
-- [should] work items: Components, partial  (labels with a component: prefix; lead kept in config; set in the create form and the Components page (releases.test.ts); missing: not editable in the item view at HEAD (UX worker is adding it))
-- [should] work items: Delete a work item, partial  (GitHub lets only admins delete; others close as not planned; built (item Details Delete); missing: no test)
-- [should] work items: Due date, partial  (built (create form and item Details; card shows overdue); missing: no test sets or filters a due date)
-- [should] work items: Flag / unflag with an optional comment, partial  (label flagged; flag and unflag tested (e2e F10-H2); missing: the optional comment)
-- [could] board: Card colors by type / priority / assignee / query, no
-- [could] board: Card layout: choose up to 3 extra fields, no
-- [could] board: Days-in-column indicator, no  (needs status-change times from the GitHub timeline)
-- [could] boards: Board created from a saved filter, no
+- [should] work items: Child item table with progress and columns, partial  (children listed with an N of M done progress bar and done ones struck through (ItemView.svelte); missing: choosing the table's columns (status / assignee / priority))
+- [could] board: Card covers (image on the card), no  (first image attachment as cover)
+- [could] board: Days-in-column indicator, no  (needs status-change times from the GitHub timeline (reports history route could feed it))
+- [could] bulk: Bulk move to another space, no  (transfer route per item through /batch)
 - [could] comments: Link to a single comment, no
-- [could] releases: Affects version, no  (no native field; label or leave out)
-- [could] search: Filter email subscriptions, no
-- [could] search: Shared filters, no
-- [could] settings: Manage work types, no  (types are fixed (work-types.test.ts covers the fixed five only))
-- [could] work items: Attachments, no  (no GitHub upload API; commit to a repo branch)
-- [could] work items: Clone a work item, no
-- [could] work items: Convert a subtask to an item and back, no
-- [could] work items: Votes, no  (GitHub +1 reaction)
-- [could] work items: Watcher list, no
-- [could] workflow: Global transitions (any status to X), no
-- [could] workflow: Separate workflow per work type, no
+- [could] list: Manual rank by dragging list rows, no  (POST /items/:iid/rank)
+- [could] notifications: Email notifications, no  (needs an email provider; GitHub already emails participants)
+- [could] reports: Working days for sprints, no  (now in scope with reports; reports count calendar days)
+- [could] search: Filter email subscriptions, no  (needs an email provider)
+- [could] search: JQL functions standardWorkTypes / subtaskWorkTypes / componentsLeadByUser, no
+- [could] search: JQL version functions (released / unreleased / latest / earliest), no  (from milestones)
+- [could] settings: Custom space templates, no  (saved config presets used by create space)
+- [could] work items: Configure field layout per work type, no  (board config per type)
+- [could] work items: Find a field in the item view, no
+- [could] work items: Pin a field to the top of the item view, no  (per-user setting)
 - [could] workflow: Transition screen that asks for fields, no
-- [could] backlog: Version panel in the backlog, partial  (filter by version works through the Filter menu; missing: the version side panel)
-- [could] comments: Reactions on comments, partial  (Worker reactions route only; missing: no UI and no test)
-- [could] links: Link: relates to / clones / causes, partial  (Worker POST /items/:iid/relates (native relates to) and the item view lists Related; missing: no UI to add one; no clones / causes; no test)
-- [could] ux: Dark mode, partial  (dark tokens built (prefers-color-scheme and data-theme); missing: no theme switch and no test)
-- [could] work items: Move an item to another space (repo), partial  (Worker transfer route only (GitHub transferIssue); missing: no UI and no test)
+- [could] automation: Automation rules, partial  (Automation screen: PR opened / merged rules and smart commits as a consenting admin with a log (bc01a04 and 3745860); automation.test.ts; missing: a general rule builder (trigger / condition / action))
+- [could] boards: Board created from a saved filter, partial  (board query (Board.filter) limits a board to matching items (912dc4b; board-round3.spec.ts); missing: pick a saved filter to create a board from)
+- [could] links: Link: relates to / clones / causes, partial  (relates to with UI (e0ed621; item-features.spec.ts); Clone and Split create a related item; missing: a causes link type)
+- [could] navigation: Keyboard field edits for the selected item (status / parent / sprint / due / labels / priority / link), partial  (s / l / p / w / a / i and . actions menu (6664f6f); missing: direct keys for parent / sprint / due / link)
+- [could] notifications: Per-space notification rules (event to recipients), partial  (per-user prefs exist; missing: space-level rules)
+- [could] reports: Dashboards, partial  (Reports tab gives summary tiles and charts per space; missing: configurable dashboards with gadgets)
+- [could] reports: Reports (burndown / velocity), partial  (Reports tab: velocity per sprint / cycle time / cumulative flow / created vs resolved (e46cd23); shared reports.test.ts; e2e reports.spec.ts; missing: sprint burndown chart)
+- [could] search: JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed, partial  (description / comment / creator / resolved / linked / votes work (a45fd4d and f04cde2); missing: space / link type / hierarchy level / lastViewed)
+- [could] search: JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic, partial  (fields watcher / linked / parentEpic / votes cover the same ground (7b23e87 and f813e86); missing: the function forms)
+- [could] settings: Manage work types, partial  (custom label work types with a level on the Fields screen (b05d848; work-types-custom.test.ts); missing: icons and native GitHub issue type creation (needs org admin))
+- [could] workflow: Workflow rules (restrict who moves / require a field / assign on move), partial  (restricted transitions per status and work type are enforced; missing: who-can-move / required field / assign on move rules)
 
 Left out on purpose (not scored)
 - Calendar view: excluded by the user
 - Timeline / roadmap: excluded by the user
-- Reports (burndown / velocity): excluded by the user
-- Dashboards: excluded by the user
 - Forms: excluded by the user
 - Goals: excluded by the user
 - Work log / time tracking: excluded by the user
 - Comment visibility limited to a group or role: GitHub comments are visible to everyone with repo access
 - Permission and notification schemes: GitHub repo roles replace them
-- Automation rules: not board or issue management; maybe later
 - Marketplace apps and Confluence / Bitbucket integration: the original's partner ecosystem
 - Atlassian AI features: owned by the original
+- Customize the resolution list: GitHub state_reason is a fixed set
+- Security level / classification / redaction / custom emojis: no per-issue visibility or custom reactions on GitHub
+- Filter RSS feed and admin management of others' filters: no org-level filter admin; low value
+- Restrict access to a work type: access comes from GitHub repo roles
+- Add people to the space: managed on GitHub repo access
+- Security vulnerabilities panel: partner feature; out of scope
 
 Yours, not in the original (not scored)
 - Sign in with GitHub (OAuth app through the Go backend)
@@ -130,4 +156,12 @@ Yours, not in the original (not scored)
 - Linked pull request moves the item's status automatically
 - Permissions taken from GitHub repo roles
 - Import from a Jira CSV export
+- MCP server for AI agents (OAuth 2.1 with PKCE / scopes / space allow-list / audit)
+- MCP read tools (items / search / spaces / sprints / comments; 23 tools)
+- MCP write tools (create / edit / move / comment / bulk; 38 tools)
+- MCP admin tools (space / board / workflow settings; 15 tools)
+- MCP report tools (velocity / cycle time / time in status / workload / cumulative flow)
+- Connected apps page (grants / scopes / spaces / last use / audit / revoke)
+- API rate limits with a friendly 429 message
+- Token-shaped text redacted from API errors and MCP results
 ```

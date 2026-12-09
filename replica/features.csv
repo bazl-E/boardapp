@@ -1,209 +1,221 @@
 feature,area,priority,original,clone,notes
-Sign in with GitHub (OAuth app through the Go backend),auth,must,no,yes,new for this app; scopes repo + project + read:org; worker/test/auth.test.ts; real-GitHub smoke run
+Sign in with GitHub (OAuth app through the Go backend),auth,must,no,yes,new for this app; scopes repo + project + read:org; worker/test/auth.test.ts; real-GitHub smoke run; 7-day idle and 30-day absolute sessions (security.test.ts)
 Connect repos and choose which ones a space uses,spaces,must,no,yes,new for this app; create space (up to 10 repos) in worker/test/spaces.test.ts; real-GitHub smoke run
 Space with a key prefix (APP-123 style keys),spaces,must,yes,yes,key = configured prefix + GitHub issue number; shared/test/keys.test.ts; REV-23 key conflict test
 Space list and switcher,spaces,must,yes,yes,e2e states ST-1 and ST-5; GET /spaces in spaces.test.ts
 Create a Scrum board,boards,must,yes,yes,creates a GitHub Project with Status / Priority / Sprint / Estimate fields; POST /spaces steps in spaces.test.ts; real-GitHub smoke run
-Create a Kanban board,boards,must,yes,partial,built (template kanban in create space; board shows all items); missing: no e2e or Worker test of a Kanban space and not in the real-GitHub smoke run
+Create a Kanban board,boards,must,yes,yes,template kanban in create space; e2e KB-1 (settings-iv.spec.ts) creates a Kanban space and uses its board; board-round3 KB specs
 Board spanning several repos,boards,should,yes,yes,a GitHub Project can hold issues from many repos; multi-repo keys and versions in notify.test.ts and user.test.ts; REV-24 repo cap
-Board created from a saved filter,boards,could,yes,no,
+Board created from a saved filter,boards,could,yes,partial,board query (Board.filter) limits a board to matching items (912dc4b; board-round3.spec.ts); missing: pick a saved filter to create a board from
 Drag a card between columns to change status,board,must,yes,yes,updateProjectV2ItemFieldValue with optimistic UI; e2e F06-H2 and F06-N1; real-GitHub status moves
 Column holding several statuses with a drop zone per status,board,should,yes,yes,e2e F06-E2; logic.test.ts resolveDropStatus; zones are lost in swimlane mode
 Drag to reorder cards in a column (rank),board,must,yes,yes,updateProjectV2ItemPosition; e2e F06-H3; contract.test.ts rank; real-GitHub rank
 Swimlanes by assignee,board,should,yes,yes,e2e SL-H1; swimlanes.test.ts
 Swimlanes by epic (parent),board,should,yes,yes,swimlanes.test.ts epic lanes
 Swimlanes by query,board,could,yes,yes,swimlanes.test.ts query lanes
-Custom filters with defaults Only my items and Recently updated,board,must,yes,yes,e2e F11-H3 and F11-H7 and F03-H5; Recently updated has no dedicated test
+Custom filters with defaults Only my items and Recently updated,board,must,yes,yes,e2e F11-H3 and F11-H7 and F03-H5; Recently updated in quick-recent.spec.ts
 Assignee avatar filter on the board (filter by user),board,must,yes,yes,e2e F11-H2
-Filter menu on board and backlog: work type / label / priority / epic / status / component / version / sprint / flagged / due date,board,must,yes,yes,runs in the browser over the loaded items; e2e F11-H4 to F11-H6; shared/test/filters.test.ts
+Filter menu on board and backlog: work type / label / priority / epic / status / component / version / sprint / flagged / due date,board,must,yes,yes,Filter popover (Basic / Advanced / Query); e2e F11-H4 to F11-H6 and toolbar.spec.ts; shared/test/filters.test.ts
 Text search on the board,board,must,yes,yes,e2e F11-H1 and F11-E1
 Card shows key / type / priority / assignee / estimate / labels,board,must,yes,yes,Card.svelte; e2e board and filter specs read card labels
-Card layout: choose up to 3 extra fields,board,could,yes,no,
-Card colors by type / priority / assignee / query,board,could,yes,no,
-Days-in-column indicator,board,could,yes,no,needs status-change times from the GitHub timeline
+Card layout: choose up to 3 extra fields,board,could,yes,yes,board settings Cards section incl. custom fields (912dc4b and 1cdf4eb); board-cards unit tests; board-round3.spec.ts
+Card colors by type / priority / assignee / query,board,could,yes,yes,card.colors in board settings; board-cards unit tests; board-round3.spec.ts
+Days-in-column indicator,board,could,yes,no,needs status-change times from the GitHub timeline (reports history route could feed it)
 Flagged cards highlighted,board,should,yes,yes,Card.svelte flagged style; e2e F10-H2 and F11-H4
 WIP limits (min and max) per column with warning colors,board,should,yes,yes,visual warning only; e2e F06-E1 and F03-H4 and F03-E3
-Configure columns: add / rename / delete / reorder,board settings,must,yes,yes,board settings Columns section; e2e F03-H3 (rename) and F03-H1; add / delete / drag reorder have no dedicated test
-Map statuses to columns with an unmapped-statuses panel,board settings,must,yes,yes,e2e F03-H1; Unmapped statuses panel in settings/board
+Configure columns: add / rename / delete / reorder,board settings,must,yes,yes,board settings Columns section; e2e F03-H3 (rename) and F03-H1 (drag)
+Map statuses to columns with an unmapped-statuses panel,board settings,must,yes,yes,e2e F03-H1; Unmapped statuses strip in settings/board
 Create custom statuses (In Review / Ready for Testing...),workflow,must,yes,yes,Status field options; always resend existing option ids; spaces.test.ts; e2e F03-H1 and F03-H2; real-GitHub custom status keeping ids
 Status category (To do / In progress / Done),workflow,must,yes,yes,moving to a Done-category status closes the GitHub issue; items.test.ts; real-GitHub close and reopen
-Workflow transitions (allowed moves between statuses),workflow,should,yes,no,not enforced in the status menu or drop zones (build-log)
-Global transitions (any status to X),workflow,could,yes,no,
+Workflow transitions (allowed moves between statuses),workflow,should,yes,yes,Workflow screen (free or restricted from-to grid); enforced in drags / status menu / Worker (409 workflow_blocked); workflow.test.ts; space-round3 and board-round3 e2e
+Global transitions (any status to X),workflow,could,yes,yes,Any status row in the workflow grid (workflow.global); workflow.test.ts
 Deleting a status asks where to move its items,workflow,must,yes,yes,e2e F03-E1; spaces.test.ts PUT statuses and REV-02
 Transition screen that asks for fields,workflow,could,yes,no,
-Separate workflow per work type,workflow,could,yes,no,
+Separate workflow per work type,workflow,could,yes,yes,workflow.byType; allowedTargets per work type; workflow.test.ts; space-round3 e2e
 Scrum backlog as a ranked list,backlog,must,yes,yes,e2e F06-H0 and F04-H2
 Create a sprint,sprints,must,yes,yes,GitHub Project iteration; e2e F04-H1; sprints-live.test.ts; real-GitHub sprint create
 Drag items into and out of sprints,backlog,must,yes,yes,e2e F04-H1
-Multi-select in the backlog; send to sprint / top / bottom,backlog,must,yes,partial,cmd/shift-click and Move to sprint work (e2e F12-H1 and F12-H2); missing: send to top / bottom of the backlog; dragging several selected rows
+Multi-select in the backlog; send to sprint / top / bottom,backlog,must,yes,yes,cmd/shift-click; Send to top / bottom (BW e2e in backlog-wave2.spec.ts); drag several selected rows (65f5fbb)
 Inline create in the backlog,backlog,must,yes,yes,e2e F08-H5
-Edit estimates inline in the backlog,backlog,should,yes,partial,inline points edit exists in the List view (e2e LV-H1); missing: backlog rows show points read-only
-Epic panel in the backlog (filter by epic),backlog,should,yes,partial,filter by epic works through the Filter menu (e2e F11-H5); missing: the epic side panel
-Version panel in the backlog,backlog,could,yes,partial,filter by version works through the Filter menu; missing: the version side panel
+Edit estimates inline in the backlog,backlog,should,yes,yes,Row.svelte inline estimate (BW-7 fix; backlog-wave2.spec.ts)
+Epic panel in the backlog (filter by epic),backlog,should,yes,yes,epic panel with create / drop-on-epic to set parent / click to filter (053e363 and 65f5fbb); backlog-wave2.spec.ts
+Version panel in the backlog,backlog,could,yes,yes,version panel in the backlog (053e363); backlog-wave2.spec.ts
 Sprint header with item count and estimate total,backlog,should,yes,yes,e2e F06-H0
 Start sprint dialog (name / dates / goal),sprints,must,yes,yes,goal and state kept in board config; e2e F05-H1 and F05-E1 and F05-E2; real-GitHub sprint start
-One active sprint at a time (parallel sprints optional),sprints,should,yes,yes,start refuses while another is active (sprints-live.test.ts and mock-api.test.ts); parallel sprints not offered
+One active sprint at a time (parallel sprints optional),sprints,should,yes,yes,start refuses while another is active (sprints-live.test.ts); parallel sprints as a board setting with a sprint picker (b9b28c5; board-round3.spec.ts)
 Complete sprint: open items go to backlog / future sprint / new sprint,sprints,must,yes,yes,bulk update throttled to 80 writes a minute; e2e F07-H1 and F07-H2 and REV-02; real-GitHub sprint complete
-Edit or delete a future sprint,sprints,must,yes,partial,built (sprint menu Edit and Delete; PATCH and DELETE /sprints); missing: no unit or e2e test and not in the real-GitHub smoke run
-Kanban backlog (optional per board),backlog,should,yes,no,
+Edit or delete a future sprint,sprints,must,yes,yes,sprint menu Edit and Delete with the in-app confirm dialog; e2e in settings-iv.spec.ts; sprint-iterations.test.ts
+Kanban backlog (optional per board),backlog,should,yes,yes,board setting Use a backlog; KanbanBacklog.svelte; kanban unit tests; e2e KB-1 / KB-2 in board-round3.spec.ts
 Quick create (title / type / space),work items,must,yes,yes,e2e F08-H1 and F08-H2; real-GitHub create of every work type
 Full create form with all fields,work items,must,yes,yes,e2e F08-H3 and F08-H6 and F08-H7 (Jira field order)
 Create-another toggle,work items,could,yes,yes,e2e F08-E2
 Work item view as a side panel,work items,must,yes,yes,e2e F06-H4
-Work item full page with a shareable URL,work items,must,yes,yes,e2e F06-H12 and ST-4; contract.test.ts item by number
+Work item full page with a shareable URL,work items,must,yes,yes,e2e F06-H12 and ST-4 and SH-4 (/browse/KEY); contract.test.ts item by number
 Inline edit of title and description (Markdown),work items,must,yes,yes,GitHub stores Markdown; e2e F06-H5 and F06-E3 and F06-H6
-Change status from the work item view,work items,must,yes,yes,e2e F06-H7
+Change status from the work item view,work items,must,yes,yes,e2e F06-H7; menu offers only allowed workflow moves
 Assign / unassign / assign to me,work items,must,yes,yes,GitHub allows several assignees; the first is shown as primary; e2e F06-H8
-Reporter shown,work items,must,yes,yes,the issue author; item Details panel; e2e F08-H6 checks the create form field
-Priority (Highest / High / Medium / Low / Lowest; customizable),work items,must,yes,partial,setting priority works (e2e F06-H8 and LV-H1); missing: no screen to customize the priority list (only PUT /priorities in the Worker)
+Reporter shown,work items,must,yes,yes,the issue author from GitHub (f04cde2); item Details panel
+Priority (Highest / High / Medium / Low / Lowest; customizable),work items,must,yes,yes,Priorities screen (settings/priorities) with default priority; e2e settings-iv.spec.ts and PR-3; REV-08
 Labels: add / remove / create,work items,must,yes,yes,GitHub labels; e2e F08-H3 and F06-H8; real-GitHub labels
 Work types: epic / story / task / bug / subtask,work items,must,yes,yes,GitHub issue types (personal accounts since 2026-11-11); work-types.test.ts; real-GitHub hybrid work types
 Parent and child (epic > story > subtask),work items,must,yes,yes,GitHub sub-issues: 100 children and 8 levels; e2e F09-H1 and F08-H7; real-GitHub item detail with children
-Convert a subtask to an item and back,work items,could,yes,no,
-Story point estimate,work items,must,yes,yes,e2e F06-H8 and LV-H1
-Due date,work items,should,yes,partial,built (create form and item Details; card shows overdue); missing: no test sets or filters a due date
-Components,work items,should,yes,partial,labels with a component: prefix; lead kept in config; set in the create form and the Components page (releases.test.ts); missing: not editable in the item view at HEAD (UX worker is adding it)
-Fix version,releases,should,yes,partial,GitHub milestone (one per issue); set in the create form; missing: not editable in the item view at HEAD (UX worker is adding it)
-Affects version,releases,could,yes,no,no native field; label or leave out
-Flag / unflag with an optional comment,work items,should,yes,partial,label flagged; flag and unflag tested (e2e F10-H2); missing: the optional comment
+Convert a subtask to an item and back,work items,could,yes,yes,item ... menu Convert to sub-task / Convert to item (729f83b); item-round3.spec.ts
+Story point estimate,work items,must,yes,yes,e2e F06-H8 and LV-H1; hidden when estimation is off
+Due date,work items,should,yes,yes,create form and item Details; card shows overdue; e2e IV-6 sets and clears a due date
+Components,work items,should,yes,yes,labels with a component: prefix; lead kept in config; editable in item Details (keyboard.spec.ts KB-3); releases.test.ts
+Fix version,releases,should,yes,yes,GitHub milestone (one per issue); create form and item Details (KB-3 selects Fix versions)
+Affects version,releases,could,yes,yes,affects:<version> labels in item Details (543f8f1); item-round3.spec.ts
+Flag / unflag with an optional comment,work items,should,yes,yes,label flagged plus optional comment (e0ed621); e2e F10-H2 and item-features.spec.ts
 Link: blocks / is blocked by,links,must,yes,yes,GitHub issue dependencies; e2e F10-H1; real-GitHub blocked-by
 Link: duplicates,links,should,yes,yes,close as duplicate; e2e F06-H11
-Link: relates to / clones / causes,links,could,yes,partial,Worker POST /items/:iid/relates (native relates to) and the item view lists Related; missing: no UI to add one; no clones / causes; no test
+Link: relates to / clones / causes,links,could,yes,partial,relates to with UI (e0ed621; item-features.spec.ts); Clone and Split create a related item; missing: a causes link type
 Comments: add / edit / delete,comments,must,yes,yes,e2e F06-H9 and F06-E4; real-GitHub comments
 @mentions in comments,comments,must,yes,yes,GitHub notifies natively; MarkdownEditor autocomplete; notify.test.ts mentions
-Reactions on comments,comments,could,yes,partial,Worker reactions route only; missing: no UI and no test
+Reactions on comments,comments,could,yes,yes,add and remove own reaction (b9afdec); e2e IV-2; worker unreact test
 Link to a single comment,comments,could,yes,no,
-Activity: comments and history tabs,work items,should,yes,yes,GitHub timeline; status is the only project field with history; real-GitHub status timeline; mock-api.test.ts history
-Watch / unwatch an item,work items,should,yes,yes,stored in our backend; user.test.ts watch and REV-01
-Watcher list,work items,could,yes,no,
-Votes,work items,could,yes,no,GitHub +1 reaction
-Attachments,work items,could,yes,no,no GitHub upload API; commit to a repo branch
+Activity: comments and history tabs,work items,should,yes,yes,GitHub timeline; All / Comments / History; real-GitHub status timeline; mock-api.test.ts history
+Watch / unwatch an item,work items,should,yes,yes,stored in our backend; user.test.ts watch and REV-01; key w
+Watcher list,work items,could,yes,yes,watcher list with add and remove (8a5fd5d); items-social.test.ts; e2e IR-9
+Votes,work items,could,yes,yes,GitHub +1 reaction (PUT / DELETE /items/:iid/vote); items-social.test.ts; item-round3.spec.ts
+Attachments,work items,could,yes,yes,files on the boardapp-attachments orphan branch with a file proxy; upload / delete / paste; attachments.test.ts; e2e attachments.spec.ts
+Clone a work item,work items,could,yes,yes,item ... menu Clone (729f83b); unit tests for copy bodies; item-round3.spec.ts
+Move an item to another space (repo),work items,could,yes,yes,Move to another repository in the item view (e0ed621; GitHub transferIssue); item-features.spec.ts
+Delete a work item,work items,should,yes,yes,GitHub lets only admins delete; others close as not planned; item-features.spec.ts delete (admin)
+Copy link and key,work items,must,yes,yes,Share menu Copy link and Copy key; e2e SH-4
 Resolution (Done / Won't do / Duplicate),work items,should,yes,yes,GitHub state_reason; e2e F06-H10 and F06-H11
-Clone a work item,work items,could,yes,no,
-Move an item to another space (repo),work items,could,yes,partial,Worker transfer route only (GitHub transferIssue); missing: no UI and no test
-Delete a work item,work items,should,yes,partial,GitHub lets only admins delete; others close as not planned; built (item Details Delete); missing: no test
-Copy link and key,work items,must,yes,partial,Copy link button in the item view; missing: no copy key action and no test of either
 List view (table) with inline editing,list,should,yes,yes,e2e LV-H1 to LV-H3 and LV-E1; list.test.ts
-Keyboard shortcuts (create / next / previous / watch / search),navigation,should,yes,partial,c (e2e F08-H2) / search and ? help built; missing: next / previous / watch shortcuts
-Basic search with field pickers,search,must,yes,partial,Words search works (search page; real-GitHub search); missing: field pickers on the search page (the board Filter menu covers loaded items only)
+Keyboard shortcuts (create / next / previous / watch / search),navigation,should,yes,yes,c / j / k / n / p / o / e / w / l / p / s and ? help; e2e keyboard.spec.ts and board-round3.spec.ts; view-keys unit tests
+Basic search with field pickers,search,must,yes,yes,Filter popover field pickers on the search page (0fca3df); search-wave2.spec.ts; real-GitHub words search
 Query-language search (JQL-like),search,should,yes,yes,our own syntax translated to GitHub search plus client-side filtering; shared/test/query.test.ts and worker/test/search.test.ts
 Saved filters (personal),search,should,yes,yes,e2e SF-H1 and SF-E1; saved-filters.test.ts; user.test.ts
-Shared filters,search,could,yes,no,
-Filter email subscriptions,search,could,yes,no,
-Bulk edit (status / assignee / labels / sprint / priority),bulk,should,yes,partial,throttled; sprint / priority / assignee through /batch (e2e F12-H1 and F12-H2; batch.test.ts); missing: bulk status and labels
+Shared filters,search,could,yes,yes,share a filter with a space (config.sharedFilters) and Shared in your spaces list (9b60697); filters-round3.spec.ts
+Filter email subscriptions,search,could,yes,no,needs an email provider
+Bulk edit (status / assignee / labels / sprint / priority),bulk,should,yes,yes,throttled /batch; bulk status and labels with a review step (e2e BW-5); F12-H1 and F12-H2; batch.test.ts
 Releases: create / edit / release / archive,releases,could,yes,yes,GitHub milestones; releases.test.ts; user.test.ts versions
 Components management page,components,could,yes,yes,releases.test.ts components; user.test.ts component create
-Manage the priority list,settings,should,yes,partial,Worker PUT /priorities with REV-08 test; missing: no settings screen
-Manage work types,settings,could,yes,no,types are fixed (work-types.test.ts covers the fixed five only)
-Manage labels,settings,should,yes,partial,labels are created from the label picker (e2e F08-H3); missing: no page to rename / recolour / delete labels
+Manage the priority list,settings,should,yes,yes,settings/priorities screen (85504b9) with set default; e2e settings-iv.spec.ts and PR-3
+Manage work types,settings,could,yes,partial,custom label work types with a level on the Fields screen (b05d848; work-types-custom.test.ts); missing: icons and native GitHub issue type creation (needs org admin)
+Manage labels,settings,should,yes,yes,settings/labels screen rename / recolour / delete (85504b9); e2e settings-iv.spec.ts
 In-app notification inbox,notifications,should,yes,yes,e2e NB-H1; notifications.test.ts; user.test.ts
 Browser push notifications,notifications,should,no,yes,new for this app; Web Push from the Worker; webpush.test.ts and notify.test.ts; no real push service tried
 Per-user notification settings,notifications,should,yes,yes,settings/notifications page; notifications.test.ts prefs; user.test.ts prefs
 Live board updates,realtime,must,yes,yes,WebSocket hints plus GET /changes polling for personal-account projects; e2e REV-04 and REV-13; live-sync.test.ts; sprints-live.test.ts
-Linked pull request moves the item's status automatically,integrations,should,no,no,new for this app
-Development panel (linked branches / PRs / commits),integrations,should,yes,no,native GitHub data
+Linked pull request moves the item's status automatically,integrations,should,no,yes,new for this app; Automation screen PR opened / merged rules; runs only as a consenting admin; automation.test.ts; space-round3 e2e
+Development panel (linked branches / PRs / commits),integrations,should,yes,yes,linked PRs and branches plus deployments in the item view (d95d574 and 0a94613); development.test.ts
 Permissions taken from GitHub repo roles,permissions,must,no,yes,read-only users can view and comment only; viewerPermission and canWrite; import.test.ts and sprints-live.test.ts and REV-01 / REV-03; not tried with a real read-only user
-Empty / loading / error / no-permission states on every screen,ux,must,yes,yes,e2e states ST-1 to ST-7
-Mobile-friendly layout,ux,should,yes,yes,e2e ST-6 and ST-6b
-Dark mode,ux,could,yes,partial,dark tokens built (prefers-color-scheme and data-theme); missing: no theme switch and no test
-Import from a Jira CSV export,migration,could,no,no,the user's own exported data
+Empty / loading / error / no-permission states on every screen,ux,must,yes,yes,e2e states ST-1 to ST-7; in-app confirm dialog replaces native confirm() (4d3c37c)
+Mobile-friendly layout,ux,should,yes,yes,e2e ST-6 and ST-6b; UI polish pass at 375 px (ui-review.md); filters page still scrolls a few px sideways at 375
+Dark mode,ux,could,yes,yes,theme switch in the avatar menu (85504b9); e2e settings-iv.spec.ts theme switch
+Import from a Jira CSV export,migration,could,no,yes,new for this app; settings/import with column and login mapping / preview / throttled resumable import (d2759b6); csv-import unit tests; e2e SP3-I1
 Calendar view,out of scope,could,yes,skip,excluded by the user
 Timeline / roadmap,out of scope,could,yes,skip,excluded by the user
-Reports (burndown / velocity),out of scope,could,yes,skip,excluded by the user
-Dashboards,out of scope,could,yes,skip,excluded by the user
+Reports (burndown / velocity),reports,could,yes,partial,Reports tab: velocity per sprint / cycle time / cumulative flow / created vs resolved (e46cd23); shared reports.test.ts; e2e reports.spec.ts; missing: sprint burndown chart
+Dashboards,reports,could,yes,partial,Reports tab gives summary tiles and charts per space; missing: configurable dashboards with gadgets
 Forms,out of scope,could,yes,skip,excluded by the user
 Goals,out of scope,could,yes,skip,excluded by the user
 Work log / time tracking,out of scope,could,yes,skip,excluded by the user
 Comment visibility limited to a group or role,comments,could,yes,skip,GitHub comments are visible to everyone with repo access
 Permission and notification schemes,admin,could,yes,skip,GitHub repo roles replace them
-Automation rules,automation,could,yes,skip,not board or issue management; maybe later
+Automation rules,automation,could,yes,partial,Automation screen: PR opened / merged rules and smart commits as a consenting admin with a log (bc01a04 and 3745860); automation.test.ts; missing: a general rule builder (trigger / condition / action)
 Marketplace apps and Confluence / Bitbucket integration,integrations,could,yes,skip,the original's partner ecosystem
 Atlassian AI features,ai,could,yes,skip,owned by the original
-Edit space details (name / key / avatar / description),settings,should,yes,partial,space name set at create; missing: settings page to edit; key change only rewrites the prefix (GitHub numbers stay)
-Delete or archive a space,settings,should,yes,no,remove our space config and keep the GitHub Project and issues; no DELETE /spaces route today
-Copy an existing board,boards,could,yes,no,duplicate board config (columns / swimlanes / quick filters / card layout) into another space
-Edit the board query (which items a board shows),board settings,could,yes,no,query stored on the board config and evaluated with shared/src/query; pairs with Board created from a saved filter
-Kanban sub-filter: hide done items older than N days,board,should,yes,no,check closedAt of Done-category items; board config field
-Estimation statistic: story points / item count / none,board settings,should,yes,partial,config.estimation has points and none; missing: item count and a settings control
-Swimlanes by stories (subtasks under their parent),board,should,yes,no,lane per parent from sub-issues; swimlanes.ts has assignee / epic / query only
-Collapse and expand swimlanes and columns,board,could,yes,partial,board page keeps a collapsed set; missing: collapse all and column collapse
+Edit space details (name / key / avatar / description),settings,should,yes,yes,settings/details (677fa0a); Rename space in the space menu; key change rewrites the prefix only; space-admin.test.ts; space-round3 e2e
+Delete or archive a space,settings,should,yes,yes,Remove from the app (DELETE /spaces/:sid; GitHub Project and issues kept); space-admin.test.ts; space-round3 e2e
+Copy an existing board,boards,could,yes,yes,Copy to another space in board settings (912dc4b); e2e CO-3
+Edit the board query (which items a board shows),board settings,could,yes,yes,Board.filter evaluated with shared/src/query (912dc4b); board-round3.spec.ts
+Kanban sub-filter: hide done items older than N days,board,should,yes,yes,Board.hideDoneAfterDays (default 14) with Show older toggle (b9b28c5); board-round3.spec.ts
+Estimation statistic: story points / item count / none,board settings,should,yes,yes,estimation enum points / count / none; estimation toggle hides points everywhere (43173d1); sprint headers count items
+Swimlanes by stories (subtasks under their parent),board,should,yes,yes,swimlanes.ts story mode
+Collapse and expand swimlanes and columns,board,could,yes,yes,collapse a column and Collapse all / Expand all lanes (912dc4b); board-round3.spec.ts
 Card covers (image on the card),board,could,yes,no,first image attachment as cover
-Customize the space navigation (hide tabs),settings,could,yes,no,config list of visible tabs read by the space layout
-Toggle agile features per space (backlog / sprints / estimation / releases),settings,should,yes,partial,template decides today; missing: toggles in settings
+Customize the space navigation (hide tabs),settings,could,yes,yes,tab order and hiding on the Details screen (lib/settings/tabs.ts); space-settings unit tests
+Toggle agile features per space (backlog / sprints / estimation / releases),settings,should,yes,yes,feature toggles on the Details screen; wired through board / backlog / list / item / create (43173d1)
 Subtasks shown on the board with the parent key,board,should,yes,yes,Card.svelte shows the parent
 Sprint header on the board with goal and days remaining,sprints,should,yes,yes,board page daysLeft
-Create work item inline in a board column,board,should,yes,no,inline form at the bottom of the first column
-Card context menu (right-click / More actions),board,should,yes,partial,item view has the . actions menu; missing: on cards and backlog rows
-New backlog item lands under the selected item,backlog,could,yes,no,rank after the selected row
-Inline edit summary / assignee / priority / parent on backlog rows,backlog,should,yes,partial,List view has cell editors; backlog rows are read-only
-Bulk edit modes Add / Find and remove / Replace all / Remove all with a review step,bulk,should,yes,partial,BatchOp labels and assignees support add and remove; missing: the side sheet and review step
-Split a work item,backlog,could,yes,no,create a copy with type / labels / priority / parent; relate both; pick the target sprint
-Sprint workload per assignee,backlog,should,yes,no,avatars with point totals on the sprint header
+Create work item inline in a board column,board,should,yes,yes,Create in the first column (cf8a70b)
+Card context menu (right-click / More actions),board,should,yes,yes,right-click menu on cards (0fca3df) and backlog rows (BW-8)
+New backlog item lands under the selected item,backlog,could,yes,yes,908bd1d; board-round3.spec.ts
+Inline edit summary / assignee / priority / parent on backlog rows,backlog,should,yes,yes,backlog row inline edit (053e363); backlog-wave2.spec.ts
+Bulk edit modes Add / Find and remove / Replace all / Remove all with a review step,bulk,should,yes,yes,BulkBar side sheet with review step for labels and assignees; e2e BW-5
+Split a work item,backlog,could,yes,yes,item ... menu Split with fields and target sprint (729f83b); item-round3.spec.ts
+Sprint workload per assignee,backlog,should,yes,yes,backlog workload panel (lib/backlog/bulk.ts workload)
 Collapse sprint sections in the backlog,backlog,should,yes,yes,backlog page collapsed set
-Drag the divider to move several items into a sprint,backlog,could,yes,no,
-Backlog J / K with details panel and E to edit the estimate,navigation,should,yes,partial,j / k exist (jk.ts); missing: e
-Scope change warning when adding to an active sprint,sprints,could,yes,partial,dragging into the active sprint works; missing: the warning
-Reorder future sprints,sprints,could,yes,no,sprint order in board config
-Reopen a completed sprint,sprints,could,yes,no,sprint state in board config; the GitHub iteration stays
-Delete a completed sprint,sprints,could,yes,no,remove from config; GitHub keeps the iteration
-Edit the parent of a work item,work items,must,yes,yes,ItemView Parent select (setParent)
-Environment field,work items,could,yes,no,GitHub Project text field
-Start date field,work items,could,yes,no,GitHub Project date field
-Custom fields (text / number / date / single select),fields,should,yes,no,GitHub Projects custom fields; read in items scan / edit in Details / create in settings
-Created / updated / resolved dates in the item view,work items,should,yes,partial,updatedAt and createdAt known; missing: resolved (closedAt) in Details
+Drag the divider to move several items into a sprint,backlog,could,yes,yes,backlog divider drag or arrow keys + Enter (908bd1d); board-round3.spec.ts
+Backlog J / K with details panel and E to edit the estimate,navigation,should,yes,yes,j / k (jk.ts) and e (908bd1d); view-keys unit tests
+Scope change warning when adding to an active sprint,sprints,could,yes,yes,toast on drag / move menu / bulk move / divider (fa8b54c and 5b57339)
+Reorder future sprints,sprints,could,yes,yes,Move sprint up / down (b8c190b); sprint-order unit tests
+Reopen a completed sprint,sprints,could,yes,yes,Completed sprints section Reopen sprint (b8c190b); board-round3.spec.ts
+Delete a completed sprint,sprints,could,yes,yes,Delete sprint hides it in config; GitHub iteration kept (b8c190b); board-round3.spec.ts
+Edit the parent of a work item,work items,must,yes,yes,ItemView Parent select (setParent); drop on epic in the backlog
+Environment field,work items,could,yes,yes,bug create form puts it in the description (F08-H6); More fields text field (item-round3.spec.ts)
+Start date field,work items,could,yes,yes,Project date field Start date in Details (543f8f1); items-extra-fields.test.ts
+Custom fields (text / number / date / single select),fields,should,yes,yes,Fields screen create / rename / options / delete (0c1014d) and More fields edit in the item view (c6af7ea); items-custom.test.ts and space-fields.test.ts
+Created / updated / resolved dates in the item view,work items,should,yes,yes,createdAt / updatedAt / closedAt from GitHub in Details (f04cde2)
 Pin a field to the top of the item view,work items,could,yes,no,per-user setting
 Configure field layout per work type,work items,could,yes,no,board config per type
 Find a field in the item view,work items,could,yes,no,
-Child item table with progress and columns,work items,should,yes,partial,children listed; missing: progress bar and status / assignee columns
-Strikethrough for done children and links,work items,could,yes,no,
-Rank from the item view (top / bottom),work items,could,yes,no,POST /items/:iid/rank
-Web links (link a URL to an item),links,could,yes,no,Markdown list section in the body
-Archive a work item,work items,could,yes,no,GitHub archiveProjectV2Item hides it from the board and keeps the issue
-Share a work item with a person (notify),work items,could,yes,partial,ShareMenu copies the link; missing: send to a chosen person (mention or push)
-Attachments: download all / strip or list view / insert existing into description,work items,could,yes,no,attachments list exists (csv Attachments row is stale: code has upload / delete / paste / lightbox)
-Smart links (URL unfurl into a titled chip),work items,could,yes,no,unfurl GitHub and our own item URLs
-Presence: who else is viewing an item,realtime,could,yes,no,through the space WebSocket (space-room.ts)
-Auto-assign to the component lead,work items,could,yes,no,component lead kept in config; apply on create when assignee is empty
+Child item table with progress and columns,work items,should,yes,partial,children listed with an N of M done progress bar and done ones struck through (ItemView.svelte); missing: choosing the table's columns (status / assignee / priority)
+Strikethrough for done children and links,work items,could,yes,yes,8a5fd5d; item-round3.spec.ts
+Rank from the item view (top / bottom),work items,could,yes,yes,item ... menu Rank to top / bottom (729f83b)
+Web links (link a URL to an item),links,could,yes,yes,Web links section kept in the body between markers (de3bf30); unit tests
+Archive a work item,work items,could,yes,yes,archiveProjectV2Item with Undo and a Show archived dialog with Restore (729f83b and fee0677); items-archive.test.ts
+Share a work item with a person (notify),work items,could,yes,yes,Share menu posts an @mention comment (0a94613); share.spec.ts
+Attachments: download all / strip or list view / insert existing into description,work items,could,yes,yes,strip or list view and Insert into description (27fa1aa); Download all as ZIP (282f277); e2e ZIP-1 / ZIP-2 / IR-18
+Smart links (URL unfurl into a titled chip),work items,could,yes,yes,GitHub issue / PR and /browse/KEY links render as chips (de3bf30 and c6a4eed)
+Presence: who else is viewing an item,realtime,could,yes,yes,PUT /items/:iid/presence through the space room (2daf43f); worker presence test
+Auto-assign to the component lead,work items,could,yes,yes,Worker create handler and mock (543f8f1); component lead unit and worker tests
 Customize the resolution list,settings,could,yes,skip,GitHub state_reason is a fixed set
 Security level / classification / redaction / custom emojis,work items,could,yes,skip,no per-issue visibility or custom reactions on GitHub
-JQL WAS / CHANGED predicates (FROM / TO / BY / DURING / BEFORE / AFTER),search,could,yes,partial,WAS and CHANGED parse for history fields; missing: predicates
-JQL functions startOfMonth / endOfMonth / startOfYear / endOfYear,search,should,yes,no,add to FUNCTIONS and resolveDate in shared/src/query
+JQL WAS / CHANGED predicates (FROM / TO / BY / DURING / BEFORE / AFTER),search,could,yes,yes,evaluated from the hits' timeline (4685e55 and 9e553d1); search-history.test.ts; DURING maps to AFTER / BEFORE / ON
+JQL functions startOfMonth / endOfMonth / startOfYear / endOfYear,search,should,yes,yes,a45fd4d; shared query tests
 JQL version functions (released / unreleased / latest / earliest),search,could,yes,no,from milestones
-JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic,search,could,yes,no,watch list and recent views are in our backend; links from the item data
+JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic,search,could,yes,partial,fields watcher / linked / parentEpic / votes cover the same ground (7b23e87 and f813e86); missing: the function forms
 JQL functions standardWorkTypes / subtaskWorkTypes / componentsLeadByUser,search,could,yes,no,
-JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed,search,could,yes,no,text fields via GitHub search in:body / in:comments; resolved = closed date
-Recent work items (recently viewed),navigation,should,yes,no,store last 20 viewed per user in the Worker or localStorage
-For you page (assigned to me / recently viewed / starred),navigation,should,yes,no,home page using GET /search across spaces
-Search results list / detail view switch,search,could,yes,partial,search page lists results; missing: detail view
-Export search results to CSV,search,should,yes,no,build the CSV in the browser
-Bulk edit from search results,bulk,should,yes,no,reuse BulkBar on the search page
+JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed,search,could,yes,partial,description / comment / creator / resolved / linked / votes work (a45fd4d and f04cde2); missing: space / link type / hierarchy level / lastViewed
+Recent work items (recently viewed),navigation,should,yes,yes,recordRecentView in the Worker (d93d6b7 and f04cde2); for-you.spec.ts
+For you page (assigned to me / recently viewed / starred),navigation,should,yes,yes,/for-you (d93d6b7); for-you.spec.ts
+Search results list / detail view switch,search,could,yes,yes,?view=detail (9b60697); filters-round3.spec.ts
+Export search results to CSV,search,should,yes,yes,search page CSV export (0fca3df); search-wave2.spec.ts
+Bulk edit from search results,bulk,should,yes,yes,BulkBar on the search page (0fca3df); search-wave2.spec.ts
 Star a filter,search,should,yes,yes,SaveFilterDialog starred; saved.ts sortFilters
-Copy a filter,search,could,yes,no,
+Copy a filter,search,could,yes,yes,Filters page copy (9b60697); filters-round3.spec.ts
 Filter RSS feed and admin management of others' filters,search,could,yes,skip,no org-level filter admin; low value
-Reorder list columns by drag,list,could,yes,no,
-Hide done items in the list,list,should,yes,no,
+Reorder list columns by drag,list,could,yes,yes,e9d86f3; list-round3.spec.ts
+Hide done items in the list,list,should,yes,yes,e9d86f3; list-round3.spec.ts
 Manual rank by dragging list rows,list,could,yes,no,POST /items/:iid/rank
-Group list rows by a field,list,could,yes,no,
-Show children under parents in the list,list,could,yes,no,
-Inline create a row in the list,list,could,yes,no,
-Copy selected list rows to the clipboard,list,could,yes,no,
+Group list rows by a field,list,could,yes,yes,group by status / assignee / type / priority / sprint (e9d86f3); list-view unit tests
+Show children under parents in the list,list,could,yes,yes,e9d86f3; list-round3.spec.ts
+Inline create a row in the list,list,could,yes,yes,e9d86f3; list-round3.spec.ts
+Copy selected list rows to the clipboard,list,could,yes,yes,Copy n rows as tab-separated text (e9d86f3)
 Bulk move to another space,bulk,could,yes,no,transfer route per item through /batch
-Bulk change work type,bulk,could,yes,no,BatchOp addition
-Bulk delete,bulk,should,yes,no,DELETE /items/:iid for admins or close as not planned
-Bulk watch,bulk,could,yes,no,PUT /items/:iid/watch per item
-Keyboard o / e / n / p (open / edit / next and previous column),navigation,should,yes,no,ShortcutsDialog lists c / j / k / i / a / m / . only
-Keyboard field edits for the selected item (status / parent / sprint / due / labels / priority / link),navigation,could,yes,partial,. opens the actions menu; missing: direct keys
-Command palette,navigation,could,yes,no,
-Turn keyboard shortcuts off,navigation,could,yes,no,per-user setting
-Notification inbox filters (direct / watching / unread only),notifications,should,yes,partial,Bell has mark all read; missing: filters
+Bulk change work type,bulk,could,yes,yes,BulkBar More menu (5b57339)
+Bulk delete,bulk,should,yes,yes,BulkBar delete for admins or close as not planned
+Bulk watch,bulk,could,yes,yes,BulkBar More menu Watch (5b57339)
+Keyboard o / e / n / p (open / edit / next and previous column),navigation,should,yes,yes,908bd1d; listed in the shortcuts dialog (f34d7ba); view-keys unit tests
+Keyboard field edits for the selected item (status / parent / sprint / due / labels / priority / link),navigation,could,yes,partial,s / l / p / w / a / i and . actions menu (6664f6f); missing: direct keys for parent / sprint / due / link
+Command palette,navigation,could,yes,yes,Ctrl or Cmd+K (8eb80b9); shell unit tests; space-round3 e2e palette
+Turn keyboard shortcuts off,navigation,could,yes,yes,Single-key shortcuts setting in the shortcuts dialog (8eb80b9); space-round3 e2e
+Notification inbox filters (direct / watching / unread only),notifications,should,yes,yes,All / Direct / Watching tabs and Only unread (68b90be); inbox-filters.spec.ts
 Email notifications,notifications,could,yes,no,needs an email provider; GitHub already emails participants
 Per-space notification rules (event to recipients),notifications,could,yes,partial,per-user prefs exist; missing: space-level rules
-Workflow rules (restrict who moves / require a field / assign on move),workflow,could,yes,no,board config rules checked in the status menu and Worker
+Workflow rules (restrict who moves / require a field / assign on move),workflow,could,yes,partial,restricted transitions per status and work type are enforced; missing: who-can-move / required field / assign on move rules
 Restrict access to a work type,settings,could,yes,skip,access comes from GitHub repo roles
 Add people to the space,settings,could,yes,skip,managed on GitHub repo access
 Custom space templates,settings,could,yes,no,saved config presets used by create space
-Create a branch from a work item,integrations,should,yes,no,GitHub createLinkedBranch named KEY-123-summary
-Smart commits (KEY-123 #comment / #done in commit messages),integrations,should,yes,no,push webhook parses messages; GitHub Fixes #12 already closes issues
-Deployments on the item,integrations,could,yes,no,GitHub deployments API
+Create a branch from a work item,integrations,should,yes,yes,createLinkedBranch named KEY-123-summary with copy branch name (bde73c0); development.test.ts; e2e IR-1
+Smart commits (KEY-123 #comment / #done in commit messages),integrations,should,yes,yes,push webhook parses #comment / #done / any status when config.smartCommits is on; runs as a consenting admin (bc01a04 and 3745860); automation.test.ts
+Deployments on the item,integrations,could,yes,yes,deployments of the closing PRs' head commits in the Development panel (0a94613); development.test.ts
 Security vulnerabilities panel,integrations,could,yes,skip,partner feature; out of scope
-Working days for sprints,sprints,could,yes,skip,only feeds reports (out of scope)
+Working days for sprints,reports,could,yes,no,now in scope with reports; reports count calendar days
+Media viewer for images / videos / files (zoom / pan / video controls / thumbnails),work items,should,yes,yes,one MediaViewer from attachments / descriptions / comments (698919f); media.test.ts; e2e MV-1 to MV-3
+Download all attachments as a ZIP,work items,could,yes,yes,built in the browser with fflate; progress / cancel / failed-files.txt / size limits (282f277); attachments-zip.test.ts; e2e ZIP-1 and ZIP-2
+Reports: cycle time / time in status / workload / created vs resolved / cumulative flow,reports,could,yes,yes,Reports tab charts with tables and filter chips in the URL (e46cd23 and 63bbaa5); shared reports.test.ts; worker reports.test.ts; e2e reports.spec.ts
+Reports export (CSV / ZIP / print or PDF),reports,could,yes,yes,Export menu with formula-guarded CSV; ZIP of all; print stylesheet; e2e reports.spec.ts downloads
+MCP server for AI agents (OAuth 2.1 with PKCE / scopes / space allow-list / audit),mcp,should,no,yes,new for this app; /mcp Streamable HTTP (866af2a); worker/test/mcp/oauth.test.ts 21 tests
+MCP read tools (items / search / spaces / sprints / comments; 23 tools),mcp,should,no,yes,new for this app; each tool calls an existing API route in-process; worker/test/mcp/tools.test.ts
+MCP write tools (create / edit / move / comment / bulk; 38 tools),mcp,should,no,yes,new for this app; 14 destructive tools need confirm: true; tools.test.ts; space-limited grants checked (a11c708)
+MCP admin tools (space / board / workflow settings; 15 tools),mcp,could,no,yes,new for this app; admin scope never pre-ticked on consent; tools.test.ts
+MCP report tools (velocity / cycle time / time in status / workload / cumulative flow),mcp,could,no,yes,new for this app; dd2ef7e; tools.test.ts
+Connected apps page (grants / scopes / spaces / last use / audit / revoke),settings,should,no,yes,new for this app; /settings/connected-apps (a32cddd); e2e connected-apps.spec.ts
+API rate limits with a friendly 429 message,security,should,no,yes,new for this app; per session / per IP / sign-in limits; MCP per grant 60 a minute and 1000 a day (3745860); security.test.ts
+Token-shaped text redacted from API errors and MCP results,security,should,no,yes,new for this app; fc74b91 and abc8655; token-safety.test.ts
