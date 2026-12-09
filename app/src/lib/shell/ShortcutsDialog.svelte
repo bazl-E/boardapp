@@ -12,6 +12,14 @@
 		['a', 'Assign the open item'],
 		['m', 'Comment on the open item'],
 		['.', 'Actions for the open item'],
+		['w', 'Watch or stop watching the open item'],
+		['l', 'Edit labels of the open item'],
+		['p', 'Change priority of the open item (wins over the board p)'],
+		['s', 'Change status of the open item'],
+		['o', 'Open the selected item as a full page (board and backlog)'],
+		['e', 'Edit story points of the selected item (board and backlog)'],
+		['n', 'First item of the next column or sprint'],
+		['p', 'First item of the previous column or sprint (when no item is open)'],
 		['?', 'Show this list'],
 		['Ctrl K', 'Command palette (Cmd K on a Mac)'],
 		['Esc', 'Close the panel or dialog']
@@ -20,7 +28,7 @@
 
 <Modal bind:open={ui.shortcutsOpen} title="Keyboard shortcuts" width="max-w-sm">
 	<ul class="flex flex-col gap-2">
-		{#each rows as [k, d] (k)}
+		{#each rows as [k, d] (d)}
 			<li class="flex items-center justify-between">
 				<span>{d}</span>
 				<kbd class="rounded-xs border border-line border-b-line-strong bg-btn-secondary px-1 font-mono text-xs">{k}</kbd>
