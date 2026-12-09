@@ -81,3 +81,52 @@ adopt, labels GET/PUT, work-types, members, repos GET/PUT, priorities PUT, items
 - `GET /spaces` lists every space row in D1 (up to 100) filtered by what the user can read on GitHub; fine for a small install, not for many users.
 - Item list CPU: up to 10 pages (1,000 items) parsed per request; may need fewer pages on the free plan's 10 ms CPU limit.
 - Viewer permission `admin` is a guess (Project owner is the user, or admin on a linked repo).
+
+## 2026-12-09 13:10, verification worker (worker/, shared/, app/src/routes/dev/)
+
+Commits `cdf0a4f`, `eea0828`, `38b3c16`, `590a4c8`, `bb95af3`, plus this section. The smoke page files landed in the app worker's commit `a4cd895` (it staged `app/` while they were untracked); the content is mine and unchanged.
+
+### GraphQL against GitHub's real schema
+- `worker/test/fixtures/github-schema.graphql`: GitHub's public schema, downloaded 2026-12-09 from docs.github.com/public/fpt/schema.docs.graphql.
+- Every static document now lives in `worker/src/gql-docs.ts` (36 operations and their fragments). Dynamic batch documents are built by helpers in `gql.ts` (`addFieldWrite`, `addClose`, `addReopen`, `addPosition`, `addSubIssue`, `addLink`).
+- `worker/test/graphql-schema.test.ts` parses and validates all of them, plus 17 sampled dynamic documents, against the schema. It lists each invalid document with its errors. It also:
+  - coerces real variable values (option ids from `buildSelectOptions`, iteration configs from `addIteration`/`deleteIteration`, field values, reactions) against the declared input types;
+  - runs a negative control;
+  - fails if a GraphQL operation is written inline outside `gql-docs.ts`.
+- Result: **0 invalid documents**. All the previously unconfirmed names exist as used: `ProjectV2ItemStatusChangedEvent { previousStatus status project }` (also has `wasAutomated`), `blockedBy`/`blocking`, `addBlockedBy`/`removeBlockedBy(issueId, blockingIssueId)`, `ProjectV2SingleSelectFieldOptionInput.id`, `ProjectV2Iteration.id`, `CreateProjectV2FieldInput.iterationConfiguration` (an empty `iterations` list is schema-valid; whether GitHub accepts it at runtime is for the smoke test), `issueTypes`, `subIssues`, `subIssuesSummary`, `addSubIssue`.
+- Note for graphql-js 17: GitHub's SDL fails graphql-js's own deprecation-consistency rules, so the schema is built with `assumeValid`. Documents are still fully validated.
+
+### Built-in Project workflows
+- The schema lets you list workflows (`ProjectV2.workflows`, read-only `enabled`) but has no mutation to turn one off, only `deleteProjectV2Workflow`. A schema test pins this and will fail if GitHub adds a way to disable them.
+- Fallback in `handlers/items.ts` (`reassertStatus`):
+  - After a close or reopen (fields, rank with a status, create into a done status, `/close`), the Worker reads the item back and writes our status once more if GitHub's workflow changed it.
+  - Batches send one follow-up `BatchResetStatus` mutation for their state-changing ops.
+- Remaining race: a workflow that runs after our read-back still wins. The next hint or poll shows it.
+
+### REST reference check (docs.github.com, read as markdown with curl)
+- No mismatches:
+  - issues: create (`type` is a name), update (`milestone` number or null, `type`), list (`creator`, `sort`, `direction`);
+  - labels: create, update with `new_name`, delete, list (`color` without `#`);
+  - issue labels: add, remove;
+  - assignees: POST, and DELETE with a body;
+  - milestones: CRUD (`due_on` is ISO 8601), list with `state=all`;
+  - `POST /markdown` (`mode` gfm, `context`);
+  - `GET /user/repos` (`affiliation`, not combined with `type`);
+  - `DELETE /applications/{client_id}/grant` (`access_token`).
+- Sub-issues, dependencies and transfer go through GraphQL, which the schema test covers.
+- New since the API notes: a native "relates to" link (GraphQL `addRelatesTo`, REST `POST .../issues/{n}/relates_to`). `POST /items/:iid/relates` now uses it, falling back to the mention comment. REST create-issue also accepts `parent_issue_id` and a preview `status`; neither is used.
+
+### Smoke page
+- `/dev/smoke` (`app/src/routes/dev/smoke/`) is shown only when `import.meta.env.DEV` is set or `/api/health` returns `dev: true` (added when `DEV_MODE=1`).
+- It runs the 19 steps from the brief against `bazl-E/boardapp-sandbox` with the shared typed client (always the real API, never the mock). It has Run all (stop at the first failure is optional), a Run button per step, and a Reset.
+- Table columns: step, route, result, time, notes, and the error body on failure. Cleanup is its own button and closes the issues as not planned. No token is ever read or shown.
+- Checked live on `wrangler dev --port 8788`: health returns `dev: true` and `/dev/smoke` serves the SPA. The steps themselves have **not** been run (no sign-in or GitHub calls were allowed); a person needs to sign in and press Run all.
+
+### Checks
+worker 55 tests (7 files), shared 32, worker typecheck clean, `pnpm --filter app build` passes, svelte-check 0 errors.
+
+### Remaining risks
+- The schema proves names and shapes, not runtime behaviour. Still unproven until the smoke run: GitHub accepting an empty iteration list; updating the built-in Status field's options; issue types on a personal account; the 50-subrequest budget during space creation.
+- `test/user.test.ts > versions group milestones by title across repos` failed once in a full run, then passed 3 times. It looks flaky (ordering or timing), not related to these changes.
+- Search right after creating issues can return 0 because GitHub's index lags; smoke step 17 says so.
+- `graphql-features: issue_types,sub_issues` is still sent; both features are GA, so the header is harmless but no longer needed.
