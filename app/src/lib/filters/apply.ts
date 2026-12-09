@@ -1,4 +1,4 @@
-import { componentsOf, filterItems, type Item, type SpaceDetail } from '@boardapp/shared';
+import { componentsOf, filterItems, isFieldLabel, type Item, type SpaceDetail } from '@boardapp/shared';
 import { compileMiniQuery } from '$lib/board';
 import type { UrlFilter } from '$lib/filterUrl';
 
@@ -22,8 +22,10 @@ export function facets(items: Item[], allItems: Item[] = items) {
 	const comps = new Set<string>();
 	const versions = new Set<string>();
 	const people = new Map<string, Item['assignees'][number]>();
+	const reporters = new Map<string, Item['assignees'][number]>();
 	for (const it of items) {
-		for (const l of it.labels) if (!l.name.startsWith('component:') && l.name !== 'flagged') labels.set(l.name, l.color);
+		for (const l of it.labels) if (!isFieldLabel(l.name)) labels.set(l.name, l.color);
+		if (it.author) reporters.set(it.author.login, it.author);
 		for (const c of componentsOf(it)) comps.add(c);
 		if (it.milestone) versions.add(it.milestone);
 		for (const a of it.assignees) people.set(a.login, a);
@@ -33,6 +35,7 @@ export function facets(items: Item[], allItems: Item[] = items) {
 		components: [...comps].sort(),
 		versions: [...versions].sort(),
 		people: [...people.values()].sort((a, b) => a.login.localeCompare(b.login)),
+		reporters: [...reporters.values()].sort((a, b) => a.login.localeCompare(b.login)),
 		epics: allItems.filter((i) => i.type === 'Epic')
 	};
 }

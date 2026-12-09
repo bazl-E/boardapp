@@ -3,7 +3,10 @@
 	import type { Item } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
+	import { DRAG_MS, PIN_MS, addPin, allowedStatuses, applyPins, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '$lib/board/drag';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
@@ -19,7 +22,7 @@
 	import { stepItem } from '$lib/item/jk';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import { moveItem, positionBetween, setField } from '$lib/item/actions';
+	import { moveItem, positionBetween } from '$lib/item/actions';
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toastError } from '$lib/toast.svelte';
@@ -73,9 +76,14 @@
 	/** Cards per lane, then per column. Without swimlanes there is one lane. */
 	let cols = $state.raw<DItem[][][]>([]);
 	let dragging = $state(false);
-	let zones = $state.raw<Record<string, DItem[]>>({});
+	// A drop stays where it was dropped (optimistic) until the server's order has landed (see $lib/board/drag).
+	let pins = $state.raw<Pin[]>([]);
 	$effect(() => {
-		const next = lanes.map((l) => groupByColumn(l.items, columns));
+		const next = lanes.map((l, li) => {
+			const lists = groupByColumn(l.items, columns);
+			const pinned = applyPins(Object.fromEntries(lists.map((c, ci) => [`${li}:${ci}`, c])), pins);
+			return lists.map((_, ci) => pinned[`${li}:${ci}`]!);
+		});
 		if (!dragging) cols = next;
 	});
 	// svelte-dnd-action wires its listeners on the zone's children when its options change, which runs
@@ -83,8 +91,61 @@
 	let rendered = $state(0);
 	$effect(() => {
 		void cols;
-		void zones;
 		tick().then(() => rendered++);
+	});
+
+	/* Calm drag and drop: no layout shift at drag start, only the hovered column lights up, status zones are an
+	   overlay on hovered columns that map two or more statuses, and reduced motion turns the animations off. */
+	const motion = !prefersReducedMotion();
+	const flipMs = motion ? DRAG_MS : 0;
+	const HEADER_PX = 40; // the column header (h-10) sits above the overlay
+	let drag = $state<{ id: string; from: number; status: string | null; h: number; allowed: Set<string> | null } | null>(null);
+	let hover = $state<{ key: string; top: number; height: number; y: number } | null>(null);
+	let grabH = 64;
+	let stopTrack: (() => void) | undefined;
+	function grab(e: Event) {
+		const el = (e.target as HTMLElement | null)?.closest?.('[data-card-id]');
+		if (el) grabH = el.getBoundingClientRect().height;
+	}
+	function startDrag(id: string, ci: number) {
+		const it = (ctx.items ?? []).find((x) => x.id === id);
+		const status = it?.statusId ?? null;
+		drag = { id, from: ci, status, h: grabH, allowed: allowedStatuses(space.config.workflow, status) };
+		stopTrack?.();
+		stopTrack = trackPointer((x, y) => {
+			const h = hitContainer(x, y);
+			hover = h ? { key: h.key, top: h.rect.top, height: h.rect.height, y } : null;
+		});
+	}
+	function endDrag() {
+		stopTrack?.();
+		stopTrack = undefined;
+		drag = null;
+		hover = null;
+	}
+	const hoverCi = $derived(hover ? Number(hover.key.split(':')[1]) : -1);
+	const overlay = $derived.by(() => {
+		if (!drag || !hover || laneMode !== 'none') return null;
+		const col = columns[hoverCi];
+		if (!col) return null;
+		const zones = zonesFor(col, drag.status, hoverCi === drag.from, drag.allowed);
+		if (!zones.length) return null;
+		return { ci: hoverCi, zones, active: zoneIndexAt(zones.length, hover.top + HEADER_PX, hover.height - HEADER_PX, hover.y) };
+	});
+	const blocked = (ci: number) => !!drag && drag.from !== ci && !columnAllowed(columns[ci]!, drag.allowed);
+	const lift = (el?: HTMLElement) => el?.classList.add('drag-lift');
+	const zoneOpts = (list: DItem[], ci: number) => ({
+		items: list,
+		type: 'card',
+		flipDurationMs: rendered >= 0 ? flipMs : 0,
+		dragDisabled: !ctx.canWrite,
+		dropFromOthersDisabled: blocked(ci),
+		dropTargetClasses: [],
+		dropTargetStyle: {},
+		morphDisabled: true,
+		useCursorForDetection: true,
+		dropAnimationDisabled: !motion,
+		transformDraggedElement: lift
 	});
 
 	const selectedN = $derived(page.url.searchParams.get('item'));
@@ -121,6 +182,7 @@
 
 	const setCell = (li: number, ci: number, list: DItem[]) => cols.map((lane, l) => (l === li ? lane.map((c, i) => (i === ci ? list : c)) : lane));
 	function consider(li: number, ci: number, e: CustomEvent<DndEvent<DItem>>) {
+		if (!drag) startDrag(e.detail.info.id, ci);
 		dragging = true;
 		cols = setCell(li, ci, e.detail.items);
 	}
@@ -128,30 +190,29 @@
 		const list = e.detail.items;
 		cols = setCell(li, ci, list);
 		const id = e.detail.info.id;
-		setTimeout(() => (dragging = false), 0);
+		const ov = overlay;
+		const allowed = drag?.allowed ?? null;
+		setTimeout(() => {
+			dragging = false;
+			endDrag();
+		}, 0);
 		if (!list.some((x) => x.id === id)) return; // the source column
 		const item = (ctx.items ?? []).find((x) => x.id === id);
 		if (!item || !ctx.sid) return;
-		const statusId = resolveDropStatus(columns[ci]!, item.statusId);
+		const col = columns[ci]!;
+		const zone = ov && ov.ci === ci && ov.active >= 0 ? ov.zones[ov.active] : null;
+		let statusId = resolveDropStatus(col, item.statusId, zone);
+		if (allowed && statusId && !allowed.has(statusId)) statusId = col.statuses.find((s) => allowed.has(s)) ?? item.statusId;
 		const after = afterItemIdFor(list, id);
 		const idx = list.findIndex((x) => x.id === id);
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
 		const before = groupByColumn(lanes[li]?.items ?? [], columns)[ci] ?? [];
 		const wasAfter = before.some((x) => x.id === id) ? afterItemIdFor(before, id) : undefined;
 		if (statusId === item.statusId && wasAfter === after) return;
+		// Keep the card where it was dropped while the write, its live hint and the refetch land.
+		pins = addPin(pins, { id, box: `${li}:${ci}`, afterId: after });
+		setTimeout(() => (pins = pins.filter((p) => p.until >= Date.now())), PIN_MS + 50);
 		moveItem(qc, ctx.sid, item, { statusId, afterItemId: after, position });
-	}
-	function zoneConsider(st: string, e: CustomEvent<DndEvent<DItem>>) {
-		dragging = true;
-		zones = { ...zones, [st]: e.detail.items };
-	}
-	function zoneFinalize(st: string, e: CustomEvent<DndEvent<DItem>>) {
-		const id = e.detail.info.id;
-		const dropped = e.detail.items.some((x) => x.id === id);
-		zones = { ...zones, [st]: [] };
-		setTimeout(() => (dragging = false), 0);
-		const item = (ctx.items ?? []).find((x) => x.id === id);
-		if (dropped && item && ctx.sid && item.statusId !== st) setField(qc, ctx.sid, item, { field: 'status', value: st });
 	}
 
 	// Inline create at the bottom of a column.
@@ -265,17 +326,20 @@
 							<div class="flex gap-2">
 								{#each columns as col, ci (col.name)}
 									<div
-										class="w-column flex min-h-16 shrink-0 flex-col gap-1.5 rounded-md bg-sunken p-2"
+										class="drop-col w-column flex min-h-16 shrink-0 flex-col gap-1.5 rounded-md bg-sunken p-2 {drag && hover?.key === `${li}:${ci}` && !blocked(ci) ? 'col-hover' : ''} {blocked(ci) ? 'col-blocked' : ''}"
 										aria-label={`${lane.name}, ${col.name}`}
 										role="list"
-										use:dndzone={{ items: cols[li]?.[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
+										data-drop-key={`${li}:${ci}`}
+										use:dndzone={zoneOpts(cols[li]?.[ci] ?? [], ci)}
 										onconsider={(e) => consider(li, ci, e)}
 										onfinalize={(e) => finalize(li, ci, e)}
+										onmousedowncapture={grab}
+										ontouchstartcapture={grab}
 									>
 										{#each cols[li]?.[ci] ?? [] as it (it.id)}
-											<div role="listitem">
+											<div role="listitem" data-card-id={it.id} animate:flip={{ duration: flipMs, easing: cubicOut }}>
 												{#if it.isDndShadowItem}
-													<div class="min-h-16 rounded-sm border border-dashed border-line-strong bg-selected opacity-50"></div>
+													<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 												{:else}
 													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} />
 												{/if}
@@ -296,7 +360,11 @@
 		<div class="relative flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
 			{#each columns as col, ci (col.name)}
 				{@const wip = wipState(counts[ci] ?? 0, col)}
-				<section class="group/col w-column flex min-h-0 flex-col rounded-md bg-sunken" aria-labelledby={`col-${ci}`}>
+				<section
+					class="drop-col group/col w-column relative flex min-h-0 flex-col rounded-md bg-sunken {drag && hoverCi === ci && !blocked(ci) && overlay?.ci !== ci ? 'col-hover' : ''} {blocked(ci) ? 'col-blocked' : ''}"
+					aria-labelledby={`col-${ci}`}
+					data-drop-key={`0:${ci}`}
+				>
 					<header
 						class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
 					>
@@ -312,32 +380,33 @@
 						</span>
 					</header>
 
-					{#if dragging && col.statuses.length > 1}
-						<div class="flex flex-col gap-1 px-2 pb-1">
-							{#each col.statuses as st (st)}
-								<div
-									class="zone flex min-h-14 flex-col items-center justify-center rounded-sm border border-dashed border-line p-1"
-									use:dndzone={{ items: zones[st] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 0 : 1, dropTargetClasses: ['zone-over'], dropTargetStyle: {} }}
-									onconsider={(e) => zoneConsider(st, e)}
-									onfinalize={(e) => zoneFinalize(st, e)}
-								>
-									{#each zones[st] ?? [] as z (z.id)}<div class="hidden">{z.key}</div>{/each}
-									<StatusLozenge status={space.statuses.find((s) => s.id === st)} />
-								</div>
+					<!-- Status zones: an overlay (nothing moves underneath), only on the hovered column, only when it maps two or more statuses. -->
+					{#if overlay && overlay.ci === ci}
+						<div class="pointer-events-none absolute inset-x-1 top-10 bottom-1 z-10 flex flex-col gap-1" data-status-zones>
+							{#each overlay.zones as st, zi (st ?? '')}
+								{#if st === null}
+									<div class="flex-1"></div>
+								{:else}
+									<div class="status-zone flex flex-1 items-center justify-center rounded-sm {overlay.active === zi ? 'status-zone-active' : ''}" data-drop-zone={st}>
+										<StatusLozenge status={space.statuses.find((s) => s.id === st)} />
+									</div>
+								{/if}
 							{/each}
 						</div>
 					{/if}
 
 					<div
 						class="flex min-h-16 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2"
-						use:dndzone={{ items: cols[0]?.[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
+						use:dndzone={zoneOpts(cols[0]?.[ci] ?? [], ci)}
 						onconsider={(e) => consider(0, ci, e)}
 						onfinalize={(e) => finalize(0, ci, e)}
+						onmousedowncapture={grab}
+						ontouchstartcapture={grab}
 					>
 						{#each cols[0]?.[ci] ?? [] as it (it.id)}
-							<div>
+							<div data-card-id={it.id} animate:flip={{ duration: flipMs, easing: cubicOut }}>
 								{#if it.isDndShadowItem}
-									<div class="min-h-16 rounded-sm border border-dashed border-line-strong bg-selected opacity-50"></div>
+									<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 								{:else}
 									<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} />
 								{/if}
@@ -385,14 +454,45 @@
 {/if}
 
 <style>
-	:global(.col-over) {
-		outline: 2px dashed var(--ba-drop-border);
-		outline-offset: -2px;
-		background: var(--ba-drop-bg);
-		border-radius: var(--ba-radius-md);
+	/* Only colour changes while dragging: no outline on every column, no size changes. */
+	.drop-col {
+		transition:
+			background-color 150ms ease-out,
+			opacity 150ms ease-out;
 	}
-	:global(.zone-over) {
-		outline: 2px dashed var(--ba-drop-border);
+	:global(.col-hover) {
 		background: var(--ba-drop-bg);
+		box-shadow: inset 0 0 0 1px var(--ba-drop-border);
+	}
+	:global(.col-blocked) {
+		opacity: 0.45;
+	}
+	.drop-placeholder {
+		border-radius: var(--ba-radius-sm);
+		border: 1px dashed var(--ba-drop-border);
+		background: var(--ba-drop-bg);
+	}
+	.status-zone {
+		border: 2px dashed var(--ba-border-input);
+		background: var(--ba-surface-sunken);
+		opacity: 0.96;
+		transition:
+			background-color 120ms ease-out,
+			border-color 120ms ease-out;
+	}
+	:global(.status-zone-active) {
+		border-color: var(--ba-drop-border);
+		background: var(--ba-drop-bg);
+	}
+	:global(.drag-lift) {
+		box-shadow: var(--ba-shadow-drag);
+		border-radius: var(--ba-radius-sm);
+		cursor: grabbing;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.drop-col,
+		.status-zone {
+			transition: none;
+		}
 	}
 </style>

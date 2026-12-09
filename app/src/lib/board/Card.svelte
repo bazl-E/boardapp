@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Item, SpaceDetail } from '@boardapp/shared';
-	import { isFlagged } from '@boardapp/shared';
+	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import { fmtDate, todayIso } from '$lib/board';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
@@ -27,7 +27,7 @@
 	});
 	const flagged = $derived(isFlagged(item));
 	const priority = $derived(space.priorities.find((p) => p.id === item.priorityId));
-	const labels = $derived(item.labels.filter((l) => l.name !== 'flagged' && !l.name.startsWith('component:')));
+	const labels = $derived(displayLabels(item.labels));
 	const overdue = $derived(!!item.dueDate && item.dueDate < todayIso() && item.state === 'OPEN');
 	const resolved = $derived(item.state === 'CLOSED');
 	const aria = $derived(

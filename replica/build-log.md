@@ -442,3 +442,59 @@ follows recon.md's screen inventory and working knowledge of Jira Cloud (flagged
 - No attachments, pinned fields, work log or votes (no GitHub equivalent or out of scope).
 - Environment lives in the description; link types are blocks / is blocked by (relates to read only).
 - No "Your work" or dashboards in the top bar.
+
+## Board polish worker (2026-12-09, 14:00 to 14:30 IST)
+
+Scope: board, backlog, filters, cards, search basic mode, the mock, e2e for these.
+
+### Drag and drop (user report: busy outlines, "In Progress shown two times", cards jumping, double move after drop)
+- New `app/src/lib/board/drag.ts`: status zones, pointer tracking, hit testing, workflow limits, drop pins.
+- No layout shift at drag start: the status drop zones are no longer inserted at the top of a two-status
+  column. They are an absolutely positioned overlay (`data-status-zones`) under the column header, splitting
+  the height evenly, each with its status lozenge, shown only while the pointer is over a column that maps two
+  or more statuses. In the card's own column the slot of its current status stays empty (reorder there).
+  The drop takes the status of the zone under the pointer (or keeps the current one).
+- svelte-dnd-action no longer outlines every zone (`dropTargetClasses: []`); only the column (or backlog
+  list) under the pointer gets a subtle tint and a 1 px inset line. Columns a restricted workflow does not allow
+  are dimmed and refuse drops (`dropFromOthersDisabled`).
+- Placeholder: the dragged card's measured height, dashed. Other cards move with `animate:flip` (transform
+  only, 150 ms, cubic ease-out); `morphDisabled` (no width or height animation of the dragged card),
+  `useCursorForDetection` (the pointer, not the card centre, picks the target), a drag shadow on the
+  floating card.
+- Drop pins: after a drop the card is pinned after its neighbour for 8 s (enough for the write, the live hint
+  and the refetch). Stale positions in the cache no longer move it a second time; if the server puts the item
+  in another column the data wins.
+- `prefers-reduced-motion`: flip and drop animations off, no colour transitions.
+- Backlog: same (hovered list only, flip, pins, reduced motion).
+- Measured layout shift at drag start (DND-1, 11 cards and 4 column headers): 0 px.
+
+### Filters (shared/src/filters.ts, URL, Filter menu, search basic mode, mock)
+- Reporter (`rep=`, multi-select users with avatars, plus a "Reported by me" button next to "Only my items"),
+  Created and Updated (`created=`, `updated=`: `today`, `last7`, `last30` or `YYYY-MM-DD..YYYY-MM-DD`),
+  Resolution (`res=done,wontDo,duplicate,unresolved`, from state and stateReason), Watching (`watch=1`),
+  Story points (`pts=none` or `min..max`).
+- Shared menu sections in `app/src/lib/filters/MoreFilters.svelte` (board, backlog, search). The search page's
+  Words mode gets "Reported by me" and the Filter menu over the results.
+- `Item` gains optional `author`, `createdAt`, `watching`; the mock list now returns them.
+  Follow-up for the Worker (not done here, worker/ is another worker's): add `author { login avatarUrl }` and
+  `createdAt` to the item list query in `worker/src/gql-docs.ts` and map them in `worker/src/space.ts`; until then
+  Reporter and Created match nothing on the real backend. Watching needs a per-viewer subscription read.
+
+### Label chips
+- `isFieldLabel` / `displayLabels` in shared: `type:*`, `component:*` and `flagged` never show as chips (card,
+  backlog row, list, Filter menu, LabelPicker). Follow-up for the item worker: `CreateDialog.svelte` and
+  `ItemView.svelte` still filter labels by hand (only `component:`), they should use `displayLabels`.
+
+### Tests
+- Unit: shared `filters.test.ts` (+9: each new filter, date and points syntax, field labels);
+  app `drag.test.ts` (+9: zones, workflow, pins, URL round trip of the new filters).
+- Playwright: `drag-calm.spec.ts` (DND-1 to DND-6: layout shift, zones only on hovered multi-status columns,
+  no zone for the current status, the drop stays after a live hint, reduced motion, backlog);
+  `filters-jira.spec.ts` (JF-1 to JF-10: each new filter, reload and Clear, search, label chips);
+  `board.spec.ts` F06-E2 hovers the column before looking for the zone.
+- Full Playwright run (14:15): 118 passed, 4 failed: AT-4, AT-5 (attachments) and F08-H6 (create dialog) are in
+  the item worker's uncommitted files; F04-H1 (drag into an empty new sprint) failed 1 time in 3. The backlog
+  then went back to svelte-dnd-action's default target detection (no `useCursorForDetection`), which F04-H1
+  used before. That last change has not had an e2e run: the Playwright Chromium builds vanished from the
+  shared cache at 14:20 (not downloaded again, metered line). Rerun `npx playwright test e2e/backlog.spec.ts
+  e2e/drag-calm.spec.ts --repeat-each=3` once the browser is back.

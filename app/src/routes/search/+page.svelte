@@ -12,10 +12,36 @@
 	import QueryInput from '$lib/query/QueryInput.svelte';
 	import { completionContext } from '$lib/query/context';
 	import SaveFilterDialog from '$lib/filters/SaveFilterDialog.svelte';
-	import { Bookmark, Search } from '@lucide/svelte';
+	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
+	import { isFilterEmpty, makeItemFilter } from '@boardapp/shared';
+	import { FILTER_PARAMS, decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '$lib/filterUrl';
+	import MoreFilters from '$lib/filters/MoreFilters.svelte';
+	import Menu from '$lib/ui/Menu.svelte';
+	import { ui } from '$lib/ui.svelte';
 
 	const q = $derived(page.url.searchParams.get('q') ?? '');
 	const mode = $derived(page.url.searchParams.get('mode') === 'query' ? 'query' : 'basic');
+
+	// Basic mode narrows the word results with the board's filters (Reporter, Created, Updated, Resolution, Watching, Story points).
+	// They share the board's URL params; `q` stays the search words.
+	const sf = $derived<UrlFilter>({ ...decodeFilter(page.url.searchParams), text: undefined });
+	const sfCount = $derived(menuFilterCount(sf));
+	function patchSf(p: Partial<UrlFilter>) {
+		const sp = encodeFilter({ ...sf, ...p }, new URLSearchParams(page.url.search));
+		if (q) sp.set('q', q);
+		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true, noScroll: true, replaceState: true });
+	}
+	const reporters = $derived.by(() => {
+		const m = new Map<string, NonNullable<NonNullable<typeof res.data>['results'][number]['item']['author']>>();
+		for (const r of res.data?.results ?? []) if (r.item.author) m.set(r.item.author.login, r.item.author);
+		return [...m.values()].sort((a, b) => a.login.localeCompare(b.login));
+	});
+	const results = $derived.by(() => {
+		const all = res.data?.results ?? [];
+		if (mode !== 'basic' || isFilterEmpty(sf)) return all;
+		const pred = makeItemFilter(sf, { me: ui.me?.user.login });
+		return all.filter((r) => pred(r.item));
+	});
 	let draft = $state('');
 	let saveOpen = $state(false);
 	$effect(() => {
@@ -49,6 +75,8 @@
 
 	function go(nextQ: string, nextMode = mode) {
 		const sp = new URLSearchParams();
+		// A new search in basic mode keeps the filters.
+		if (nextMode === 'basic') for (const p of FILTER_PARAMS) if (p !== 'q' && page.url.searchParams.get(p)) sp.set(p, page.url.searchParams.get(p)!);
 		if (nextQ.trim()) sp.set('q', nextQ.trim());
 		if (nextMode === 'query') sp.set('mode', 'query');
 		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true });
@@ -82,6 +110,14 @@
 			<!-- svelte-ignore a11y_autofocus -->
 			<input class="input h-10 pl-8 text-md" placeholder="Search by title or key, for example APP-12" aria-label="Search work items" bind:value={draft} autofocus />
 		</form>
+		<div class="-mt-4 mb-4 flex flex-wrap items-center gap-2">
+			<button class="btn btn-sm {sf.reporters?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={sf.reporters?.includes('me') ?? false} onclick={() => patchSf({ reporters: toggleIn(sf.reporters, 'me') })}>Reported by me</button>
+			<Menu label="Filter" triggerClass="btn btn-sm {sfCount ? 'bg-selected text-link' : 'btn-subtle'}" width="w-72">
+				{#snippet trigger()}<ListFilter size={14} /> Filter{sfCount ? ` (${sfCount})` : ''}{/snippet}
+				{#snippet children()}<MoreFilters f={sf} patch={patchSf} {reporters} /><div class="h-1"></div>{/snippet}
+			</Menu>
+			{#if !isFilterEmpty(sf)}<button class="btn btn-sm btn-subtle" onclick={() => patchSf(Object.fromEntries(Object.keys(sf).map((k) => [k, undefined])))}><X size={14} /> Clear filters</button>{/if}
+		</div>
 	{:else}
 		<form role="search" class="mb-6 flex flex-col gap-2" onsubmit={submit}>
 			<QueryInput bind:value={draft} ctx={qctx} problem={localProblem ?? (draft === q ? serverProblem : null)} label="Search query" multiline onsubmit={() => submit()} />
@@ -93,7 +129,7 @@
 	{/if}
 	{#if q.trim()}
 		<div class="mb-2 flex items-center">
-			{#if res.data}<p class="text-sm text-muted" aria-live="polite">{res.data.results.length} results{res.data.partial ? ' (some spaces could not be searched)' : ''}</p>{/if}
+			{#if res.data}<p class="text-sm text-muted" aria-live="polite">{results.length} results{res.data.partial ? ' (some spaces could not be searched)' : ''}</p>{/if}
 			<button class="btn btn-subtle btn-sm ml-auto" onclick={() => (saveOpen = true)} disabled={mode === 'query' && !!serverProblem}><Bookmark size={14} /> Save as filter</button>
 		</div>
 	{/if}
@@ -106,11 +142,11 @@
 	{:else if res.isError}
 		<p class="mb-2">Search failed. {res.error.message}</p>
 		<button class="btn btn-secondary" onclick={() => res.refetch()}>Try again</button>
-	{:else if res.data.results.length === 0}
+	{:else if results.length === 0}
 		<p class="text-muted">Nothing matches “{q}”.</p>
 	{:else}
 		<ul class="divide-y divide-line rounded-md border border-line">
-			{#each res.data.results as r (r.item.id)}
+			{#each results as r (r.item.id)}
 				<li>
 					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex items-center gap-3 px-4 py-2.5 hover:bg-hover">
 						<TypeIcon type={r.item.type} />

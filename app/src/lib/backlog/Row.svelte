@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Item, SpaceDetail } from '@boardapp/shared';
-	import { isFlagged } from '@boardapp/shared';
+	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
@@ -18,7 +18,7 @@
 		epic,
 		onclick
 	}: { item: Item; space: SpaceDetail; href: string; selected: boolean; active: boolean; flashBy?: string; epic?: Item; onclick: (e: MouseEvent) => void } = $props();
-	const labels = $derived(item.labels.filter((l) => l.name !== 'flagged' && !l.name.startsWith('component:')).slice(0, 2));
+	const labels = $derived(displayLabels(item.labels).slice(0, 2));
 </script>
 
 <a

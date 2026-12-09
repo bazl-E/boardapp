@@ -4,7 +4,10 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { DRAG_MS, PIN_MS, addPin, applyPins, hitContainer, prefersReducedMotion, trackPointer, type Pin } from '$lib/board/drag';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
@@ -55,10 +58,18 @@
 		}
 		return out;
 	}
+	// A drop stays where it was dropped until the server's order has landed (see $lib/board/drag).
+	let pins = $state.raw<Pin[]>([]);
 	$effect(() => {
-		const next = compute();
+		const next = applyPins(compute(), pins);
 		if (!dragging) lists = next;
 	});
+	// Calm drags: only the sprint or backlog under the pointer lights up; reduced motion turns animations off.
+	const motion = !prefersReducedMotion();
+	const flipMs = motion ? DRAG_MS : 0;
+	let hoverBox = $state<string | null>(null);
+	let stopTrack: (() => void) | undefined;
+	const lift = (el?: HTMLElement) => el?.classList.add('drag-lift');
 	// Re-run svelte-dnd-action's setup after new rows render (it wires listeners on existing children only).
 	let rendered = $state(0);
 	$effect(() => {
@@ -118,13 +129,19 @@
 
 	/* drag and drop */
 	function consider(cid: string, e: CustomEvent<DndEvent<DItem>>) {
+		if (!stopTrack) stopTrack = trackPointer((x, y) => (hoverBox = hitContainer(x, y)?.key ?? null));
 		dragging = true;
 		lists = { ...lists, [cid]: e.detail.items };
 	}
 	function finalize(cid: string, e: CustomEvent<DndEvent<DItem>>) {
 		const list = e.detail.items;
 		lists = { ...lists, [cid]: list };
-		setTimeout(() => (dragging = false), 0);
+		setTimeout(() => {
+			dragging = false;
+			stopTrack?.();
+			stopTrack = undefined;
+			hoverBox = null;
+		}, 0);
 		const id = e.detail.info.id;
 		if (!list.some((x) => x.id === id)) return;
 		const item = (ctx.items ?? []).find((x) => x.id === id);
@@ -137,6 +154,8 @@
 		if (sprintId === item.sprintId && wasAfter === after) return;
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
 		const sid = ctx.sid;
+		pins = addPin(pins, { id, box: cid, afterId: after });
+		setTimeout(() => (pins = pins.filter((p) => p.until >= Date.now())), PIN_MS + 50);
 		optimisticItem<Item, void>(
 			qc,
 			qk.items(sid),
@@ -291,15 +310,26 @@
 					{#if c.sprint?.goal && open}<p class="px-2 pb-2 text-sm text-muted">Goal: {c.sprint.goal}</p>{/if}
 					{#if open}
 						<div
-							class="flex min-h-10 flex-col overflow-hidden rounded-sm border border-line"
-							use:dndzone={{ items: lists[c.id] ?? [], type: 'row', flipDurationMs: rendered >= 0 ? 120 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['row-over'], dropTargetStyle: {} }}
+							class="drop-box flex min-h-10 flex-col overflow-hidden rounded-sm border border-line {dragging && hoverBox === c.id ? 'row-over' : ''}"
+							data-drop-key={c.id}
+							use:dndzone={{
+								items: lists[c.id] ?? [],
+								type: 'row',
+								flipDurationMs: rendered >= 0 ? flipMs : 0,
+								dragDisabled: !ctx.canWrite,
+								dropTargetClasses: [],
+								dropTargetStyle: {},
+								morphDisabled: true,
+								dropAnimationDisabled: !motion,
+								transformDraggedElement: lift
+							}}
 							onconsider={(e) => consider(c.id, e)}
 							onfinalize={(e) => finalize(c.id, e)}
 						>
 							{#each lists[c.id] ?? [] as it (it.id)}
-								<div>
+								<div data-row-id={it.id} animate:flip={{ duration: flipMs, easing: cubicOut }}>
 									{#if it.isDndShadowItem}
-										<div class="h-row border border-dashed border-line-strong bg-selected opacity-60"></div>
+										<div class="h-row rounded-xs border border-dashed border-[var(--ba-drop-border)] bg-[var(--ba-drop-bg)]"></div>
 									{:else}
 										<Row
 											item={it}
@@ -353,9 +383,21 @@
 {/if}
 
 <style>
+	/* Only the hovered sprint or backlog lights up, with a colour change (no outline on every list, no size change). */
+	.drop-box {
+		transition: background-color 150ms ease-out;
+	}
 	:global(.row-over) {
-		outline: 2px dashed var(--ba-drop-border);
-		outline-offset: -2px;
 		background: var(--ba-drop-bg);
+		box-shadow: inset 0 0 0 1px var(--ba-drop-border);
+	}
+	:global(.drag-lift) {
+		box-shadow: var(--ba-shadow-drag);
+		cursor: grabbing;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.drop-box {
+			transition: none;
+		}
 	}
 </style>

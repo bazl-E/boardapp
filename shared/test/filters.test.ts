@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/domain';
-import { filterItems, weekRange } from '../src/filters';
+import { displayLabels, filterItems, isDateFilter, isFieldLabel, isFilterEmpty, parsePoints, resolutionOf, weekRange } from '../src/filters';
 
 const NOW = new Date('2026-12-09T12:00:00Z'); // a Wednesday
 let n = 0;
@@ -78,5 +78,73 @@ describe('filters', () => {
 	});
 	it('facets are ANDed', () => {
 		expect(keys(filterItems(all, { assignees: ['ann', 'bob'], types: ['Bug'] }, ctx))).toEqual([b.id]);
+	});
+});
+
+describe('Jira filters: reporter, created, updated, resolution, watching, story points', () => {
+	const r1 = mk({ author: { login: 'ann' }, createdAt: '2026-12-09T09:00:00Z', updatedAt: '2026-12-09T10:00:00Z', watching: true, points: 3 });
+	const r2 = mk({ author: { login: 'Bob' }, createdAt: '2026-12-05T09:00:00Z', updatedAt: '2026-11-20T10:00:00Z', state: 'CLOSED', stateReason: 'COMPLETED', points: 8 });
+	const r3 = mk({ author: null, createdAt: '2026-11-01T09:00:00Z', state: 'CLOSED', stateReason: 'NOT_PLANNED' });
+	const r4 = mk({ state: 'CLOSED', stateReason: 'DUPLICATE', points: 1 }); // no author, createdAt or watching (the Worker's list)
+	const set = [r1, r2, r3, r4];
+	const run = (f: Parameters<typeof filterItems>[1]) => keys(filterItems(set, f, ctx));
+
+	it('reporter, with me', () => {
+		expect(run({ reporters: ['ann'] })).toEqual([r1.id]);
+		expect(run({ reporters: ['me'] })).toEqual([r2.id]);
+		expect(run({ reporters: ['ann', 'bob'] })).toEqual([r1.id, r2.id]);
+	});
+	it('created: today, last 7 and 30 days, custom range', () => {
+		expect(run({ created: 'today' })).toEqual([r1.id]);
+		expect(run({ created: 'last7' })).toEqual([r1.id, r2.id]);
+		expect(run({ created: 'last30' })).toEqual([r1.id, r2.id]);
+		expect(run({ created: '2026-11-01..2026-12-05' })).toEqual([r2.id, r3.id]);
+		expect(run({ created: '..2026-11-30' })).toEqual([r3.id]);
+		expect(run({ created: 'bogus' })).toEqual([]);
+	});
+	it('updated', () => {
+		expect(run({ updated: 'today' })).toEqual([r1.id]);
+		expect(run({ updated: '2026-11-15..2026-11-25' })).toEqual([r2.id]);
+	});
+	it('resolution', () => {
+		expect(run({ resolutions: ['unresolved'] })).toEqual([r1.id]);
+		expect(run({ resolutions: ['done'] })).toEqual([r2.id]);
+		expect(run({ resolutions: ['wontDo', 'duplicate'] })).toEqual([r3.id, r4.id]);
+		expect(resolutionOf({ state: 'CLOSED', stateReason: null })).toBe('done');
+	});
+	it('watching', () => {
+		expect(run({ watching: true })).toEqual([r1.id]);
+	});
+	it('story points: none and ranges', () => {
+		expect(run({ points: 'none' })).toEqual([r3.id]);
+		expect(run({ points: '2..5' })).toEqual([r1.id]);
+		expect(run({ points: '3..' })).toEqual([r1.id, r2.id]);
+		expect(run({ points: '..1' })).toEqual([r4.id]);
+		expect(parsePoints('..')).toBeNull();
+		expect(parsePoints('x')).toBeNull();
+	});
+	it('the new facets count for emptiness', () => {
+		expect(isFilterEmpty({ watching: true })).toBe(false);
+		expect(isFilterEmpty({ points: 'none' })).toBe(false);
+		expect(isFilterEmpty({ created: 'today' })).toBe(false);
+		expect(isFilterEmpty({ reporters: [] })).toBe(true);
+	});
+	it('date filter syntax', () => {
+		expect(isDateFilter('last7')).toBe(true);
+		expect(isDateFilter('2026-12-01..')).toBe(true);
+		expect(isDateFilter('..')).toBe(false);
+		expect(isDateFilter('2026-1-1..')).toBe(false);
+	});
+});
+
+describe('field labels are not label chips', () => {
+	it('hides type:*, component:* and flagged', () => {
+		expect(isFieldLabel('type:Bug')).toBe(true);
+		expect(isFieldLabel('Component:Auth')).toBe(true);
+		expect(isFieldLabel('flagged')).toBe(true);
+		expect(isFieldLabel('frontend')).toBe(false);
+		expect(isFieldLabel('typeface')).toBe(false);
+		const ls = [{ name: 'type:Story' }, { name: 'ux' }, { name: 'component:billing' }, { name: 'flagged' }];
+		expect(displayLabels(ls).map((l) => l.name)).toEqual(['ux']);
 	});
 });

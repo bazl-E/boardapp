@@ -145,16 +145,8 @@ export class MockServer {
 	/** Like the Worker: single-item responses have position -1, except rank and create-with-afterItemId (GitHub reports the new order there). */
 	toItem(s: SpaceState, it: MockItem, inList = false): Item {
 		const kids = s.items.filter((x) => x.parentId === it.id);
-		const {
-			body: _b,
-			createdAt: _c,
-			author: _a,
-			blockedBy: _bb,
-			related: _r,
-			timeline: _t,
-			watching: _w,
-			...rest
-		} = it;
+		// author, createdAt and watching stay: the Reporter, Created and Watching filters read them.
+		const { body: _b, blockedBy: _bb, related: _r, timeline: _t, ...rest } = it;
 		return clone({ ...rest, position: inList ? rest.position : -1, subIssues: { total: kids.length, completed: kids.filter((k) => k.state === 'CLOSED').length } });
 	}
 	ref(it: MockItem): ItemRef {

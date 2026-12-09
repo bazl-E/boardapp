@@ -1,7 +1,7 @@
 <!-- S16: list view. A table of the space's items with a column chooser, sorting, inline edits and bulk actions. -->
 <script lang="ts">
 	import type { Item } from '@boardapp/shared';
-	import { isFlagged } from '@boardapp/shared';
+	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -180,7 +180,7 @@
 		}
 	}
 
-	const visibleLabels = (it: Item) => it.labels.filter((l) => l.name !== 'flagged' && !l.name.startsWith('component:'));
+	const visibleLabels = (it: Item) => displayLabels(it.labels);
 	const ariaSort = (col: ColumnId) => (sort?.col === col ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selected.size && !panelItem && !editing) selected.clear();

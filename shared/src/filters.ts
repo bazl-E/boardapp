@@ -19,8 +19,20 @@ export interface BoardFilter {
 	flagged?: boolean; // true = only flagged, false = only not flagged
 	due?: DueFilter[];
 	recentlyUpdated?: boolean; // updated in the last 24 hours
+	reporters?: string[]; // reporter (issue author) logins, plus 'me'
+	created?: DateFilter;
+	updated?: DateFilter;
+	resolutions?: ResolutionFilter[];
+	watching?: boolean; // true = only items the viewer watches
+	points?: PointsFilter;
 }
 export type DueFilter = 'overdue' | 'thisWeek' | 'none';
+/** 'today', 'last7', 'last30', or a custom range 'YYYY-MM-DD..YYYY-MM-DD' (either end may be empty). */
+export type DateFilter = string;
+export type ResolutionFilter = 'done' | 'wontDo' | 'duplicate' | 'unresolved';
+export const RESOLUTIONS: ResolutionFilter[] = ['done', 'wontDo', 'duplicate', 'unresolved'];
+/** 'none' (no estimate), or a range 'min..max' (either end may be empty). */
+export type PointsFilter = string;
 
 export interface FilterContext {
 	me?: string; // signed-in login, for 'me'
@@ -33,6 +45,58 @@ export const FLAG_LABEL = 'flagged';
 export const COMPONENT_PREFIX = 'component:';
 
 const lc = (s: string) => s.toLowerCase();
+
+/**
+ * Labels that encode other fields and so never show as label chips or in the label picker:
+ * `type:*` (work type in label mode), `component:*` (components) and `flagged` (the flag).
+ */
+export function isFieldLabel(name: string): boolean {
+	const n = name.toLowerCase();
+	return n === FLAG_LABEL || n.startsWith(COMPONENT_PREFIX) || n.startsWith('type:');
+}
+export function displayLabels<L extends { name: string }>(labels: L[]): L[] {
+	return labels.filter((l) => !isFieldLabel(l.name));
+}
+
+const DAY = 86400_000;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Parses a date filter into an inclusive test on an ISO date-time. Unknown values match nothing. */
+export function dateFilterTest(v: DateFilter, now: Date, today: string): (iso: string | null | undefined) => boolean {
+	const preset = v === 'today' ? 0 : v === 'last7' ? 7 : v === 'last30' ? 30 : null;
+	if (preset === 0) return (iso) => !!iso && iso.slice(0, 10) === today;
+	if (preset) {
+		const since = now.getTime() - preset * DAY;
+		return (iso) => !!iso && Date.parse(iso) >= since;
+	}
+	const m = /^([^.]*)\.\.([^.]*)$/.exec(v);
+	if (!m) return () => false;
+	const from = ISO_DAY.test(m[1]!) ? m[1]! : '';
+	const to = ISO_DAY.test(m[2]!) ? m[2]! : '';
+	if (!from && !to) return () => false;
+	return (iso) => {
+		if (!iso) return false;
+		const d = iso.slice(0, 10);
+		return (!from || d >= from) && (!to || d <= to);
+	};
+}
+export function isDateFilter(v: string): boolean {
+	return v === 'today' || v === 'last7' || v === 'last30' || /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.test(v) && v !== '..';
+}
+
+/** Parses a points filter ('none', '2..5', '3..', '..8'); null when it is not one. */
+export function parsePoints(v: PointsFilter): { none: true } | { min?: number; max?: number } | null {
+	if (v === 'none') return { none: true };
+	const m = /^(\d+(?:\.\d+)?)?\.\.(\d+(?:\.\d+)?)?$/.exec(v);
+	if (!m || (!m[1] && !m[2])) return null;
+	return { ...(m[1] ? { min: Number(m[1]) } : {}), ...(m[2] ? { max: Number(m[2]) } : {}) };
+}
+
+export function resolutionOf(item: Pick<Item, 'state' | 'stateReason'>): ResolutionFilter {
+	if (item.state === 'OPEN') return 'unresolved';
+	if (item.stateReason === 'NOT_PLANNED') return 'wontDo';
+	if (item.stateReason === 'DUPLICATE') return 'duplicate';
+	return 'done';
+}
 const nonEmpty = <T>(a: T[] | undefined): a is T[] => !!a && a.length > 0;
 
 export function isFlagged(item: Pick<Item, 'flagged' | 'labels'>): boolean {
@@ -70,7 +134,13 @@ export function isFilterEmpty(f: BoardFilter): boolean {
 		!nonEmpty(f.sprints) &&
 		f.flagged === undefined &&
 		!nonEmpty(f.due) &&
-		!f.recentlyUpdated
+		!f.recentlyUpdated &&
+		!nonEmpty(f.reporters) &&
+		!f.created &&
+		!f.updated &&
+		!nonEmpty(f.resolutions) &&
+		!f.watching &&
+		!f.points
 	);
 }
 
@@ -91,6 +161,11 @@ export function makeItemFilter(f: BoardFilter, ctx: FilterContext = {}): (item: 
 	const sprints = nonEmpty(f.sprints) ? new Set(f.sprints) : null;
 	const due = nonEmpty(f.due) ? new Set(f.due) : null;
 	const updatedSince = now.getTime() - 24 * 3600 * 1000;
+	const reporters = nonEmpty(f.reporters) ? new Set(f.reporters.map((a) => (a === 'me' && ctx.me ? lc(ctx.me) : lc(a)))) : null;
+	const created = f.created ? dateFilterTest(f.created, now, today) : null;
+	const updated = f.updated ? dateFilterTest(f.updated, now, today) : null;
+	const resolutions = nonEmpty(f.resolutions) ? new Set(f.resolutions) : null;
+	const points = f.points ? parsePoints(f.points) : null;
 
 	return (item) => {
 		if (text && !item.title.toLowerCase().includes(text) && !item.key.toLowerCase().includes(text)) return false;
@@ -119,6 +194,17 @@ export function makeItemFilter(f: BoardFilter, ctx: FilterContext = {}): (item: 
 			if (!ok) return false;
 		}
 		if (f.recentlyUpdated && !(Date.parse(item.updatedAt) >= updatedSince)) return false;
+		if (reporters && !(item.author && reporters.has(lc(item.author.login)))) return false;
+		if (created && !created(item.createdAt)) return false;
+		if (updated && !updated(item.updatedAt)) return false;
+		if (resolutions && !resolutions.has(resolutionOf(item))) return false;
+		if (f.watching && !item.watching) return false;
+		if (f.points) {
+			if (!points) return false;
+			if ('none' in points) {
+				if (item.points != null) return false;
+			} else if (item.points == null || (points.min !== undefined && item.points < points.min) || (points.max !== undefined && item.points > points.max)) return false;
+		}
 		return true;
 	};
 }

@@ -236,7 +236,11 @@ export const Item = z.object({
 	state: ItemState,
 	stateReason: StateReason,
 	position: z.number().int(), // index in the Project's global order
-	updatedAt: IsoDateTime
+	updatedAt: IsoDateTime,
+	// Optional list fields for the Reporter, Created and Watching filters (the mock fills them; ItemDetail has them always).
+	author: User.nullable().optional(),
+	createdAt: IsoDateTime.optional(),
+	watching: z.boolean().optional()
 });
 export type Item = z.infer<typeof Item>;
 

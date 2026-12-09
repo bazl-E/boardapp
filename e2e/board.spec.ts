@@ -70,7 +70,9 @@ test.describe('F06 board', () => {
 		await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(a.x + a.width / 2 + 5, a.y + a.height / 2 + 5, { steps: 3 });
-		// While dragging, "In Progress" shows one drop zone per status.
+		// While a card hovers "In Progress", it shows one drop zone per status (an overlay).
+		const ip = (await column(page, 'In Progress').boundingBox())!;
+		await page.mouse.move(ip.x + ip.width / 2, ip.y + ip.height / 2, { steps: 15 });
 		const zone = column(page, 'In Progress').getByText('In Review', { exact: true });
 		await expect(zone).toBeVisible();
 		await page.waitForTimeout(300);

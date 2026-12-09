@@ -14,6 +14,7 @@
 	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import SaveFilterDialog from './SaveFilterDialog.svelte';
+	import MoreFilters from './MoreFilters.svelte';
 	import { boardFilterQuery } from './saved';
 
 	let { space, items, shown, showSprints = false }: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean } = $props();
@@ -101,7 +102,8 @@
 	{/if}
 
 	<button class="btn btn-sm {f.assignees?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={f.assignees?.includes('me') ?? false} onclick={() => patch({ assignees: toggleIn(f.assignees, 'me') })}>Only my items</button>
-	<button class="btn btn-sm {f.recentlyUpdated ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={!!f.recentlyUpdated} onclick={() => patch({ recentlyUpdated: f.recentlyUpdated ? undefined : true })}>Recently updated</button>
+	<button class="btn btn-sm {f.reporters?.includes('me') ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={f.reporters?.includes('me') ?? false} onclick={() => patch({ reporters: toggleIn(f.reporters, 'me') })}>Reported by me</button>
+	<button class="btn btn-sm {f.recentlyUpdated ?'bg-selected text-link' : 'btn-subtle'}" aria-pressed={!!f.recentlyUpdated} onclick={() => patch({ recentlyUpdated: f.recentlyUpdated ? undefined : true })}>Recently updated</button>
 	{#each custom as c (c.id)}
 		{@const on = f.custom?.includes(c.id) ?? false}
 		<button class="btn btn-sm {on ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={on} title={c.description ?? c.query} onclick={() => patch({ custom: toggleIn(f.custom, c.id) })}>{c.name}</button>
@@ -166,6 +168,7 @@
 			{@render check(f.due?.includes('overdue') ?? false, 'Overdue', () => patch({ due: toggleIn(f.due, 'overdue') as UrlFilter['due'] }))}
 			{@render check(f.due?.includes('thisWeek') ?? false, 'Due this week', () => patch({ due: toggleIn(f.due, 'thisWeek') as UrlFilter['due'] }))}
 			{@render check(f.due?.includes('none') ?? false, 'No due date', () => patch({ due: toggleIn(f.due, 'none') as UrlFilter['due'] }))}
+			<MoreFilters {f} {patch} reporters={fx.reporters} />
 			<div class="h-1"></div>
 		{/snippet}
 	</Menu>

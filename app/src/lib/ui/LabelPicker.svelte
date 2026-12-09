@@ -1,6 +1,6 @@
-<!-- Multi-select labels with search and "Create label". Component and flag labels are hidden. -->
+<!-- Multi-select labels with search and "Create label". Labels that encode other fields (type:*, component:*, flagged) are hidden. -->
 <script lang="ts">
-	import type { Label } from '@boardapp/shared';
+	import { isFieldLabel, type Label } from '@boardapp/shared';
 	import LabelChip from './LabelChip.svelte';
 
 	let {
@@ -13,7 +13,7 @@
 
 	let q = $state('');
 	let open = $state(false);
-	const visible = $derived(all.filter((l) => !l.name.startsWith('component:') && l.name !== 'flagged'));
+	const visible = $derived(all.filter((l) => !isFieldLabel(l.name)));
 	const matches = $derived(visible.filter((l) => !selected.includes(l.name) && l.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8));
 	const exact = $derived(all.some((l) => l.name.toLowerCase() === q.trim().toLowerCase()));
 	const byName = (n: string) => all.find((l) => l.name === n) ?? { name: n, color: 'ededed' };
@@ -39,7 +39,7 @@
 
 <div class="relative">
 	<div class="flex min-h-8 flex-wrap items-center gap-1 rounded-sm border border-line-strong bg-raised px-1.5 py-1">
-		{#each selected.filter((n) => n !== 'flagged' && !n.startsWith('component:')) as n (n)}
+		{#each selected.filter((n) => !isFieldLabel(n)) as n (n)}
 			<LabelChip label={byName(n)} onremove={disabled ? undefined : () => onchange(selected.filter((x) => x !== n))} />
 		{/each}
 		{#if !disabled}
