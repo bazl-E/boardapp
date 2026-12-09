@@ -347,6 +347,36 @@ describe('items', () => {
 		expect(gh.ops()).not.toContain('CreateItemFields');
 	});
 
+	it('create gives an item without a priority the space default, and keeps a chosen one', async () => {
+		const { cookie, sid } = await setup();
+		const run = async (fields: unknown[]) => {
+			const gh = mockGitHub()
+				.graphql('Space', { project: project({ config: config({ defaultPriority: 'pr_low' }) }), issues: [] })
+				.on('GET', /^\/repos\/acme\/web\/issues\?/, [])
+				.on('POST', '/repos/acme/web/issues', { node_id: 'I_5', number: 5, body: '' })
+				.graphql('AddToProject', { addProjectV2ItemById: { item: { id: 'PVTI_5' } } })
+				.graphql('CreateItemFields', {})
+				.graphql('Issue', { node: issue(5) });
+			const res = await call(`/api/spaces/${sid}/items`, { method: 'POST', cookie, body: json({ repo: 'R_1', title: 'S', fields, clientRequestId: crypto.randomUUID() }) });
+			expect(res.status).toBe(200);
+			const q = gh.gqlCalls('CreateItemFields')[0];
+			vi.unstubAllGlobals();
+			return JSON.stringify(q?.variables ?? {});
+		};
+		expect(await run([])).toContain('pr_low');
+		const chosen = await run([{ field: 'priority', value: 'pr_high' }]);
+		expect(chosen).toContain('pr_high');
+		expect(chosen).not.toContain('pr_low');
+	});
+
+	it('DELETE comment reactions removes the viewer\'s reaction', async () => {
+		const { cookie } = await setup();
+		const gh = mockGitHub().graphql('Unreact', { removeReaction: { clientMutationId: null } });
+		const res = await call('/api/comments/IC_1/reactions?content=HEART', { method: 'DELETE', cookie });
+		expect(res.status).toBe(200);
+		expect(gh.gqlCalls('Unreact')[0]!.variables).toEqual({ id: 'IC_1', content: 'HEART' });
+	});
+
 	it('comments: create returns the new comment', async () => {
 		const { cookie, sid } = await setup();
 		const gh = mockGitHub().graphql('AddComment', {

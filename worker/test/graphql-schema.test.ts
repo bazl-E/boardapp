@@ -176,6 +176,7 @@ describe('GitHub GraphQL schema', () => {
 			['UpdateIterations add', DOCS.UpdateIterations, { input: { fieldId: 'F', iterationConfiguration: addIteration(iters, { title: 'Sprint 2', startDate: '2026-12-15', duration: 14 }) } }],
 			['UpdateIterations delete', DOCS.UpdateIterations, { input: { fieldId: 'F', iterationConfiguration: deleteIteration(iters, 'it1') } }],
 			['React', DOCS.React, { id: 'C', content: 'THUMBS_UP' }],
+			['Unreact', DOCS.Unreact, { id: 'C', content: 'THUMBS_UP' }],
 			['Search', DOCS.Search, { q: 'smoke is:issue repo:a/b', after: null }],
 			['Members', DOCS.Members, { owner: 'a', name: 'b', q: null }]
 		];
