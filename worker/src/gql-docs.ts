@@ -1,0 +1,160 @@
+/**
+ * Every static GraphQL document the Worker sends to GitHub, in one place, so
+ * `test/graphql-schema.test.ts` can validate them all against GitHub's public schema
+ * (`test/fixtures/github-schema.graphql`). Dynamic documents (aliased batches) are
+ * assembled by the helpers in `gql.ts`; the test builds samples of each.
+ *
+ * Every operation is named: the test mock matches on the name.
+ */
+
+/* ---------------- fragments ---------------- */
+
+export const FIELDS_F = `
+fields(first: 50) { nodes { __typename
+  ... on ProjectV2FieldCommon { id name dataType }
+  ... on ProjectV2SingleSelectField { options { id name color description } }
+  ... on ProjectV2IterationField { configuration { duration startDay
+    iterations { id title startDate duration }
+    completedIterations { id title startDate duration } } } } }`;
+
+export const PROJECT_F = `
+fragment ProjectF on ProjectV2 {
+  id number title url readme viewerCanUpdate
+  owner { __typename ... on User { id login } ... on Organization { id login } }
+  ${FIELDS_F}
+  repositories(first: 20) { nodes { id name nameWithOwner isPrivate viewerPermission owner { login } } }
+}`;
+
+export const ISSUE_F = `
+fragment IssueF on Issue {
+  id number title state stateReason updatedAt
+  repository { id name nameWithOwner }
+  issueType { name }
+  assignees(first: 10) { nodes { id login name avatarUrl } }
+  labels(first: 30) { nodes { name color description } }
+  milestone { title }
+  parent { id }
+  subIssuesSummary { total completed }
+}`;
+
+export const VALUES_F = `
+fragment ValuesF on ProjectV2Item {
+  id isArchived
+  fieldValues(first: 20) { nodes { __typename
+    ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id } } }
+    ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id } } }
+    ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id } } }
+    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id } } } } }
+}`;
+
+/** Issue with its Project items (to find this space's item id and values). */
+export const ISSUE_WITH_ITEMS = `... on Issue { ...IssueF projectItems(first: 20) { nodes { project { id } ...ValuesF } } }`;
+
+export const FIELD_PAYLOAD = `projectV2Field { __typename
+  ... on ProjectV2FieldCommon { id name dataType }
+  ... on ProjectV2SingleSelectField { options { id name color description } }
+  ... on ProjectV2IterationField { configuration { duration startDay iterations { id title startDate duration } completedIterations { id title startDate duration } } } }`;
+
+export const REF_F = `fragment RefF on Issue { id number title state repository { id nameWithOwner } issueType { name } }`;
+
+export const COMMENT_F = `fragment CommentF on IssueComment {
+  id body bodyHTML createdAt updatedAt viewerCanUpdate viewerCanDelete
+  author { login avatarUrl }
+  reactionGroups { content reactors { totalCount } }
+}`;
+
+export const SEARCH_VALUES_F = `fragment SearchValuesF on ProjectV2Item {
+  id project { id }
+  fieldValues(first: 20) { nodes { __typename
+    ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id name } } }
+    ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id name } } }
+    ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id name } } }
+    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id name } } } } }
+}`;
+
+/* ---------------- operations ---------------- */
+
+export const DOCS = {
+	/* space loading and config (space.ts) */
+	Space: `query Space($pid: ID!, $iids: [ID!]!) {
+  project: node(id: $pid) { ... on ProjectV2 { ...ProjectF } }
+  issues: nodes(ids: $iids) { ${ISSUE_WITH_ITEMS} }
+}
+${PROJECT_F}${ISSUE_F}${VALUES_F}`,
+	Issue: `query Issue($id: ID!) { node(id: $id) { ${ISSUE_WITH_ITEMS} } }
+${ISSUE_F}${VALUES_F}`,
+	UpdateReadme: `mutation UpdateReadme($pid: ID!, $readme: String!) { updateProjectV2(input: { projectId: $pid, readme: $readme }) { projectV2 { id } } }`,
+
+	/* spaces (handlers/spaces.ts) */
+	Owner: `query Owner($login: String!, $rids: [ID!]!) {
+  owner: repositoryOwner(login: $login) { __typename id login }
+  repos: nodes(ids: $rids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } }
+}`,
+	CreateProject: `mutation CreateProject($owner: ID!, $title: String!) { createProjectV2(input: { ownerId: $owner, title: $title }) { projectV2 { id number url } } }`,
+	ProjectRead: `query ProjectRead($pid: ID!) { node(id: $pid) { ... on ProjectV2 { ...ProjectF } } }\n${PROJECT_F}`,
+	LinkRepo: `mutation LinkRepo($pid: ID!, $rid: ID!) { linkProjectV2ToRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
+	UnlinkRepo: `mutation UnlinkRepo($pid: ID!, $rid: ID!) { unlinkProjectV2FromRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
+	UpdateField: `mutation UpdateField($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	CreateField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
+	Projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`,
+	IssueTypes: `query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { id name color description } } } }`,
+	Members: `query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } } }`,
+	ReposById: `query ReposById($ids: [ID!]!) { nodes(ids: $ids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } } }`,
+
+	/* sprints (handlers/sprints.ts) */
+	UpdateIterations: `mutation UpdateIterations($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { projectV2Field { __typename
+  ... on ProjectV2FieldCommon { id name dataType }
+  ... on ProjectV2IterationField { configuration { duration startDay iterations { id title startDate duration } completedIterations { id title startDate duration } } } } } }`,
+
+	/* items (handlers/items.ts, items-scan.ts) */
+	Items: `query Items($pid: ID!, $after: String) {
+  node(id: $pid) { ... on ProjectV2 { items(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ...ValuesF content { __typename ... on Issue { ...IssueF } } } } } }
+}
+${ISSUE_F}${VALUES_F}`,
+	AddToProject: `mutation AddToProject($pid: ID!, $cid: ID!) { addProjectV2ItemById(input: { projectId: $pid, contentId: $cid }) { item { id } } }`,
+	ItemDetail: `query ItemDetail($id: ID!) { node(id: $id) { ... on Issue {
+  body bodyHTML createdAt url viewerCanUpdate
+  author { login avatarUrl }
+  parent { ...RefF }
+  subIssues(first: 100) { nodes { ...RefF } }
+  blockedBy(first: 50) { nodes { ...RefF } }
+  blocking(first: 50) { nodes { ...RefF } }
+  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { __typename
+    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } }
+    ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login avatarUrl } previousStatus status project { id } } } }
+} } }
+${REF_F}`,
+	/** Fallback when the newer fields (dependencies, status-change events) are refused. */
+	ItemDetailMin: `query ItemDetailMin($id: ID!) { node(id: $id) { ... on Issue {
+  body bodyHTML createdAt url viewerCanUpdate
+  author { login avatarUrl }
+  parent { ...RefF }
+  subIssues(first: 100) { nodes { ...RefF } }
+  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { __typename
+    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
+} } }
+${REF_F}`,
+	IssueUrl: `query IssueUrl($id: ID!) { node(id: $id) { ... on Issue { url } } }`,
+	Relates: `mutation Relates($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`,
+	Comments: `query Comments($id: ID!, $after: String) { node(id: $id) { ... on Issue { comments(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { ...CommentF } } } } }\n${COMMENT_F}`,
+	AddComment: `mutation AddComment($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { ...CommentF } } } }\n${COMMENT_F}`,
+	EditComment: `mutation EditComment($id: ID!, $body: String!) { updateIssueComment(input: { id: $id, body: $body }) { issueComment { ...CommentF } } }\n${COMMENT_F}`,
+	DeleteComment: `mutation DeleteComment($id: ID!) { deleteIssueComment(input: { id: $id }) { clientMutationId } }`,
+	React: `mutation React($id: ID!, $content: ReactionContent!) { addReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`,
+	DeleteIssue: `mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
+	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
+
+	/* live and search (handlers/live.ts) */
+	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,
+	Search: `query Search($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { __typename ... on Issue { ...IssueF projectItems(first: 20) { nodes { ...SearchValuesF } } } }
+  }
+}
+${ISSUE_F}${SEARCH_VALUES_F}`
+} as const;
+
+export type DocName = keyof typeof DOCS;

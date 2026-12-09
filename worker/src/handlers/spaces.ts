@@ -1,3 +1,4 @@
+import { DOCS } from '../gql-docs';
 import { decodeConfig, defaultConfig, hasConfigBlock, assertRev, ConfigError } from '@boardapp/shared/config';
 import type { Label, SpaceConfig, StatusCategory, WorkType } from '@boardapp/shared/domain';
 import { buildSelectOptions, FieldOptionsError, type DesiredOption, type OptionColor, type SelectOption } from '@boardapp/shared/fieldOptions';
@@ -18,7 +19,6 @@ import {
 	loadSpace,
 	permissionOf,
 	priorities,
-	PROJECT_F,
 	repoParts,
 	selectOptions,
 	sprints,
@@ -49,22 +49,14 @@ export const DEFAULT_PRIORITIES: { name: string; color: OptionColor }[] = [
 	{ name: 'Lowest', color: 'GRAY' }
 ];
 
-const FIELD_PAYLOAD = `projectV2Field { __typename
-  ... on ProjectV2FieldCommon { id name dataType }
-  ... on ProjectV2SingleSelectField { options { id name color description } }
-  ... on ProjectV2IterationField { configuration { duration startDay iterations { id title startDate duration } completedIterations { id title startDate duration } } } }`;
-
 const Q = {
-	owner: `query Owner($login: String!, $rids: [ID!]!) {
-  owner: repositoryOwner(login: $login) { __typename id login }
-  repos: nodes(ids: $rids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } }
-}`,
-	createProject: `mutation CreateProject($owner: ID!, $title: String!) { createProjectV2(input: { ownerId: $owner, title: $title }) { projectV2 { id number url } } }`,
-	project: `query ProjectRead($pid: ID!) { node(id: $pid) { ... on ProjectV2 { ...ProjectF } } }\n${PROJECT_F}`,
-	link: `mutation LinkRepo($pid: ID!, $rid: ID!) { linkProjectV2ToRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`,
-	updateField: `mutation UpdateField($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
-	createField: `mutation CreateField($input: CreateProjectV2FieldInput!) { createProjectV2Field(input: $input) { ${FIELD_PAYLOAD} } }`,
-	projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`
+	owner: DOCS.Owner,
+	createProject: DOCS.CreateProject,
+	project: DOCS.ProjectRead,
+	link: DOCS.LinkRepo,
+	updateField: DOCS.UpdateField,
+	createField: DOCS.CreateField,
+	projects: DOCS.Projects
 };
 
 type Step = { step: string; status: 'done' | 'skipped' | 'failed' | 'pending'; detail?: string };
@@ -497,7 +489,7 @@ implement('GET /spaces/:sid/work-types', async (c, { params, session }) => {
 	let native: { id: string; name: string; color: string | null; description: string | null }[] = [];
 	try {
 		const d = await s.github.graphql<{ repository: { issueTypes: { nodes: typeof native } | null } | null }>(
-			`query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { id name color description } } } }`,
+			DOCS.IssueTypes,
 			{ owner, name }
 		);
 		native = d.repository?.issueTypes?.nodes ?? [];
@@ -545,7 +537,7 @@ implement('GET /spaces/:sid/members', async (c, { params, query, session }) => {
 	const lists = await mapLimit(repos.slice(0, 10), 4, async (r) => {
 		const { owner, name } = repoParts(r.repo_full_name);
 		const d = await github.graphql<{ repository: { assignableUsers: { nodes: { id: string; login: string; name: string | null; avatarUrl: string }[] } } | null }>(
-			`query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } } }`,
+			DOCS.Members,
 			{ owner, name, q: query.q ?? null }
 		);
 		return d.repository?.assignableUsers.nodes ?? [];

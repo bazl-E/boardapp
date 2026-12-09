@@ -1,3 +1,4 @@
+import { DOCS } from '../gql-docs';
 import type { Component, Version } from '@boardapp/shared/domain';
 import { gh, itemsHint, mapLimit } from '../ctx';
 import { invalid, notFound } from '../errors';
@@ -156,20 +157,20 @@ implement('PUT /spaces/:sid/repos', async (c, { params, body, session }) => {
 	const linked = new Set(s.project.repositories.nodes.map((r) => r.id));
 	const want = new Set(body.repoIds);
 	const d = await s.github.graphql<{ nodes: (GhRepo | null)[] }>(
-		`query ReposById($ids: [ID!]!) { nodes(ids: $ids) { ... on Repository { id name nameWithOwner isPrivate viewerPermission owner { login } } } }`,
+		DOCS.ReposById,
 		{ ids: body.repoIds }
 	);
 	const repos = d.nodes.filter((r): r is GhRepo => !!r?.id);
 	if (repos.length !== body.repoIds.length) throw notFound('Some repositories were not found');
 	for (const r of repos)
 		if (!linked.has(r.id))
-			await s.github.graphql(`mutation LinkRepo($pid: ID!, $rid: ID!) { linkProjectV2ToRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`, {
+			await s.github.graphql(DOCS.LinkRepo, {
 				pid: s.project.id,
 				rid: r.id
 			});
 	for (const id of linked)
 		if (!want.has(id))
-			await s.github.graphql(`mutation UnlinkRepo($pid: ID!, $rid: ID!) { unlinkProjectV2FromRepository(input: { projectId: $pid, repositoryId: $rid }) { repository { id } } }`, {
+			await s.github.graphql(DOCS.UnlinkRepo, {
 				pid: s.project.id,
 				rid: id
 			});
@@ -187,7 +188,7 @@ implement('PUT /spaces/:sid/repos', async (c, { params, body, session }) => {
 /* ---------- reactions, delete, transfer ---------- */
 
 implement('POST /comments/:cid/reactions', async (_c, { params, body, session }) => {
-	await gh(session).graphql(`mutation React($id: ID!, $content: ReactionContent!) { addReaction(input: { subjectId: $id, content: $content }) { clientMutationId } }`, {
+	await gh(session).graphql(DOCS.React, {
 		id: params.cid,
 		content: body.content
 	});
@@ -196,7 +197,7 @@ implement('POST /comments/:cid/reactions', async (_c, { params, body, session })
 
 implement('DELETE /items/:iid', async (c, { params, query, session }) => {
 	await getSpaceRow(c, query.sid);
-	await gh(session).graphql(`mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`, { id: params.iid });
+	await gh(session).graphql(DOCS.DeleteIssue, { id: params.iid });
 	itemsHint(c, query.sid, session, [params.iid]);
 	return null;
 });
@@ -206,7 +207,7 @@ implement('POST /items/:iid/transfer', async (c, { params, body, session }) => {
 	requireIssue(s, params.iid);
 	if (!s.repos.some((r) => r.repo_node_id === body.repoId)) throw invalid('The target repository is not linked to the space');
 	const d = await s.github.graphql<{ transferIssue: { issue: { id: string } } }>(
-		`mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
+		DOCS.Transfer,
 		{ id: params.iid, repo: body.repoId }
 	);
 	const newId = d.transferIssue.issue.id;

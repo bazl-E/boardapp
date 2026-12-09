@@ -1,3 +1,4 @@
+import { DOCS } from '../gql-docs';
 import type { FieldWrite } from '@boardapp/shared/api';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
@@ -5,7 +6,7 @@ import { gh, itemsHint } from '../ctx';
 import type { AppEnv, Session } from '../env';
 import { HttpError, invalid, notFound } from '../errors';
 import { GitHubError } from '../github';
-import { addClose, addFieldWrite, addPosition, addReopen, MutationBuilder } from '../gql';
+import { addClose, addFieldWrite, addLink, addPosition, addReopen, addSubIssue, MutationBuilder, type LinkMutation } from '../gql';
 import { implement } from '../routes';
 import {
 	categoryOf,
@@ -85,7 +86,7 @@ interface RestIssue {
 	body: string | null;
 }
 
-const ADD_TO_PROJECT = `mutation AddToProject($pid: ID!, $cid: ID!) { addProjectV2ItemById(input: { projectId: $pid, contentId: $cid }) { item { id } } }`;
+const ADD_TO_PROJECT = DOCS.AddToProject;
 
 implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
@@ -127,7 +128,7 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	const status = body.fields.find((f) => f.field === 'status');
 	if (status?.value && categoryOf(s, status.value) === 'done') addClose(mb, 'close', issueId, 'COMPLETED');
 	body.fields.forEach((w, i) => addFieldWrite(mb, `f${i}`, s.config, s.project.id, itemId, w));
-	if (body.parentId) mb.add('parent', `addSubIssue(input: { issueId: ${mb.v('ID!', body.parentId)}, subIssueId: ${mb.v('ID!', issueId)} }) { issue { id } }`);
+	if (body.parentId) addSubIssue(mb, 'parent', body.parentId, issueId);
 	if (body.afterItemId !== undefined) addPosition(mb, 'pos', s.project.id, itemId, body.afterItemId ?? null);
 	if (mb.size) await s.github.graphql(mb.build('CreateItemFields'), mb.vars);
 
@@ -138,30 +139,10 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 
 /* ---------- detail and edit ---------- */
 
-const REF_F = `fragment RefF on Issue { id number title state repository { id nameWithOwner } issueType { name } }`;
-const DETAIL_Q = `query ItemDetail($id: ID!) { node(id: $id) { ... on Issue {
-  body bodyHTML createdAt url viewerCanUpdate
-  author { login avatarUrl }
-  parent { ...RefF }
-  subIssues(first: 100) { nodes { ...RefF } }
-  blockedBy(first: 50) { nodes { ...RefF } }
-  blocking(first: 50) { nodes { ...RefF } }
-  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { __typename
-    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } }
-    ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login avatarUrl } previousStatus status project { id } } } }
-} } }
-${REF_F}`;
+const DETAIL_Q = DOCS.ItemDetail;
 
 /** Fallback when the newer fields (dependencies, status-change events) are refused by the schema. */
-const DETAIL_MIN_Q = `query ItemDetailMin($id: ID!) { node(id: $id) { ... on Issue {
-  body bodyHTML createdAt url viewerCanUpdate
-  author { login avatarUrl }
-  parent { ...RefF }
-  subIssues(first: 100) { nodes { ...RefF } }
-  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { __typename
-    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
-} } }
-${REF_F}`;
+const DETAIL_MIN_Q = DOCS.ItemDetailMin;
 
 async function readDetail(github: SpaceCtx['github'], id: string): Promise<Detail | null> {
 	try {
@@ -292,13 +273,10 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 
 /* ---------- links ---------- */
 
-async function simpleMutation(c: Context<AppEnv>, session: Session, sid: string, name: string, field: string, input: Record<string, string>, hintIds: string[]) {
+async function simpleMutation(c: Context<AppEnv>, session: Session, sid: string, name: string, field: LinkMutation, input: Record<string, string>, hintIds: string[]) {
 	await getSpaceRow(c, sid); // the space must exist (hints go to its room)
 	const mb = new MutationBuilder();
-	const args = Object.entries(input)
-		.map(([k, v]) => `${k}: ${mb.v('ID!', v)}`)
-		.join(', ');
-	mb.add('r', `${field}(input: { ${args} }) { clientMutationId }`);
+	addLink(mb, 'r', field, input);
 	await gh(session).graphql(mb.build(name), mb.vars);
 	itemsHint(c, sid, session, hintIds);
 	return { ok: true as const };
@@ -320,9 +298,9 @@ implement('DELETE /items/:iid/blocked-by', (c, { params, body, session }) =>
 implement('POST /items/:iid/relates', async (c, { params, body, session }) => {
 	await getSpaceRow(c, body.sid);
 	const github = gh(session);
-	const d = await github.graphql<{ node: { url: string } | null }>(`query IssueUrl($id: ID!) { node(id: $id) { ... on Issue { url } } }`, { id: body.issueId });
+	const d = await github.graphql<{ node: { url: string } | null }>(DOCS.IssueUrl, { id: body.issueId });
 	if (!d.node?.url) throw notFound('Linked issue not found');
-	await github.graphql(`mutation Relates($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`, {
+	await github.graphql(DOCS.Relates, {
 		id: params.iid,
 		body: `Relates to ${d.node.url}`
 	});
@@ -352,12 +330,6 @@ implement('POST /items/:iid/close', async (c, { params, body, session }) => {
 });
 
 /* ---------- comments ---------- */
-
-const COMMENT_F = `fragment CommentF on IssueComment {
-  id body bodyHTML createdAt updatedAt viewerCanUpdate viewerCanDelete
-  author { login avatarUrl }
-  reactionGroups { content reactors { totalCount } }
-}`;
 
 interface GhComment {
 	id: string;
@@ -389,7 +361,7 @@ function toComment(g: GhComment): Comment {
 
 implement('GET /items/:iid/comments', async (_c, { params, query, session }) => {
 	const d = await gh(session).graphql<{ node: { comments: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: GhComment[] } } | null }>(
-		`query Comments($id: ID!, $after: String) { node(id: $id) { ... on Issue { comments(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { ...CommentF } } } } }\n${COMMENT_F}`,
+		DOCS.Comments,
 		{ id: params.iid, after: query.cursor ?? null }
 	);
 	if (!d.node?.comments) throw notFound('Item not found');
@@ -400,7 +372,7 @@ implement('GET /items/:iid/comments', async (_c, { params, query, session }) => 
 implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
 	await getSpaceRow(c, body.sid);
 	const d = await gh(session).graphql<{ addComment: { commentEdge: { node: GhComment } } }>(
-		`mutation AddComment($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { ...CommentF } } } }\n${COMMENT_F}`,
+		DOCS.AddComment,
 		{ id: params.iid, body: body.body }
 	);
 	itemsHint(c, body.sid, session, [params.iid]);
@@ -409,14 +381,14 @@ implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
 
 implement('PATCH /comments/:cid', async (_c, { params, body, session }) => {
 	const d = await gh(session).graphql<{ updateIssueComment: { issueComment: GhComment } }>(
-		`mutation EditComment($id: ID!, $body: String!) { updateIssueComment(input: { id: $id, body: $body }) { issueComment { ...CommentF } } }\n${COMMENT_F}`,
+		DOCS.EditComment,
 		{ id: params.cid, body: body.body }
 	);
 	return toComment(d.updateIssueComment.issueComment);
 });
 
 implement('DELETE /comments/:cid', async (_c, { params, session }) => {
-	await gh(session).graphql(`mutation DeleteComment($id: ID!) { deleteIssueComment(input: { id: $id }) { clientMutationId } }`, { id: params.cid });
+	await gh(session).graphql(DOCS.DeleteComment, { id: params.cid });
 	return null;
 });
 

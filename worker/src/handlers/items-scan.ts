@@ -1,11 +1,7 @@
-import { ISSUE_F, VALUES_F, type GhIssue, type GhValues, type SpaceCtx } from '../space';
+import { DOCS } from '../gql-docs';
+import { type GhIssue, type GhValues, type SpaceCtx } from '../space';
 
-export const ITEMS_Q = `query Items($pid: ID!, $after: String) {
-  node(id: $pid) { ... on ProjectV2 { items(first: 100, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ...ValuesF content { __typename ... on Issue { ...IssueF } } } } } }
-}
-${ISSUE_F}${VALUES_F}`;
+export const ITEMS_Q = DOCS.Items;
 
 export interface ScannedItem {
 	issue: GhIssue;

@@ -1,10 +1,11 @@
+import { DOCS } from '../gql-docs';
 import type { LiveHint } from '@boardapp/shared/domain';
 import { gh, mapLimit } from '../ctx';
 import { verifyHmacSha256 } from '../crypto';
 import { HttpError, notFound } from '../errors';
 import { implement } from '../routes';
 import { sendHint } from '../space-room';
-import { getSpaceRow, ISSUE_F, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
+import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
 
 /* ---------- live ---------- */
@@ -12,7 +13,7 @@ import { defaultConfig } from '@boardapp/shared/config';
 implement('GET /spaces/:sid/live', async (c, { params, session }) => {
 	if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, 'upgrade_required', 'Expected a WebSocket upgrade');
 	const { row } = await getSpaceRow(c, params.sid);
-	const d = await gh(session).graphql<{ node: { id: string } | null }>(`query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`, { id: row.project_node_id }, { allowPartial: true });
+	const d = await gh(session).graphql<{ node: { id: string } | null }>(DOCS.CanRead, { id: row.project_node_id }, { allowPartial: true });
 	if (!d.node?.id) throw notFound('You cannot open this space');
 	const stub = c.env.SPACE_ROOM.get(c.env.SPACE_ROOM.idFromName(row.id));
 	return stub.fetch(new Request(`https://room/connect?login=${encodeURIComponent(session.user.login)}`, { headers: c.req.raw.headers }));
@@ -78,22 +79,7 @@ implement('POST /webhooks/github', async (c) => {
 
 /* ---------- search (basic) ---------- */
 
-const SEARCH_VALUES_F = `fragment SearchValuesF on ProjectV2Item {
-  id project { id }
-  fieldValues(first: 20) { nodes { __typename
-    ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id name } } }
-    ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id name } } }
-    ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id name } } }
-    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id name } } } } }
-}`;
-
-const SEARCH_Q = `query Search($q: String!, $after: String) {
-  search(query: $q, type: ISSUE, first: 50, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes { __typename ... on Issue { ...IssueF projectItems(first: 20) { nodes { ...SearchValuesF } } } }
-  }
-}
-${ISSUE_F}${SEARCH_VALUES_F}`;
+const SEARCH_Q = DOCS.Search;
 
 type SearchValues = GhValues & { project: { id: string }; fieldValues: { nodes: { field?: { id?: string; name?: string } }[] } };
 const FIELD_NAMES = { status: 'status', priority: 'priority', sprint: 'sprint', points: 'story points', due: 'due date' } as const;

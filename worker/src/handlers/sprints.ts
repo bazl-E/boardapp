@@ -1,3 +1,4 @@
+import { DOCS } from '../gql-docs';
 import type { Sprint } from '@boardapp/shared/domain';
 import { addIteration, deleteIteration, durationBetween, FieldOptionsError, iterationEnd, updateIteration, type IterationConfigInput } from '@boardapp/shared/fieldOptions';
 import type { Context } from 'hono';
@@ -9,9 +10,7 @@ import { categoryOf, fieldById, iterationField, loadSpace, sprints, type GhField
 import { scanItems } from './items-scan';
 import { updateConfig } from './spaces';
 
-const UPDATE_ITERATIONS = `mutation UpdateIterations($input: UpdateProjectV2FieldInput!) { updateProjectV2Field(input: $input) { projectV2Field { __typename
-  ... on ProjectV2FieldCommon { id name dataType }
-  ... on ProjectV2IterationField { configuration { duration startDay iterations { id title startDate duration } completedIterations { id title startDate duration } } } } } }`;
+const UPDATE_ITERATIONS = DOCS.UpdateIterations;
 
 function sprintField(s: SpaceCtx): GhField {
 	const f = fieldById(s.project, s.config.fields.sprint);

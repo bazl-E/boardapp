@@ -77,6 +77,20 @@ export function addReopen(mb: MutationBuilder, alias: string, issueId: string): 
 	mb.add(alias, `reopenIssue(input: { issueId: ${mb.v('ID!', issueId)} }) { issue { id state } }`);
 }
 
+/** Make `childId` a sub-issue of `parentId`. */
+export function addSubIssue(mb: MutationBuilder, alias: string, parentId: string, childId: string): void {
+	mb.add(alias, `addSubIssue(input: { issueId: ${mb.v('ID!', parentId)}, subIssueId: ${mb.v('ID!', childId)} }) { issue { id } }`);
+}
+
+/** Link mutations whose inputs are all `ID!` (sub-issues, dependencies). */
+export type LinkMutation = 'addSubIssue' | 'removeSubIssue' | 'addBlockedBy' | 'removeBlockedBy';
+export function addLink(mb: MutationBuilder, alias: string, field: LinkMutation, input: Record<string, string>): void {
+	const args = Object.entries(input)
+		.map(([k, v]) => `${k}: ${mb.v('ID!', v)}`)
+		.join(', ');
+	mb.add(alias, `${field}(input: { ${args} }) { clientMutationId }`);
+}
+
 export function addPosition(mb: MutationBuilder, alias: string, projectId: string, itemId: string, afterId: string | null): void {
 	const p = mb.v('ID!', projectId);
 	const i = mb.v('ID!', itemId);

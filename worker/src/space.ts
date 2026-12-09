@@ -7,49 +7,11 @@ import type { AppEnv, Session } from './env';
 import { HttpError, notFound } from './errors';
 import type { GitHub } from './github';
 import { gh } from './ctx';
+import { DOCS } from './gql-docs';
 
-/* ---------------- GraphQL fragments ---------------- */
+/* ---------------- GraphQL fragments (defined in gql-docs.ts) ---------------- */
 
-export const FIELDS_F = `
-fields(first: 50) { nodes { __typename
-  ... on ProjectV2FieldCommon { id name dataType }
-  ... on ProjectV2SingleSelectField { options { id name color description } }
-  ... on ProjectV2IterationField { configuration { duration startDay
-    iterations { id title startDate duration }
-    completedIterations { id title startDate duration } } } } }`;
-
-export const PROJECT_F = `
-fragment ProjectF on ProjectV2 {
-  id number title url readme viewerCanUpdate
-  owner { __typename ... on User { id login } ... on Organization { id login } }
-  ${FIELDS_F}
-  repositories(first: 20) { nodes { id name nameWithOwner isPrivate viewerPermission owner { login } } }
-}`;
-
-export const ISSUE_F = `
-fragment IssueF on Issue {
-  id number title state stateReason updatedAt
-  repository { id name nameWithOwner }
-  issueType { name }
-  assignees(first: 10) { nodes { id login name avatarUrl } }
-  labels(first: 30) { nodes { name color description } }
-  milestone { title }
-  parent { id }
-  subIssuesSummary { total completed }
-}`;
-
-export const VALUES_F = `
-fragment ValuesF on ProjectV2Item {
-  id isArchived
-  fieldValues(first: 20) { nodes { __typename
-    ... on ProjectV2ItemFieldSingleSelectValue { optionId field { ... on ProjectV2FieldCommon { id } } }
-    ... on ProjectV2ItemFieldIterationValue { iterationId field { ... on ProjectV2FieldCommon { id } } }
-    ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id } } }
-    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { id } } } } }
-}`;
-
-/** Issue with its Project items (to find this space's item id and values). */
-export const ISSUE_WITH_ITEMS = `... on Issue { ...IssueF projectItems(first: 20) { nodes { project { id } ...ValuesF } } }`;
+export { FIELDS_F, ISSUE_F, ISSUE_WITH_ITEMS, PROJECT_F, VALUES_F } from './gql-docs';
 
 /* ---------------- GitHub shapes ---------------- */
 
@@ -153,11 +115,7 @@ export function toKeyRepos(repos: RepoRow[]): KeyRepo[] {
 	return repos.map((r) => ({ id: r.repo_node_id, name: r.repo_full_name.split('/')[1] ?? r.repo_full_name }));
 }
 
-const PROJECT_Q = `query Space($pid: ID!, $iids: [ID!]!) {
-  project: node(id: $pid) { ... on ProjectV2 { ...ProjectF } }
-  issues: nodes(ids: $iids) { ${ISSUE_WITH_ITEMS} }
-}
-${PROJECT_F}${ISSUE_F}${VALUES_F}`;
+const PROJECT_Q = DOCS.Space;
 
 /**
  * Load a space: our row, the Project (fields, README config, repos) and optionally some issues,
@@ -365,8 +323,7 @@ export function toRef(cfg: SpaceConfig, keyRepos: KeyRepo[], i: { id: string; nu
 	};
 }
 
-const ISSUE_Q = `query Issue($id: ID!) { node(id: $id) { ${ISSUE_WITH_ITEMS} } }
-${ISSUE_F}${VALUES_F}`;
+const ISSUE_Q = DOCS.Issue;
 
 /** Re-read one issue and build its Item for this space. */
 export async function fetchItem(s: SpaceCtx, iid: string): Promise<Item> {
@@ -378,7 +335,7 @@ export async function fetchItem(s: SpaceCtx, iid: string): Promise<Item> {
 
 /* ---------------- config writes ---------------- */
 
-const UPDATE_README = `mutation UpdateReadme($pid: ID!, $readme: String!) { updateProjectV2(input: { projectId: $pid, readme: $readme }) { projectV2 { id } } }`;
+const UPDATE_README = DOCS.UpdateReadme;
 
 /** Write a new config into the README (rev + 1). The caller has already checked the rev. */
 export async function writeConfig(github: GitHub, project: { id: string; readme: string | null }, next: SpaceConfig): Promise<SpaceConfig> {
