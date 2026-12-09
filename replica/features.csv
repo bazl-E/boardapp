@@ -89,12 +89,12 @@ Basic search with field pickers,search,must,yes,yes,Filter popover field pickers
 Query-language search (JQL-like),search,should,yes,yes,our own syntax translated to GitHub search plus client-side filtering; shared/test/query.test.ts and worker/test/search.test.ts
 Saved filters (personal),search,should,yes,yes,e2e SF-H1 and SF-E1; saved-filters.test.ts; user.test.ts
 Shared filters,search,could,yes,yes,share a filter with a space (config.sharedFilters) and Shared in your spaces list (9b60697); filters-round3.spec.ts
-Filter email subscriptions,search,could,yes,no,needs an email provider
+Filter email subscriptions,search,could,yes,yes,"subscribe button per saved filter on the Filters page; daily or weekly at an hour in your time zone, sent by the hourly cron (78c660a); email.test.ts; platform-round4 PE-3"
 Bulk edit (status / assignee / labels / sprint / priority),bulk,should,yes,yes,throttled /batch; bulk status and labels with a review step (e2e BW-5); F12-H1 and F12-H2; batch.test.ts
 Releases: create / edit / release / archive,releases,could,yes,yes,GitHub milestones; releases.test.ts; user.test.ts versions
 Components management page,components,could,yes,yes,releases.test.ts components; user.test.ts component create
 Manage the priority list,settings,should,yes,yes,settings/priorities screen (85504b9) with set default; e2e settings-iv.spec.ts and PR-3
-Manage work types,settings,could,yes,partial,custom label work types with a level on the Fields screen (b05d848; work-types-custom.test.ts); missing: icons and native GitHub issue type creation (needs org admin)
+Manage work types,settings,could,yes,yes,"custom label work types with a level (b05d848) plus the owner organization's native issue types next to them: list, add, rename, recolour, turn on or off for org admins, read-only with a note otherwise (8434370); org-types.test.ts; platform-round4 PW-1; missing: icons"
 Manage labels,settings,should,yes,yes,settings/labels screen rename / recolour / delete (85504b9); e2e settings-iv.spec.ts
 In-app notification inbox,notifications,should,yes,yes,e2e NB-H1; notifications.test.ts; user.test.ts
 Browser push notifications,notifications,should,no,yes,new for this app; Web Push from the Worker; webpush.test.ts and notify.test.ts; no real push service tried
@@ -116,7 +116,7 @@ Goals,out of scope,could,yes,skip,excluded by the user
 Work log / time tracking,out of scope,could,yes,skip,excluded by the user
 Comment visibility limited to a group or role,comments,could,yes,skip,GitHub comments are visible to everyone with repo access
 Permission and notification schemes,admin,could,yes,skip,GitHub repo roles replace them
-Automation rules,automation,could,yes,partial,Automation screen: PR opened / merged rules and smart commits as a consenting admin with a log (bc01a04 and 3745860); automation.test.ts; missing: a general rule builder (trigger / condition / action)
+Automation rules,automation,could,yes,yes,"rule builder: when created / status changed / assigned / field changed / comment added / PR opened or merged, if a query, then set field / assign / add label / comment / transition; app events as the acting person, PR events only as the consenting admin; loop protection, log, dry run (02e816a); automation-rules tests in shared and worker; platform-round4 PA-1"
 Marketplace apps and Confluence / Bitbucket integration,integrations,could,yes,skip,the original's partner ecosystem
 Atlassian AI features,ai,could,yes,skip,owned by the original
 Edit space details (name / key / avatar / description),settings,should,yes,yes,settings/details (677fa0a); Rename space in the space menu; key change rewrites the prefix only; space-admin.test.ts; space-round3 e2e
@@ -168,10 +168,10 @@ Customize the resolution list,settings,could,yes,skip,GitHub state_reason is a f
 Security level / classification / redaction / custom emojis,work items,could,yes,skip,no per-issue visibility or custom reactions on GitHub
 JQL WAS / CHANGED predicates (FROM / TO / BY / DURING / BEFORE / AFTER),search,could,yes,yes,evaluated from the hits' timeline (4685e55 and 9e553d1); search-history.test.ts; DURING maps to AFTER / BEFORE / ON
 JQL functions startOfMonth / endOfMonth / startOfYear / endOfYear,search,should,yes,yes,a45fd4d; shared query tests
-JQL version functions (released / unreleased / latest / earliest),search,could,yes,no,from milestones
-JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic,search,could,yes,partial,fields watcher / linked / parentEpic / votes cover the same ground (7b23e87 and f813e86); missing: the function forms
-JQL functions standardWorkTypes / subtaskWorkTypes / componentsLeadByUser,search,could,yes,no,
-JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed,search,could,yes,partial,description / comment / creator / resolved / linked / votes work (a45fd4d and f04cde2); missing: space / link type / hierarchy level / lastViewed
+JQL version functions (released / unreleased / latest / earliest),search,could,yes,yes,"releasedVersions(), unreleasedVersions(), latestReleasedVersion(), earliestUnreleasedVersion() from milestones, optionally per space (8434370); query-functions.test.ts; platform-round4 PQ-1; callers pass the version list (QueryContext.versions)"
+JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic,search,could,yes,partial,"fields watcher / linked / parentEpic / votes cover the same ground (7b23e87 and f813e86); updatedBy(user, from, to) on key from the item history (8434370); missing: the other function forms"
+JQL functions standardWorkTypes / subtaskWorkTypes / componentsLeadByUser,search,could,yes,yes,from the space work type levels and component leads (8434370); query-functions.test.ts
+JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed,search,could,yes,partial,"description / comment / creator / resolved / linked / votes (a45fd4d and f04cde2), space, linkType and hierarchyLevel (8434370); missing: lastViewed"
 Recent work items (recently viewed),navigation,should,yes,yes,recordRecentView in the Worker (d93d6b7 and f04cde2); for-you.spec.ts
 For you page (assigned to me / recently viewed / starred),navigation,should,yes,yes,/for-you (d93d6b7); for-you.spec.ts
 Search results list / detail view switch,search,could,yes,yes,?view=detail (9b60697); filters-round3.spec.ts
@@ -193,15 +193,15 @@ Bulk delete,bulk,should,yes,yes,BulkBar delete for admins or close as not planne
 Bulk watch,bulk,could,yes,yes,BulkBar More menu Watch (5b57339)
 Keyboard o / e / n / p (open / edit / next and previous column),navigation,should,yes,yes,908bd1d; listed in the shortcuts dialog (f34d7ba); view-keys unit tests
 Keyboard field edits for the selected item (status / parent / sprint / due / labels / priority / link),navigation,could,yes,partial,"s / l / p / w / a / i and . actions menu (6664f6f); Shift+P parent / Shift+S sprint / Shift+D due date, listed under ? (e79f3d5; e2e item-round4 I4-11); missing: a direct link key"
-Command palette,navigation,could,yes,yes,Ctrl or Cmd+K (8eb80b9); shell unit tests; space-round3 e2e palette
+Command palette,navigation,could,yes,yes,"Ctrl or Cmd+K (8eb80b9); shell unit tests; space-round3 e2e palette; placeholder fits 375px phones (8434370, platform-round4 PP-1)"
 Turn keyboard shortcuts off,navigation,could,yes,yes,Single-key shortcuts setting in the shortcuts dialog (8eb80b9); space-round3 e2e
 Notification inbox filters (direct / watching / unread only),notifications,should,yes,yes,All / Direct / Watching tabs and Only unread (68b90be); inbox-filters.spec.ts
-Email notifications,notifications,could,yes,no,needs an email provider; GitHub already emails participants
-Per-space notification rules (event to recipients),notifications,could,yes,partial,per-user prefs exist; missing: space-level rules
+Email notifications,notifications,could,yes,yes,"pluggable provider (log in development with /dev/mail, Resend in production), assigned / mentioned / watched status change plus a daily digest, per-user toggles, signed unsubscribe links, rate limits (02f00ba); email.test.ts; platform-round4 PE-1 and PE-2"
+Per-space notification rules (event to recipients),notifications,could,yes,yes,"space settings > Notifications: per event (created, assigned, status changed, commented, mentioned, sprint started or completed) pick assignee, reporter, watchers, space admins or named people, on top of personal prefs, with an access check (8434370); space-rules.test.ts; platform-round4 PN-1"
 Workflow rules (restrict who moves / require a field / assign on move),workflow,could,yes,yes,"restricted transitions; per-transition rules: who can move (repo roles or people), required fields, assign on move, enforced on PATCH fields / rank / batch / MCP with 409s and in the app and board drag (6aac72f; workflow-rules tests in shared / worker / app; e2e item-round4 I4-2 to I4-5)"
 Restrict access to a work type,settings,could,yes,skip,access comes from GitHub repo roles
 Add people to the space,settings,could,yes,skip,managed on GitHub repo access
-Custom space templates,settings,could,yes,no,saved config presets used by create space
+Custom space templates,settings,could,yes,yes,"save a space as a personal template (statuses, workflow, board, fields, priorities; automation off) from Details; create space offers Scrum, Kanban, Bug tracking and saved ones (8434370); templates tests in shared and worker; platform-round4 PT-1"
 Create a branch from a work item,integrations,should,yes,yes,createLinkedBranch named KEY-123-summary with copy branch name (bde73c0); development.test.ts; e2e IR-1
 Smart commits (KEY-123 #comment / #done in commit messages),integrations,should,yes,yes,push webhook parses #comment / #done / any status when config.smartCommits is on; runs as a consenting admin (bc01a04 and 3745860); automation.test.ts
 Deployments on the item,integrations,could,yes,yes,deployments of the closing PRs' head commits in the Development panel (0a94613); development.test.ts

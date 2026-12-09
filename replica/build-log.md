@@ -1482,3 +1482,91 @@ phone. Work ran past the brief's 18:50 IST cut-off (last commit after midnight).
 - ITEM: after an image upload, `forgetCover(iid)` from `$lib/board/covers` refreshes a card cover at once.
 - MCP: could add burndown and dashboard tools; `batch_update` now accepts the `transfer` op (write scope).
 - PLATFORM: the space settings pages could show the working days too (the field is `config.workingDays`).
+
+## Round 4 PLATFORM worker (2026-12-09 to 2026-12-10 IST)
+
+Commits: 02f00ba (email), 78c660a (filter subscriptions), 8434370 (space notification rules, space templates,
+query functions, organization work types, phone palette), 02e816a (automation rules).
+
+### 1. Email notifications (02f00ba)
+- `MAIL_PROVIDER` is `log` (development: mail stored in the new `email_messages` table and shown on `/dev/mail`,
+  DEV_MODE only) or `resend` (Resend HTTP API with the `RESEND_API_KEY` secret and `MAIL_FROM`). With no key email is
+  off and Settings > Notifications says why.
+- Addresses are typed by the person and confirmed by a signed link (GitHub gives no email scope). Immediate mail for
+  assigned, mentioned and status changes on watched items, plus a daily digest at a chosen hour in the person's time
+  zone. Per-user toggles on top of the in-app preferences. Plain text plus simple HTML in our own wording.
+- Signed HMAC tokens (`worker/src/email.ts`) for confirm and unsubscribe; unsubscribe is a page button plus RFC 8058
+  one-click POST, so link scanners never unsubscribe anyone. No session tokens or secrets in mail. Limits: 12 mails
+  per person per hour, 10 per event, 30 digests per cron run; a Resend 429 is recorded and retried next time.
+- Cron triggers: `0 3 * * *` (cleanup, also drops mail older than 30 days) and `0 * * * *` (digests and filter
+  subscriptions). Two of the free plan's five.
+
+### 2. Filter email subscriptions (78c660a)
+- A mail button per saved search filter on the Filters page (FilterSubscribeButton, mounted with two lines):
+  daily or weekly, at an hour in the person's time zone. The hourly cron runs the filter through `GET /search` in the
+  subscriber's newest live session (their own access) and mails up to 50 results with a per-subscription unsubscribe
+  link. At most 10 subscriptions per person, 5 runs per cron tick; board views cannot be emailed.
+
+### 3. Per-space notification rules (8434370)
+- Space settings > Notifications: for created, assigned, status changed, commented, mentioned, sprint started and
+  sprint completed, pick assignee, reporter, watchers, space admins and named people. Stored in D1
+  (`space_notification_rules`); admins are snapshotted on save (caller, personal owner, repo admins).
+- `notify.ts` adds the rule recipients on top of the usual audience; personal preferences still apply, and people a
+  rule adds who are not on the item are access-checked first (REV-01). New items now raise a `created` event that
+  only a space rule sends.
+
+### 4. Custom space templates (8434370)
+- "Save as template" on space settings > Details stores statuses (by name), workflow, board, priorities, work type
+  levels, features and up to 8 custom fields per person (D1 `space_templates`, 20 at most). Automation and smart
+  commits are always off in a template.
+- Create space offers the built-in Scrum, Kanban and Bug tracking (restricted workflow, Severity and Environment
+  fields) and saved templates. `POST /spaces` takes `templateId`; plain Scrum and Kanban keep the original path.
+
+### 5. Automation rules builder (02e816a)
+- Automation screen > Rules: when created / status changed (optionally to one status) / assigned / field changed /
+  comment added / PR opened / PR merged, if an optional query matches, then set a field, assign (a login, the
+  reporter, the actor or nobody), add a label, comment or move to a status. Stored in D1 (`automation_rules`).
+- App events run from the notification hooks after the response, in the acting person's own session, only where
+  they can write. PR events run only inside the existing webhook consent path, as the consenting admin.
+- Loop protection: a rule's own changes start other rules only when it allows it, a rule never runs twice in one
+  chain, chains stop at 3 rules and 8 actions. Runs, skips and loop stops are written to the automation log.
+- Dry run (`POST /spaces/:sid/automation-rules/dry-run`) lists the items a rule would change and how, changing nothing.
+- Pure logic in `shared/src/automationRules.ts`; execution in `worker/src/automation-rules.ts`.
+
+### 6. Query language (8434370)
+- Functions: `releasedVersions()`, `unreleasedVersions()`, `latestReleasedVersion()`, `earliestUnreleasedVersion()`
+  (milestones, optional space key), `standardWorkTypes()`, `subtaskWorkTypes()` (space levels),
+  `componentsLeadByUser(user?)`, `updatedBy(user, from?, to?)` (created or changed by, from the item history).
+  Functions can be limited to fields (`FunctionDef.fields`); autocomplete offers each on its own field.
+- Fields: `linkType` (blocks, is blocked by, clones, causes, parent, child...) and `hierarchyLevel` (1, 0, -1);
+  `space` was already there and is now tested.
+- `queryNeeds(ast)` says which extra data a query needs (history, links, link types, votes, versions).
+
+### 7. Organization work types (8434370)
+- Fields page: "Organization work types" lists the owner organization's native issue types (enabled or not).
+  Organization admins (GitHub's `viewerCanAdminister`) add, rename, recolour and turn them on or off; everyone else
+  sees them read-only with a note, and personal-account spaces say native types belong to organizations.
+  New GraphQL documents `OrgIssueTypes` and `UpdateIssueType`, checked against the schema fixture.
+
+### 8. Phone fix (8434370)
+- The command palette uses a shorter placeholder below 640px, so it fits a 375px screen (measured in e2e PP-1).
+
+### Tests
+- Unit: shared 213, app 260, worker 370, all green. New: email, space-rules, templates (shared and worker),
+  query-functions, org-types, automation-rules (shared 13, worker 9 including loop protection and the consent path).
+- e2e: platform-round4.spec.ts PE-1 to 3, PN-1, PQ-1, PA-1, PW-1, PP-1, PT-1 (9 passed).
+- `pnpm -r typecheck`: shared and worker clean; app has one error in ITEM's uncommitted `ItemView.svelte`
+  (`aria-description` on a button), not from this work.
+
+### For other areas
+- DEPLOY: apply migrations `0005_email.sql`, `0007_notification_rules.sql`, `0008_space_templates.sql`,
+  `0009_automation_rules.sql`; set `RESEND_API_KEY` (secret) and `MAIL_FROM` in production for email; the two crons
+  are in wrangler.jsonc.
+- BOARD/REPORTS (search): the Worker's `GET /search` still decides extra reads with `usesHistory` and
+  `usesLinksOrVotes`. To make `updatedBy()` work in search, fetch history when `queryNeeds(ast).history` is true; to
+  make the version functions match, pass `versions` (the spaces' milestones with `spaceKey`) in the compile context;
+  `linkType` needs `linkTypes(itemId)` (blocking links plus clones and causes). Until then those give a clear error
+  (updatedBy) or no matches. The mock search already passes versions. The board filter can pass `versions` the same way.
+- ITEM: no wiring needed; rules run from the existing notify hooks. The item view could show "changed by automation
+  rule X" from the comment footer it leaves.
+- MCP: could add tools for automation rules (`GET/PUT /spaces/:sid/automation-rules`, dry run).
