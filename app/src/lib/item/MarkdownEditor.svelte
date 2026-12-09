@@ -15,6 +15,7 @@
 
 	let tab = $state<'write' | 'preview'>('write');
 	let html = $state('');
+	let previewError = $state('');
 	let loading = $state(false);
 	let ta: HTMLTextAreaElement | undefined = $state();
 	let mention = $state<{ q: string; start: number } | null>(null);
@@ -25,10 +26,13 @@
 	async function preview() {
 		tab = 'preview';
 		loading = true;
+		previewError = '';
 		try {
-			html = sanitize((await api('POST /markdown', { body: { text: value } })).html);
+			html = (await api('POST /markdown', { body: { text: value } })).html;
 		} catch (e) {
-			html = `<p>Preview failed: ${(e as Error).message}</p>`;
+			// REV-21: the message is shown as text, never through {@html}.
+			html = '';
+			previewError = (e as Error).message || 'Something went wrong';
 		} finally {
 			loading = false;
 		}
@@ -79,7 +83,7 @@
 		</div>
 	{:else}
 		<div class="prose-body min-h-20 p-2" aria-busy={loading}>
-			{#if loading}<div class="skeleton h-4 w-2/3"></div>{:else if html}{@html html}{:else}<p class="text-muted">Nothing to preview</p>{/if}
+			{#if loading}<div class="skeleton h-4 w-2/3"></div>{:else if previewError}<p role="alert">Preview failed: {previewError}</p>{:else if html}{@html sanitize(html)}{:else}<p class="text-muted">Nothing to preview</p>{/if}
 		</div>
 	{/if}
 </div>
