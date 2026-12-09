@@ -9,6 +9,8 @@
 	import { page } from '$app/state';
 	import { afterItemIdFor, byPosition } from '$lib/board';
 	import { moveItem, positionBetween } from '$lib/item/actions';
+	import { dragTargets } from '$lib/board/drag';
+	import { toast } from '$lib/toast.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 
@@ -46,7 +48,15 @@
 		const item = items.find((x) => x.id === iid);
 		if (!item) return;
 		const col = boxes.find((b) => b.id === id)!.col;
-		const statusId = item.statusId && col.statuses.includes(item.statusId) ? item.statusId : (col.statuses[0] ?? item.statusId);
+		const allowed = dragTargets(space.config, item);
+		const statusId = item.statusId && col.statuses.includes(item.statusId) ? item.statusId : (col.statuses.find((s) => !allowed || allowed.has(s)) ?? null);
+		if (!statusId) {
+			toast(`The workflow does not allow moving ${item.key} to ${col.name}`, 'error');
+			lists = { ...lists, [id]: list.filter((x) => x.id !== iid) };
+			dragging = true;
+			setTimeout(() => (dragging = false), 0);
+			return;
+		}
 		const idx = list.findIndex((x) => x.id === iid);
 		moveItem(qc, sid, item, { statusId, afterItemId: afterItemIdFor(list, iid), position: positionBetween(list[idx - 1], list[idx + 1]) });
 	}

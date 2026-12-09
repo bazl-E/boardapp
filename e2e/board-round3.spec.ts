@@ -80,6 +80,31 @@ test.describe('Parallel sprints (58)', () => {
 	});
 });
 
+test.describe('Restricted workflow on the board (10)', () => {
+	test('RW-1 columns the card cannot move to are dimmed and refuse the drop', async ({ page }) => {
+		await seedWith(
+			page,
+			`m.spaces.get('sp_app').config.workflow = { mode: 'restricted', transitions: [{ from: 'st_todo', to: 'st_prog' }], global: [] };`
+		);
+		await page.goto(`/s/${SPACE}/board`);
+		const from = card(column(page, 'To Do'), 'APP-9');
+		const a = (await from.boundingBox())!;
+		await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(a.x + a.width / 2 + 6, a.y + a.height / 2 + 6, { steps: 4 });
+		await expect(column(page, 'Ready for Testing')).toHaveClass(/col-blocked/);
+		await expect(column(page, 'In Progress')).not.toHaveClass(/col-blocked/);
+		const t = (await column(page, 'Ready for Testing').boundingBox())!;
+		await page.mouse.move(t.x + t.width / 2, t.y + 120, { steps: 15 });
+		await page.mouse.up();
+		await page.waitForTimeout(400);
+		expect((await mockItem(page, 'APP-9'))?.statusId).toBe('st_todo');
+
+		await drag(page, card(column(page, 'To Do'), 'APP-9'), column(page, 'In Progress'));
+		await expect.poll(async () => (await mockItem(page, 'APP-9'))?.statusId).toMatch(/st_prog|st_review/);
+	});
+});
+
 test.describe('Scope change warning (57)', () => {
 	test('SC-1 dragging backlog work into the active sprint warns about the scope change', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/backlog`);

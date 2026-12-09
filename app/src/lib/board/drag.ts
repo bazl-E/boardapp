@@ -5,7 +5,7 @@
  * - a dropped card is pinned where it was dropped until the server's order agrees, so refetches and live hints
  *   do not move it again.
  */
-import type { BoardColumn, SpaceConfig } from '@boardapp/shared';
+import { allowedTargets, type BoardColumn, type SpaceConfig } from '@boardapp/shared';
 
 export const DRAG_MS = 150;
 
@@ -15,6 +15,15 @@ export function prefersReducedMotion(): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Statuses a dragged item may land in (inventory 10): the space workflow, or its work type's own workflow, through
+ * `allowedTargets` from shared. null when any status is fine.
+ */
+export function dragTargets(config: Pick<SpaceConfig, 'workflow'>, item: { type?: string | null; statusId: string | null } | undefined): Set<string> | null {
+	const t = allowedTargets(config, item?.type ?? null, item?.statusId ?? null);
+	return t === 'all' ? null : t;
 }
 
 /** Statuses an item in `from` may move to; null when the workflow is free (any status). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addPin, allowedStatuses, applyPins, columnAllowed, PIN_MS, zoneIndexAt, zonesFor } from '../src/lib/board/drag';
+import { addPin, allowedStatuses, dragTargets, applyPins, columnAllowed, PIN_MS, zoneIndexAt, zonesFor } from '../src/lib/board/drag';
 import { decodeFilter, encodeFilter, menuFilterCount } from '../src/lib/filterUrl';
 
 const two = { statuses: ['st_prog', 'st_review'] };
@@ -61,5 +61,20 @@ describe('URL encoding of the new filters', () => {
 	});
 	it('drops values it does not know', () => {
 		expect(decodeFilter(new URLSearchParams('created=yesterday&pts=lots&res=done,maybe&watch=0'))).toEqual({ resolutions: ['done'] });
+	});
+});
+
+describe('dragTargets (10)', () => {
+	const workflow = {
+		mode: 'restricted' as const,
+		transitions: [{ from: 'st_todo', to: 'st_prog' }],
+		global: ['st_done'],
+		byType: { Bug: { mode: 'restricted' as const, transitions: [{ from: 'st_todo', to: 'st_test' }], global: [] } }
+	};
+	it('uses the space workflow, or the work type one', () => {
+		expect([...dragTargets({ workflow }, { type: 'Task', statusId: 'st_todo' })!].sort()).toEqual(['st_done', 'st_prog', 'st_todo']);
+		expect([...dragTargets({ workflow }, { type: 'Bug', statusId: 'st_todo' })!].sort()).toEqual(['st_test', 'st_todo']);
+		expect(dragTargets({ workflow: { mode: 'free', transitions: [], global: [] } }, { type: 'Task', statusId: 'st_todo' })).toBeNull();
+		expect(dragTargets({ workflow }, { type: 'Task', statusId: null })).toBeNull();
 	});
 });

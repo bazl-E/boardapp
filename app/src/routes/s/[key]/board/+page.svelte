@@ -6,7 +6,7 @@
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
-	import { DRAG_MS, PIN_MS, addPin, allowedStatuses, applyPins, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '$lib/board/drag';
+	import { DRAG_MS, PIN_MS, addPin, applyPins, dragTargets, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '$lib/board/drag';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
@@ -133,7 +133,7 @@
 	function startDrag(id: string, ci: number) {
 		const it = (ctx.items ?? []).find((x) => x.id === id);
 		const status = it?.statusId ?? null;
-		drag = { id, from: ci, status, h: grabH, allowed: allowedStatuses(space.config.workflow, status) };
+		drag = { id, from: ci, status, h: grabH, allowed: dragTargets(space.config, it) };
 		stopTrack?.();
 		stopTrack = trackPointer((x, y) => {
 			const h = hitContainer(x, y);
