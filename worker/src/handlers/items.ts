@@ -24,7 +24,8 @@ import {
 } from '../space';
 import { scanPages } from './items-scan';
 
-const MAX_PAGES_PER_REQUEST = 20; // 2,000 items, well under the 50-subrequest limit
+// 1,000 items per request: under the 50-subrequest limit, and keeps JSON parsing within the free plan's CPU budget.
+const MAX_PAGES_PER_REQUEST = 10;
 
 /* ---------- list ---------- */
 
@@ -106,7 +107,16 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 			if (s.config.workTypes.mode === 'native') payload.type = body.type;
 			else labels.push(`type:${body.type.toLowerCase()}`);
 		}
-		const created = await s.github.rest<RestIssue>('POST', `/repos/${repo.repo_full_name}/issues`, payload);
+		let created: RestIssue;
+		try {
+			created = await s.github.rest<RestIssue>('POST', `/repos/${repo.repo_full_name}/issues`, payload);
+		} catch (e) {
+			// The owner has no such native issue type: fall back to the type label.
+			if (!(e instanceof GitHubError && e.status === 422 && payload.type)) throw e;
+			delete payload.type;
+			payload.labels = [...labels, `type:${body.type!.toLowerCase()}`];
+			created = await s.github.rest<RestIssue>('POST', `/repos/${repo.repo_full_name}/issues`, payload);
+		}
 		issueId = created.node_id;
 	}
 
@@ -142,6 +152,27 @@ const DETAIL_Q = `query ItemDetail($id: ID!) { node(id: $id) { ... on Issue {
 } } }
 ${REF_F}`;
 
+/** Fallback when the newer fields (dependencies, status-change events) are refused by the schema. */
+const DETAIL_MIN_Q = `query ItemDetailMin($id: ID!) { node(id: $id) { ... on Issue {
+  body bodyHTML createdAt url viewerCanUpdate
+  author { login avatarUrl }
+  parent { ...RefF }
+  subIssues(first: 100) { nodes { ...RefF } }
+  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { __typename
+    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
+} } }
+${REF_F}`;
+
+async function readDetail(github: SpaceCtx['github'], id: string): Promise<Detail | null> {
+	try {
+		return (await github.graphql<{ node: Detail | null }>(DETAIL_Q, { id })).node;
+	} catch (e) {
+		if (!(e instanceof GitHubError) || (e.status !== 502 && e.status !== 422)) throw e;
+		const n = (await github.graphql<{ node: Detail | null }>(DETAIL_MIN_Q, { id })).node;
+		return n ? { ...n, blockedBy: { nodes: [] }, blocking: { nodes: [] } } : null;
+	}
+}
+
 type Ref = Parameters<typeof toRef>[2];
 interface Detail {
 	body: string;
@@ -171,11 +202,10 @@ implement('GET /items/:iid', async (c, { params, query, session }) => {
 	const s = await loadSpace(c, session, query.sid, [params.iid]);
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
-	const [d, watch] = await Promise.all([
-		s.github.graphql<{ node: Detail | null }>(DETAIL_Q, { id: params.iid }),
+	const [det, watch] = await Promise.all([
+		readDetail(s.github, params.iid),
 		c.env.DB.prepare('select 1 as w from watches where user_id = ?1 and issue_node_id = ?2').bind(session.user.id, params.iid).first()
 	]);
-	const det = d.node;
 	if (!det) throw notFound('Item not found');
 	const ref = (r: Ref) => toRef(s.config, s.keyRepos, r);
 	const statusName = new Map(statuses(s).map((o) => [o.name, o.id]));

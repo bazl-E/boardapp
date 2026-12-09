@@ -9,7 +9,7 @@
 - `Item.position` is the index in the Project's global order only in `GET /spaces/:sid/items`. Single-item
   responses (create, PATCH, fields, rank, close) return `position: -1`: keep the position you already have
   (or refetch the list).
-- `GET /spaces/:sid/items` follows up to 20 pages (2,000 items) per request; if `cursor` is not null, call again
+- `GET /spaces/:sid/items` follows up to 10 pages (1,000 items) per request; if `cursor` is not null, call again
   with it. The cursor is opaque.
 - `POST /items/:iid/rank` and batch `rank` ops: `afterItemId` may be an issue node id (`Item.id`) or a Project
   item id (`Item.projectItemId`, starts with `PVTI_`). `null` moves the item to the top.

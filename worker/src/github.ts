@@ -138,7 +138,9 @@ export class GitHub {
 
 	/** GraphQL raw (for streaming items through). Throws on HTTP errors only. */
 	async graphqlRaw(query: string, variables: Record<string, unknown> = {}, headers?: HeadersInit): Promise<Response> {
-		const res = await this.raw('POST', '/graphql', { query, variables }, { headers });
+		const h = new Headers(headers);
+		if (!h.has('graphql-features')) h.set('graphql-features', GRAPHQL_FEATURES['graphql-features']);
+		const res = await this.raw('POST', '/graphql', { query, variables }, { headers: h });
 		if (!res.ok) throw await errorFromResponse(res);
 		return res;
 	}

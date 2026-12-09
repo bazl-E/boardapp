@@ -96,6 +96,47 @@ describe('items', () => {
 		expect(((await r2.json()) as { key: string }).key).toBe('APP-9');
 	});
 
+	it('GET /items/:iid builds the detail and falls back when the newer fields are refused', async () => {
+		const { cookie, sid } = await setup();
+		const ref = (n: number) => ({ id: `I_${n}`, number: n, title: `T${n}`, state: 'OPEN', repository: { id: 'R_1', nameWithOwner: 'acme/web' }, issueType: null });
+		const base = {
+			body: 'Hello\n\n<!-- boardapp:req:abc -->',
+			bodyHTML: '<p>Hello</p>',
+			createdAt: 't',
+			url: 'https://github.com/acme/web/issues/1',
+			viewerCanUpdate: true,
+			author: { login: 'bob', avatarUrl: null },
+			parent: ref(7),
+			subIssues: { nodes: [ref(8)] }
+		};
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog' })] })
+			.graphql('ItemDetail', new Response(JSON.stringify({ errors: [{ message: "Field 'blockedBy' doesn't exist on type 'Issue'" }] })))
+			.graphql('ItemDetailMin', { node: { ...base, timelineItems: { nodes: [{ __typename: 'CrossReferencedEvent', source: { __typename: 'Issue', ...ref(9) } }] } } });
+		const res = await call(`/api/items/I_1?sid=${sid}`, { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as Record<string, unknown>;
+		expect(d).toMatchObject({ key: 'APP-1', body: 'Hello', parent: { key: 'APP-7' }, children: [{ key: 'APP-8' }], relatedRefs: [{ key: 'APP-9' }], blockedBy: [], watching: false });
+		expect(gh.ops()).toEqual(['Space', 'ItemDetail', 'ItemDetailMin']);
+	});
+
+	it('create falls back to a type label when the repo has no such issue type', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [] })
+			.on('GET', /^\/repos\/acme\/web\/issues\?/, [])
+			.on('POST', '/repos/acme/web/issues', new Response(JSON.stringify({ message: 'Validation Failed' }), { status: 422 }), { node_id: 'I_5', number: 5, body: '' })
+			.graphql('AddToProject', { addProjectV2ItemById: { item: { id: 'PVTI_5' } } })
+			.graphql('Issue', { node: issue(5) });
+		const res = await call(`/api/spaces/${sid}/items`, { method: 'POST', cookie, body: json({ repo: 'R_1', type: 'Story', title: 'S', clientRequestId: crypto.randomUUID() }) });
+		expect(res.status).toBe(200);
+		const posts = gh.calls.filter((c) => c.kind === 'rest' && c.method === 'POST') as { body: { type?: string; labels: string[] } }[];
+		expect(posts).toHaveLength(2);
+		expect(posts[1]!.body.type).toBeUndefined();
+		expect(posts[1]!.body.labels).toEqual(['type:story']);
+		expect(gh.ops()).not.toContain('CreateItemFields');
+	});
+
 	it('comments: create returns the new comment', async () => {
 		const { cookie, sid } = await setup();
 		const gh = mockGitHub().graphql('AddComment', {
