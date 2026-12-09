@@ -3,3 +3,4 @@
  */
 import './auth';
 import './spaces';
+import './items';

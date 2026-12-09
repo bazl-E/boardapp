@@ -22,7 +22,8 @@ export interface RestCall {
 	body: unknown;
 }
 export type Call = GqlCall | RestCall;
-type Reply = unknown | Response | ((call: Call) => unknown | Response);
+type ReplyFn = (call: Call) => unknown;
+type Reply = ReplyFn | Response | Record<string, unknown> | unknown[] | null;
 
 export class GitHubMock {
 	calls: Call[] = [];
