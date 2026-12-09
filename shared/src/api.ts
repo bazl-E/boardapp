@@ -168,7 +168,8 @@ export const routes = {
 	'GET /spaces/:sid/members': r({ params: Sid, query: z.object({ q: z.string().optional() }), response: z.object({ users: z.array(User) }) }),
 
 	/* ---- work items (23) ---- */
-	'GET /spaces/:sid/items': r({ params: Sid, query: Cursor, response: Paged(Item) }),
+	// ids: comma-separated issue node ids (at most 100): only those items, positions -1 (REV-13).
+	'GET /spaces/:sid/items': r({ params: Sid, query: Cursor.extend({ ids: z.string().optional() }), response: Paged(Item) }),
 	/**
 	 * Cheap poll (REV-04): issue ids updated on GitHub since `since` (one GitHub call). `full` means
 	 * something changed that ids cannot describe (a Project field edit, too many changes): refetch the list.

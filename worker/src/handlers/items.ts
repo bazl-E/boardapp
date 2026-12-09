@@ -34,6 +34,20 @@ const MAX_PAGES_PER_REQUEST = 10;
 /* ---------- list ---------- */
 
 implement('GET /spaces/:sid/items', async (c, { params, query, session }) => {
+	// `ids`: only these issues, read with the space in ONE GitHub call (REV-13: live hints refetch
+	// the hinted items instead of the whole list). Ids that are not items of the space are left out.
+	const ids = query.ids ? [...new Set(query.ids.split(',').map((x) => x.trim()).filter(Boolean))] : [];
+	if (ids.length) {
+		if (ids.length > 100) throw invalid('At most 100 ids at once');
+		const s = await loadSpace(c, session, params.sid, ids);
+		const items: Item[] = [];
+		for (const id of ids) {
+			const issue = s.issues[id];
+			const pi = issue ? projectItemOf(s, issue) : null;
+			if (issue && pi && !pi.isArchived) items.push(toItem(s.config, s.keyRepos, issue, pi));
+		}
+		return { items, cursor: null };
+	}
 	const s = await loadSpace(c, session, params.sid);
 	const { items, cursor } = await scanPages(s, MAX_PAGES_PER_REQUEST, query.cursor);
 	const list = items.map((it) => toItem(s.config, s.keyRepos, it.issue, it.values, it.position));

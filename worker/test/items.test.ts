@@ -54,6 +54,18 @@ describe('items', () => {
 		expect(gh.ops()).toEqual(['Space', 'ReopenAndSet', 'Issue']);
 	});
 
+	it('REV-13: GET items?ids= reads only those items in one GitHub call and skips ids outside the space', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub().graphql('Space', { project: project(), issues: [issue(2, { statusId: 'st_done' }), null, { ...issue(3), projectItems: { nodes: [] } }] });
+		const res = await call(`/api/spaces/${sid}/items?ids=I_2,I_x,I_3`, { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as { items: { id: string; statusId: string }[]; cursor: string | null };
+		expect(d.items).toMatchObject([{ id: 'I_2', statusId: 'st_done' }]);
+		expect(d.cursor).toBeNull();
+		expect(gh.ops()).toEqual(['Space']);
+		expect(gh.gqlCalls('Space')[0]!.variables.iids).toEqual(['I_2', 'I_x', 'I_3']);
+	});
+
 	it('REV-27: changing the type in label mode adds and removes only type: labels', async () => {
 		const { cookie, sid } = await setup();
 		const cfg = config();
