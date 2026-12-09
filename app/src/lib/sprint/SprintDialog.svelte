@@ -5,9 +5,9 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { addDays, sprintEnd, todayIso } from '$lib/board';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { errorText, toast } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { sprintAction } from './refresh';
 
 	let { open = $bindable(false), sid, sprint, mode, itemCount = 0 }: { open?: boolean; sid: string; sprint: Sprint; mode: 'start' | 'edit'; itemCount?: number } = $props();
 	const qc = useQueryClient();
@@ -22,9 +22,16 @@
 	// Fill the form when the dialog opens (or opens on another sprint). Only `open` and the sprint id are
 	// tracked: reading the form fields here made every edit of the start date re-run the reset (BUG-04),
 	// and a space refetch while the dialog is open must not wipe what was typed either.
+	// A re-run for the same sprint (a refetch hands in a new object) keeps the form and the error.
+	let filledFor = '';
 	$effect(() => {
-		if (!open) return;
-		void sprint.id;
+		if (!open) {
+			filledFor = '';
+			return;
+		}
+		const key = `${mode}:${sprint.id}`;
+		if (key === filledFor) return;
+		filledFor = key;
 		untrack(() => {
 			// Like Jira, a sprint starts today by default (the Worker moves closed sprints out of the way).
 			const s = mode === 'start' ? todayIso() : sprint.startDate;
@@ -45,15 +52,17 @@
 		if (!name.trim()) return (error = 'Give the sprint a name.');
 		if (!start || !end || end < start) return (error = 'The end date must be on or after the start date.');
 		busy = true;
+		error = '';
+		const body = { name: name.trim(), start, end, goal: goal || null };
+		const params = { sid, spid: sprint.id };
 		try {
-			if (mode === 'start') await api('POST /spaces/:sid/sprints/:spid/start', { params: { sid, spid: sprint.id }, body: { name: name.trim(), start, end, goal: goal || null } });
-			else await api('PATCH /spaces/:sid/sprints/:spid', { params: { sid, spid: sprint.id }, body: { name: name.trim(), start, end, goal: goal || null } });
-			await qc.invalidateQueries({ queryKey: qk.space(sid) });
+			const r = await sprintAction(qc, sid, () =>
+				mode === 'start' ? api('POST /spaces/:sid/sprints/:spid/start', { params, body }) : api('PATCH /spaces/:sid/sprints/:spid', { params, body })
+			);
+			// On failure the server's reason stays in the dialog (which stays open) so the dates can be fixed.
+			if (!r.ok) return (error = errorText(r.error));
 			toast(mode === 'start' ? `${name} started` : 'Sprint saved', 'success');
 			open = false;
-		} catch (err) {
-			error = (err as Error).message;
-			toastError(err);
 		} finally {
 			busy = false;
 		}

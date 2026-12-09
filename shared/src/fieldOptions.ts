@@ -255,9 +255,10 @@ export function truncateIteration(field: IterationField, id: string, endDate: st
  * Iteration list for starting sprint `id` on [startDate, startDate + duration - 1], without
  * overlapping the others (GitHub drops one of two iterations that share a start date):
  * - an iteration in `activeIds` that overlaps refuses with `active_overlap`;
- * - a closed iteration (`closedIds`) that starts before the sprint is cut to end the day before;
- *   one that starts on or after the requested start moves the sprint's start past its end
- *   (the end date stays, at least 1 day);
+ * - a closed iteration (`closedIds`) that overlaps is cut to end on its completion day
+ *   (`completedOn`, YYYY-MM-DD or ISO time) or the day before the requested start, whichever is
+ *   earlier, at least 1 day, same id. One that still reaches the requested start (it started on
+ *   or after it) moves the sprint's start to the day after its new end (the end date stays);
  * - any other (future) iteration that overlaps moves after the sprint, keeping its length.
  * Every id is kept and the list is sorted by start date. Returns the list and the dates used.
  */
@@ -266,7 +267,8 @@ export function planSprintStart(
 	id: string,
 	want: { title: string; startDate: string; duration: number },
 	closedIds: ReadonlySet<string>,
-	activeIds: ReadonlySet<string>
+	activeIds: ReadonlySet<string>,
+	completedOn: ReadonlyMap<string, string | null | undefined> = new Map()
 ): { input: IterationConfigInput; startDate: string; duration: number } {
 	const all = allIterations(field);
 	if (!all.some((i) => i.id === id)) throw new FieldOptionsError(`Iteration ${id} is not on the field (stale read?)`, 'unknown_id');
@@ -276,23 +278,31 @@ export function planSprintStart(
 		if (activeIds.has(o.id) && iterationEnd(o.startDate, o.duration) >= want.startDate && o.startDate <= end)
 			throw new FieldOptionsError(`Sprint "${o.title}" is still active until ${iterationEnd(o.startDate, o.duration)}; complete it first`, 'active_overlap');
 
+	// Closed sprints that overlap the requested range end on their completion day or the day
+	// before the requested start, whichever is earlier (at least 1 day, same id).
+	const patch = new Map<string, Partial<Iteration>>();
 	let start = want.startDate;
-	for (const o of others) if (closedIds.has(o.id) && o.startDate >= want.startDate && o.startDate <= end) start = maxDate(start, addDays(iterationEnd(o.startDate, o.duration), 1));
+	for (const o of others) {
+		if (!closedIds.has(o.id)) continue;
+		const oEnd = iterationEnd(o.startDate, o.duration);
+		if (oEnd < want.startDate || o.startDate > end) continue;
+		const done = completedOn.get(o.id)?.slice(0, 10);
+		let cutEnd = minDate(oEnd, addDays(want.startDate, -1));
+		if (done) cutEnd = minDate(cutEnd, done);
+		cutEnd = maxDate(cutEnd, o.startDate);
+		if (cutEnd !== oEnd) patch.set(o.id, { duration: durationBetween(o.startDate, cutEnd) });
+		if (cutEnd >= start) start = addDays(cutEnd, 1);
+	}
 	if (start > end) throw new FieldOptionsError(`Earlier sprints already cover ${want.startDate} to ${end}; pick an end date after ${addDays(start, -1)}`, 'duplicate_start');
 	const duration = durationBetween(start, end);
 	const newEnd = iterationEnd(start, duration);
 
-	const patch = new Map<string, Partial<Iteration>>();
 	let nextFree = addDays(newEnd, 1);
 	for (const o of others) {
+		if (closedIds.has(o.id) || activeIds.has(o.id)) continue;
 		const oEnd = iterationEnd(o.startDate, o.duration);
-		if (closedIds.has(o.id)) {
-			if (o.startDate < start && oEnd >= start) patch.set(o.id, { duration: durationBetween(o.startDate, addDays(start, -1)) });
-		} else if (!activeIds.has(o.id) && o.startDate <= newEnd && oEnd >= start) {
-			patch.set(o.id, { startDate: nextFree });
-			nextFree = addDays(nextFree, o.duration);
-		} else if (!activeIds.has(o.id) && o.startDate > newEnd && o.startDate < nextFree) {
-			// pushed into by an earlier move: cascade
+		// Overlaps the started sprint, or was pushed into by an earlier move: cascade after it.
+		if ((o.startDate <= newEnd && oEnd >= start) || (o.startDate > newEnd && o.startDate < nextFree)) {
 			patch.set(o.id, { startDate: nextFree });
 			nextFree = addDays(nextFree, o.duration);
 		}
@@ -305,6 +315,7 @@ export function planSprintStart(
 }
 
 const maxDate = (a: string, b: string) => (a > b ? a : b);
+const minDate = (a: string, b: string) => (a < b ? a : b);
 
 /** Ids of every iteration in a field read. */
 export function iterationIds(field: IterationField): string[] {

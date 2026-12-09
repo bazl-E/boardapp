@@ -4,9 +4,9 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { runBatch, type BatchProgress } from '$lib/batch';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { errorText, toast } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { afterSprintChange } from './refresh';
 
 	let { open = $bindable(false), sid, space, sprint, items }: { open?: boolean; sid: string; space: SpaceDetail; sprint: Sprint; items: Item[] } = $props();
 	const qc = useQueryClient();
@@ -17,9 +17,14 @@
 	let dest = $state('backlog');
 	let progress = $state<BatchProgress | null>(null);
 	let busy = $state(false);
+	let error = $state('');
+	$effect(() => {
+		if (open) error = '';
+	});
 
 	async function complete() {
 		busy = true;
+		error = '';
 		try {
 			// REV-02: while an answer has a cursor the scan is not finished (the sprint stays active): move this
 			// chunk, then ask again with the cursor and the same target (never 'new' again, or a second sprint is made).
@@ -42,12 +47,14 @@
 				});
 			}
 			if (failed) toast(`${failed} items could not be moved. Move them from the backlog.`, 'error');
-			await qc.invalidateQueries({ queryKey: qk.space(sid) });
-			await qc.invalidateQueries({ queryKey: qk.items(sid) });
+			error = '';
+			await afterSprintChange(qc, sid, { sprint: r.sprint });
 			toast(`${sprint.title} completed`, 'success');
 			open = false;
 		} catch (e) {
-			toastError(e, 'Could not complete the sprint');
+			// The server's reason stays in the dialog (which stays open); items already moved stay moved.
+			error = errorText(e);
+			await afterSprintChange(qc, sid).catch(() => {});
 		} finally {
 			busy = false;
 			progress = null;
@@ -76,6 +83,7 @@
 				</div>
 			</div>
 		{/if}
+		{#if error}<p class="text-sm text-danger-text" role="alert">{error}</p>{/if}
 	</div>
 	{#snippet footer()}
 		<button class="btn btn-subtle" onclick={() => (open = false)} disabled={busy}>Cancel</button>

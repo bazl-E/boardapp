@@ -150,6 +150,24 @@ describe('sprint dates (GitHub keys iterations by date)', () => {
 		]);
 	});
 
+	it('a closed sprint completed on its first day, never cut, shrinks to 1 day and the next starts the day after', () => {
+		const p = planSprintStart(f([s1, s2]), 's2', { title: 'Sprint 2', startDate: '2026-12-09', duration: 14 }, new Set(['s1']), new Set(), new Map([['s1', '2026-12-09T08:07:52Z']]));
+		expect(p).toMatchObject({ startDate: '2026-12-10', duration: 13 });
+		expect(p.input.iterations.map((i) => [i.id, i.startDate, i.duration])).toEqual([
+			['s1', '2026-12-09', 1],
+			['s2', '2026-12-10', 13]
+		]);
+	});
+
+	it('a closed sprint is cut to its completion day when that is before the new start', () => {
+		const old = { ...s1, startDate: '2026-12-01' };
+		const p = planSprintStart(f([old, s2]), 's2', { title: 'Sprint 2', startDate: '2026-12-09', duration: 14 }, new Set(['s1']), new Set(), new Map([['s1', '2026-12-05T10:00:00Z']]));
+		expect(p.input.iterations.map((i) => [i.id, i.startDate, i.duration])).toEqual([
+			['s1', '2026-12-01', 5],
+			['s2', '2026-12-09', 14]
+		]);
+	});
+
 	it('later future sprints that would overlap move after the started one', () => {
 		const s3 = { id: 's3', title: 'Sprint 3', startDate: '2027-01-06', duration: 14 };
 		const p = planSprintStart(f([s2, s3]), 's2', { title: 'Sprint 2', startDate: '2026-12-23', duration: 21 }, new Set(), new Set());

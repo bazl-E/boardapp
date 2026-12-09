@@ -223,7 +223,8 @@ implement('POST /spaces/:sid/sprints/:spid/start', async (c, { params, body, ses
 	if (!all.some((x) => x.id === params.spid)) throw notFound('Sprint not found');
 	const closed = new Set(all.filter((x) => x.state === 'closed').map((x) => x.id));
 	const activeIds = new Set(all.filter((x) => x.state === 'active' && x.id !== params.spid).map((x) => x.id));
-	const plan = build(() => planSprintStart(iterationField(field), params.spid, { title: body.name, startDate: body.start, duration }, closed, activeIds));
+	const completedOn = new Map(all.filter((x) => x.state === 'closed').map((x) => [x.id, x.completedAt] as const));
+	const plan = build(() => planSprintStart(iterationField(field), params.spid, { title: body.name, startDate: body.start, duration }, closed, activeIds, completedOn));
 	const now = iterationField(field);
 	const same = [...now.completedIterations, ...now.iterations].every((i) => {
 		const x = plan.input.iterations.find((y) => y.id === i.id);

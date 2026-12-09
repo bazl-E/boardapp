@@ -110,6 +110,36 @@ describe('sprint iterations on GitHub', () => {
 		}
 	});
 
+	it('real data: Sprint 1 completed today but never cut, starting Sprint 2 today to 22 Dec works', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const S2 = { id: '3ba2c59b', title: 'Sprint 2', startDate: '2026-12-23', duration: 14 };
+		const p = project({
+			config: config({
+				sprints: {
+					[S1.id]: { state: 'closed', goal: null, completedAt: '2026-12-09T08:07:52Z' },
+					[S2.id]: { state: 'future', goal: null, completedAt: null }
+				}
+			}),
+			iterations: [S1, S2]
+		});
+		const gh = simulate(p);
+		const res = await call(`/api/spaces/${sid}/sprints/${S2.id}/start`, { method: 'POST', cookie, body: json({ name: 'Sprint 2', start: '2026-12-09', end: '2026-12-22' }) });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ id: S2.id, state: 'active', startDate: '2026-12-10', duration: 13 });
+		expect(allIts(p).map((i) => [i.id, i.startDate, i.duration])).toEqual([
+			[S1.id, '2026-12-09', 1],
+			[S2.id, '2026-12-10', 13]
+		]);
+		// Both ids sent back with their ids (items keep their Sprint value), one write, no duplicate start.
+		const writes = gh.gqlCalls('UpdateIterations');
+		expect(writes).toHaveLength(1);
+		expect(sentIts(writes[0]!).map((i) => i.id)).toEqual([S1.id, S2.id]);
+		const cfg = decodeConfig(p.readme);
+		expect(cfg.sprints[S1.id]!.state).toBe('closed');
+		expect(cfg.sprints[S2.id]!.state).toBe('active');
+	});
+
 	it('starting a sprint cuts an earlier closed sprint instead of overlapping it', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);

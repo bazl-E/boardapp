@@ -27,6 +27,7 @@
 	import { stepItem } from '$lib/item/jk';
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
+	import { afterSprintChange } from '$lib/sprint/refresh';
 	import Menu from '$lib/ui/Menu.svelte';
 	import { positionBetween } from '$lib/item/actions';
 	import { optimisticItem } from '$lib/optimistic';
@@ -248,8 +249,8 @@
 		const last = [...space.sprints].sort((a, b) => a.startDate.localeCompare(b.startDate)).at(-1);
 		const start = last ? addDays(sprintEnd(last), 1) : todayIso();
 		try {
-			await api('POST /spaces/:sid/sprints', { params: { sid: ctx.sid }, body: { name: `${space.key} Sprint ${space.sprints.length + 1}`, start, duration: 14 } });
-			qc.invalidateQueries({ queryKey: qk.space(ctx.sid) });
+			const sprint = await api('POST /spaces/:sid/sprints', { params: { sid: ctx.sid }, body: { name: `${space.key} Sprint ${space.sprints.length + 1}`, start, duration: 14 } });
+			await afterSprintChange(qc, ctx.sid, { sprint });
 		} catch (e) {
 			toastError(e, 'Could not create the sprint');
 		}
@@ -258,8 +259,7 @@
 		if (!ctx.sid || !confirm(`Delete ${s.title}? Its items go back to the backlog.`)) return;
 		try {
 			await api('DELETE /spaces/:sid/sprints/:spid', { params: { sid: ctx.sid, spid: s.id } });
-			qc.invalidateQueries({ queryKey: qk.space(ctx.sid) });
-			qc.invalidateQueries({ queryKey: qk.items(ctx.sid) });
+			await afterSprintChange(qc, ctx.sid, { removedId: s.id });
 		} catch (e) {
 			toastError(e, 'Could not delete the sprint');
 		}
