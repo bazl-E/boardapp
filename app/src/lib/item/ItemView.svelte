@@ -311,8 +311,8 @@
 		{/if}
 
 		<div class={mode === 'page' ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]' : 'flex flex-col gap-5'}>
-			<div class="flex min-w-0 flex-col gap-5 {mode === 'panel' ? 'order-2' : ''}">
-				<section>
+			<div class={mode === 'panel' ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
+				<section class="order-1">
 					<h2 class="mb-1 text-sm font-semibold">Description</h2>
 					{#if editingBody}
 						<MarkdownEditor bind:value={bodyDraft} {members} rows={8} label="Description" onsubmit={saveBody} />
@@ -337,7 +337,7 @@
 				</section>
 
 				{#if d}
-					<section>
+					<section class="order-3">
 						<div class="mb-1 flex items-center gap-2">
 							<h2 class="text-sm font-semibold">Child items</h2>
 							{#if d.children.length}<span class="text-xs text-muted">{childDone} of {d.children.length} done</span>{/if}
@@ -360,7 +360,7 @@
 						{/if}
 					</section>
 
-					<section>
+					<section class="order-3">
 						<div class="mb-1 flex items-center gap-2">
 							<h2 class="text-sm font-semibold">Linked items</h2>
 							{#if canEdit}
@@ -396,7 +396,7 @@
 					</section>
 				{/if}
 
-				<section>
+				<section class="order-3">
 					<div class="mb-2 flex gap-1 border-b border-line" role="tablist">
 						<button role="tab" aria-selected={tab === 'comments'} class="-mb-px border-b-2 px-2 py-1 text-sm {tab === 'comments' ? 'border-accent font-semibold text-link' : 'border-transparent text-muted'}" onclick={() => (tab = 'comments')}>Comments</button>
 						<button role="tab" aria-selected={tab === 'activity'} class="-mb-px border-b-2 px-2 py-1 text-sm {tab === 'activity' ? 'border-accent font-semibold text-link' : 'border-transparent text-muted'}" onclick={() => (tab = 'activity')}>Activity</button>
@@ -455,7 +455,7 @@
 				</section>
 			</div>
 
-			<aside class="flex flex-col gap-3 rounded-md border border-line p-3 {mode === 'panel' ? 'order-1' : 'self-start'}" aria-label="Details">
+			<aside class="flex flex-col gap-3 rounded-md border border-line p-3 {mode === 'panel' ? 'order-2' : 'self-start'}" aria-label="Details">
 				<h2 class="text-sm font-semibold">Details</h2>
 				<div>
 					<span class="field-label">Assignees</span>
