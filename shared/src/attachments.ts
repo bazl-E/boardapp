@@ -36,6 +36,15 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
+/** Upload response: the attachment, plus a warning for the person when the repository needs attention. */
+export const UploadedAttachment = Attachment.extend({ warning: z.string().optional() });
+export type UploadedAttachment = z.infer<typeof UploadedAttachment>;
+
+/** Shown when GitHub made the attachments branch the repository's default (an empty repo got its first push from us). */
+export const DEFAULT_BRANCH_WARNING = "Your repository's default branch is the attachments branch; change it in GitHub settings.";
+/** 409 `repo_empty`: an empty repository would make the attachments branch its default. */
+export const REPO_EMPTY_MESSAGE = 'This repository has no commits yet. Add a first commit (for example a README) and try again.';
+
 /** A stored file name: uuid, dash, safe name. */
 export const ATTACHMENT_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[A-Za-z0-9._-]{1,120}$/;
 

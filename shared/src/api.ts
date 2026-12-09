@@ -21,7 +21,7 @@ import {
 	Version,
 	WorkType
 } from './domain';
-import { Attachment, ATTACHMENT_FILE_RE } from './attachments';
+import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -270,7 +270,7 @@ export const routes = {
 	/* ---- attachments (4), files on the repo's `boardapp-attachments` branch (shared/src/attachments.ts) ---- */
 	// Raw body (the file bytes) or multipart/form-data with a `file` field; `name` is required for a raw body.
 	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).
-	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: Attachment }),
+	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: UploadedAttachment }),
 	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
 	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
 	'GET /items/:iid/development': r({ params: Iid, response: Development }),

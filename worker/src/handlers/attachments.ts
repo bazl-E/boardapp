@@ -1,7 +1,9 @@
 import {
 	ATTACHMENT_FILE_RE,
 	ATTACHMENTS_BRANCH,
+	DEFAULT_BRANCH_WARNING,
 	MAX_ATTACHMENT_BYTES,
+	REPO_EMPTY_MESSAGE,
 	attachmentPath,
 	blockedReason,
 	dispositionFor,
@@ -11,7 +13,7 @@ import {
 	sniffBlocked,
 	toAttachment,
 	typeForName,
-	type Attachment
+	type UploadedAttachment
 } from '@boardapp/shared/attachments';
 import type { Context } from 'hono';
 import { gh } from '../ctx';
@@ -25,7 +27,10 @@ import { implement } from '../routes';
  * Attachments live in the item's repo on the orphan branch `boardapp-attachments` (never the default
  * branch), at `items/<issue-number>/<uuid>-<safe-name>`. GitHub has no upload API for issue attachments.
  *
- * Subrequests: upload 2 (resolve + contents PUT), first upload 6 (resolve, failed PUT, blob, tree, commit, ref),
+ * An empty repository (no commits) is refused with 409 `repo_empty`: GitHub would make the first branch pushed to
+ * it, ours, the default branch. If that already happened, uploads still work and carry a `warning`.
+ *
+ * Subrequests: upload 2 (resolve + contents PUT), first upload 7 (resolve, failed PUT, repo, blob, tree, commit, ref),
  * list 2, delete 3, download 1. CPU: the file is buffered and base64-encoded natively (Uint8Array.toBase64
  * or node:buffer, about 0.5 ms per MB), never in a JS loop over bytes, and the JSON body is concatenated rather
  * than stringified. Limits: 10 MB for images and other files, 25 MB for video (shared/src/attachments.ts).
@@ -38,16 +43,27 @@ interface IssueRef {
 	repo: string;
 	number: number;
 	writable: boolean;
+	/** True when GitHub reports the repository has no commits. */
+	empty: boolean;
+	/** Default branch name, null when unknown or missing (empty repo). */
+	defaultBranch: string | null;
 }
 
 async function resolveIssue(g: GitHub, iid: string): Promise<IssueRef> {
-	const d = await g.graphql<{ node: { number?: number; repository?: { name: string; viewerPermission: string | null; owner: { login: string } } } | null }>(
+	const d = await g.graphql<{ node: { number?: number; repository?: { name: string; viewerPermission: string | null; isEmpty?: boolean; defaultBranchRef?: { name: string } | null; owner: { login: string } } } | null }>(
 		DOCS.AttachmentIssue,
 		{ id: iid }
 	);
 	const n = d.node;
 	if (!n?.number || !n.repository) throw notFound('Item not found');
-	return { owner: n.repository.owner.login, repo: n.repository.name, number: n.number, writable: WRITE_PERMISSIONS.has(n.repository.viewerPermission ?? '') };
+	return {
+		owner: n.repository.owner.login,
+		repo: n.repository.name,
+		number: n.number,
+		writable: WRITE_PERMISSIONS.has(n.repository.viewerPermission ?? ''),
+		empty: n.repository.isEmpty === true,
+		defaultBranch: n.repository.defaultBranchRef?.name ?? null
+	};
 }
 
 function requireWriter(ref: IssueRef): void {
@@ -125,6 +141,29 @@ function repoPath(ref: { owner: string; repo: string }): string {
 
 const isMissingBranch = (e: unknown) => e instanceof GitHubError && (e.status === 404 || e.status === 422) && /branch|ref|not found/i.test(e.message);
 
+const repoEmpty = () => new HttpError(409, 'repo_empty', REPO_EMPTY_MESSAGE);
+
+/**
+ * Fresh check right before creating the branch: `GET /repos/{o}/{r}`. Empty when GitHub reports no default branch,
+ * or when `size` is 0 and the default branch ref does not exist (404, or 409 "Git Repository is empty").
+ * `size` alone is not trusted: GitHub computes it lazily and a tiny new repo can report 0.
+ */
+async function assertNotEmpty(g: GitHub, ref: IssueRef): Promise<string | null> {
+	const base = repoPath(ref);
+	const repo = await g.rest<{ size?: number; default_branch?: string | null }>('GET', base);
+	const def = repo.default_branch || null;
+	if (!def) throw repoEmpty();
+	if (repo.size === 0 && def !== ATTACHMENTS_BRANCH) {
+		try {
+			await g.rest('GET', `${base}/git/ref/heads/${encodeURIComponent(def)}`);
+		} catch (e) {
+			if (e instanceof GitHubError && (e.status === 404 || e.status === 409)) throw repoEmpty();
+			throw e;
+		}
+	}
+	return def;
+}
+
 const README = `# boardapp attachments\n\nFiles attached to issues in boardapp, one folder per issue (\`items/<issue-number>/\`).\nThis branch has no shared history with the default branch; do not merge it.\n`;
 
 /** Creates the orphan branch with its first file: blob, tree (no base), commit (no parents), ref. */
@@ -152,6 +191,9 @@ implement('POST /items/:iid/attachments', async (c, { params, query, session }) 
 	if (up.bytes.byteLength > max) throw tooLarge(max);
 	const ref = await resolveIssue(g, params.iid);
 	requireWriter(ref);
+	// Never write into an empty repository: the contents PUT or our orphan branch would become its default branch.
+	if (ref.empty) throw repoEmpty();
+	let defaultBranch = ref.defaultBranch;
 
 	const file = `${crypto.randomUUID()}-${name}`;
 	const path = attachmentPath(ref.number, file);
@@ -164,6 +206,7 @@ implement('POST /items/:iid/attachments', async (c, { params, query, session }) 
 		await put();
 	} catch (e) {
 		if (!isMissingBranch(e)) throw e;
+		defaultBranch = await assertNotEmpty(g, ref);
 		try {
 			await createBranchWith(g, ref, path, b64, message);
 		} catch (e2) {
@@ -172,7 +215,9 @@ implement('POST /items/:iid/attachments', async (c, { params, query, session }) 
 			else throw e2;
 		}
 	}
-	return toAttachment(ref.owner, ref.repo, ref.number, file, up.bytes.byteLength) satisfies Attachment;
+	const out: UploadedAttachment = toAttachment(ref.owner, ref.repo, ref.number, file, up.bytes.byteLength);
+	if (defaultBranch === ATTACHMENTS_BRANCH) out.warning = DEFAULT_BRANCH_WARNING;
+	return out;
 });
 
 implement('GET /items/:iid/attachments', async (_c, { params, session }) => {

@@ -47,6 +47,8 @@
 	}
 	let pending = $state<Pending[]>([]);
 	let nextKey = 0;
+	/** Repository problem from the last upload (empty repo, or the attachments branch became the default). */
+	let notice = $state<{ tone: 'error' | 'warning'; text: string } | null>(null);
 
 	/** Upload files to this item (one after another); refreshes the list as each finishes. */
 	export async function upload(files: File[]): Promise<Attachment[]> {
@@ -55,6 +57,7 @@
 			toast('You need write access to the repository to attach files', 'error');
 			return [];
 		}
+		notice = null;
 		const keys = new Map<File, number>();
 		for (const f of files) {
 			const key = nextKey++;
@@ -70,10 +73,13 @@
 			onFileDone: (f, r) => {
 				pending = pending.filter((x) => x.key !== keys.get(f));
 				if (r.attachment) {
-					qc.setQueryData<Attachment[]>(attachmentsKey(itemId), (old) => [...(old ?? []).filter((a) => a.id !== r.attachment!.id), r.attachment!]);
-					onuploaded?.(r.attachment);
+					const { warning, ...a } = r.attachment;
+					qc.setQueryData<Attachment[]>(attachmentsKey(itemId), (old) => [...(old ?? []).filter((x) => x.id !== a.id), a]);
+					onuploaded?.(a);
+					if (warning) notice = { tone: 'warning', text: warning };
 				}
-				if (r.error) toast(`${f.name}: ${r.error.message}`, 'error');
+				if (r.error?.code === 'repo_empty') notice = { tone: 'error', text: r.error.message };
+				else if (r.error) toast(`${f.name}: ${r.error.message}`, 'error');
 			}
 		});
 		return res.ok.map((o) => o.attachment);
@@ -120,6 +126,16 @@
 		{title}
 		{#if items.length}<span class="font-normal">({items.length})</span>{/if}
 	</h3>
+
+	{#if notice}
+		<p
+			class="rounded-md px-3 py-2 text-sm {notice.tone === 'error' ? 'bg-danger-subtle text-danger-text' : 'bg-warning-subtle text-warning-text'}"
+			role={notice.tone === 'error' ? 'alert' : 'status'}
+			data-testid="attachment-notice"
+		>
+			{notice.text}
+		</p>
+	{/if}
 
 	{#if list.isPending}
 		<p class="text-sm text-muted">Loading attachments...</p>

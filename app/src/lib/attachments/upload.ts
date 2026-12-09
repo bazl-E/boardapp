@@ -1,4 +1,4 @@
-import { blockedReason, limitForName, sniffBlocked, type Attachment } from '@boardapp/shared/attachments';
+import { blockedReason, limitForName, sniffBlocked, type UploadedAttachment } from '@boardapp/shared/attachments';
 
 /**
  * Attachment upload client. Sends the raw file to `POST /api/items/:iid/attachments?name=` with progress
@@ -9,7 +9,7 @@ import { blockedReason, limitForName, sniffBlocked, type Attachment } from '@boa
 /** TanStack Query key of an item's attachment list (AttachmentList reads it; invalidate after uploads elsewhere). */
 export const attachmentsKey = (itemId: string) => ['attachments', itemId] as const;
 
-export type UploadErrorCode = 'too_large' | 'unsupported_type' | 'empty' | 'forbidden' | 'network' | 'aborted' | 'http';
+export type UploadErrorCode = 'too_large' | 'unsupported_type' | 'empty' | 'repo_empty' | 'forbidden' | 'network' | 'aborted' | 'http';
 
 export class UploadError extends Error {
 	constructor(
@@ -103,8 +103,8 @@ export interface UploadOptions {
 	base?: string;
 }
 
-/** Uploads one file to an item. Throws UploadError. */
-export async function uploadAttachment(itemId: string, file: Blob & { name?: string }, opts: UploadOptions = {}): Promise<Attachment> {
+/** Uploads one file to an item. Throws UploadError. The result may carry a `warning` to show the person. */
+export async function uploadAttachment(itemId: string, file: Blob & { name?: string }, opts: UploadOptions = {}): Promise<UploadedAttachment> {
 	const name = opts.name ?? file.name ?? 'file';
 	const pre = checkFile({ name, size: file.size, type: file.type }) ?? (await sniffFile(file));
 	if (pre) throw pre;
@@ -120,14 +120,14 @@ export async function uploadAttachment(itemId: string, file: Blob & { name?: str
 	const res = await transport(req, (loaded, total) => opts.onProgress?.(total ? Math.min(1, loaded / total) : 0, loaded, total), opts.signal);
 	if (res.status >= 200 && res.status < 300) {
 		opts.onProgress?.(1, file.size, file.size);
-		return JSON.parse(res.text) as Attachment;
+		return JSON.parse(res.text) as UploadedAttachment;
 	}
 	let message = `Upload failed (${res.status})`;
 	let code: UploadErrorCode = 'http';
 	try {
 		const j = JSON.parse(res.text) as { error?: { code?: string; message?: string } };
 		if (j.error?.message) message = j.error.message;
-		if (j.error?.code === 'too_large' || j.error?.code === 'unsupported_type') code = j.error.code;
+		if (j.error?.code === 'too_large' || j.error?.code === 'unsupported_type' || j.error?.code === 'repo_empty') code = j.error.code;
 	} catch {
 		/* not JSON */
 	}
@@ -141,7 +141,7 @@ export async function uploadAttachment(itemId: string, file: Blob & { name?: str
 }
 
 export interface BatchResult {
-	ok: { file: File; attachment: Attachment }[];
+	ok: { file: File; attachment: UploadedAttachment }[];
 	failed: { file: File; error: UploadError }[];
 }
 
@@ -151,7 +151,7 @@ export async function uploadFiles(
 	files: File[],
 	opts: Omit<UploadOptions, 'onProgress' | 'name'> & {
 		onFileProgress?: (file: File, fraction: number) => void;
-		onFileDone?: (file: File, result: { attachment?: Attachment; error?: UploadError }) => void;
+		onFileDone?: (file: File, result: { attachment?: UploadedAttachment; error?: UploadError }) => void;
 	} = {}
 ): Promise<BatchResult> {
 	const out: BatchResult = { ok: [], failed: [] };
@@ -164,7 +164,8 @@ export async function uploadFiles(
 			const error = e instanceof UploadError ? e : new UploadError('network', (e as Error).message);
 			out.failed.push({ file, error });
 			opts.onFileDone?.(file, { error });
-			if (error.code === 'aborted') break;
+			// An empty repository refuses every file: stop instead of repeating the same error.
+			if (error.code === 'aborted' || error.code === 'repo_empty') break;
 		}
 	}
 	return out;

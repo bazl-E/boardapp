@@ -73,6 +73,23 @@ describe('upload client', () => {
 		await expect(uploadAttachment('I', png())).rejects.toMatchObject({ code: 'http', message: 'Upload failed (502)' });
 	});
 
+	it('an empty repository (409 repo_empty) stops the batch with the server message', async () => {
+		const msg = 'This repository has no commits yet. Add a first commit (for example a README) and try again.';
+		const send = vi.fn(async () => ({ status: 409, text: JSON.stringify({ error: { code: 'repo_empty', message: msg } }) }));
+		restore = setUploadTransport(send);
+		const r = await uploadFiles('I', [png('a.png'), png('b.png')]);
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(r.failed[0]!.error).toMatchObject({ code: 'repo_empty', message: msg, status: 409 });
+	});
+
+	it('passes the default-branch warning through with the attachment', async () => {
+		const warning = "Your repository's default branch is the attachments branch; change it in GitHub settings.";
+		restore = setUploadTransport(async () => ({ status: 200, text: JSON.stringify({ ...att('shot.png'), warning }) }));
+		const a = await uploadAttachment('I', png());
+		expect(a.warning).toBe(warning);
+		expect(a.name).toBe('shot.png');
+	});
+
 	it('uploads several files one after another and reports each', async () => {
 		let inFlight = 0;
 		let maxInFlight = 0;

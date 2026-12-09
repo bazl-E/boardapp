@@ -40,6 +40,7 @@ describe('attachments', () => {
 		const gh = mockGitHub()
 			.graphql('AttachmentIssue', ISSUE())
 			.on('PUT', CONTENTS, new Response(JSON.stringify({ message: 'Branch boardapp-attachments not found' }), { status: 404 }))
+			.on('GET', '/repos/acme/web', { size: 12, default_branch: 'main' })
 			.on('POST', '/repos/acme/web/git/blobs', { sha: 'B1' })
 			.on('POST', '/repos/acme/web/git/trees', { sha: 'T1' })
 			.on('POST', '/repos/acme/web/git/commits', { sha: 'C1' })
@@ -49,17 +50,70 @@ describe('attachments', () => {
 		const rest = gh.calls.filter((c): c is RestCall => c.kind === 'rest');
 		expect(rest.map((c) => `${c.method} ${c.path.replace(/items\/7\/.*/, 'items/7/F')}`)).toEqual([
 			'PUT /repos/acme/web/contents/items/7/F',
+			'GET /repos/acme/web',
 			'POST /repos/acme/web/git/blobs',
 			'POST /repos/acme/web/git/trees',
 			'POST /repos/acme/web/git/commits',
 			'POST /repos/acme/web/git/refs'
 		]);
-		const tree = rest[2]!.body as { tree: { path: string; sha?: string }[]; base_tree?: string };
+		const tree = rest[3]!.body as { tree: { path: string; sha?: string }[]; base_tree?: string };
 		expect(tree.base_tree).toBeUndefined();
 		expect(tree.tree.map((t) => t.path)).toEqual(['README.md', expect.stringMatching(/^items\/7\/[0-9a-f-]{36}-shot\.png$/)]);
-		expect((rest[3]!.body as { parents: string[] }).parents).toEqual([]);
-		expect(rest[4]!.body).toEqual({ ref: `refs/heads/${ATTACHMENTS_BRANCH}`, sha: 'C1' });
+		expect((rest[4]!.body as { parents: string[] }).parents).toEqual([]);
+		expect(rest[5]!.body).toEqual({ ref: `refs/heads/${ATTACHMENTS_BRANCH}`, sha: 'C1' });
 		expect(rest.some((c) => /refs\/heads\/(?!boardapp-attachments)/.test(JSON.stringify(c.body)))).toBe(false);
+		expect(((await res.json()) as { warning?: string }).warning).toBeUndefined();
+	});
+
+	it('refuses an empty repository (GraphQL isEmpty) with 409 repo_empty and writes nothing', async () => {
+		const { cookie } = await signIn('att2e');
+		const issue = ISSUE();
+		Object.assign(issue.node.repository, { isEmpty: true, defaultBranchRef: null });
+		const gh = mockGitHub().graphql('AttachmentIssue', issue);
+		const res = await upload(cookie, PNG, 'shot.png');
+		expect(res.status).toBe(409);
+		const body = (await res.json()) as { error: { code: string; message: string } };
+		expect(body.error.code).toBe('repo_empty');
+		expect(body.error.message).toBe('This repository has no commits yet. Add a first commit (for example a README) and try again.');
+		expect(gh.calls.filter((c) => c.kind === 'rest')).toEqual([]);
+	});
+
+	it('re-checks the repository before creating the branch: empty (size 0, default ref missing) is refused, no branch is created', async () => {
+		const { cookie } = await signIn('att2f');
+		const gh = mockGitHub()
+			.graphql('AttachmentIssue', ISSUE())
+			.on('PUT', CONTENTS, new Response(JSON.stringify({ message: 'Branch boardapp-attachments not found' }), { status: 404 }))
+			.on('GET', '/repos/acme/web', { size: 0, default_branch: 'main' })
+			.on('GET', '/repos/acme/web/git/ref/heads/main', new Response(JSON.stringify({ message: 'Git Repository is empty.' }), { status: 409 }));
+		const res = await upload(cookie, PNG, 'shot.png');
+		expect(res.status).toBe(409);
+		expect(((await res.json()) as { error: { code: string } }).error.code).toBe('repo_empty');
+		const rest = gh.calls.filter((c): c is RestCall => c.kind === 'rest');
+		expect(rest.some((c) => c.method === 'POST')).toBe(false);
+	});
+
+	it('a tiny repo reporting size 0 with a real default branch still gets the attachments branch', async () => {
+		const { cookie } = await signIn('att2g');
+		const gh = mockGitHub()
+			.graphql('AttachmentIssue', ISSUE())
+			.on('PUT', CONTENTS, new Response(JSON.stringify({ message: 'Branch not found' }), { status: 404 }))
+			.on('GET', '/repos/acme/web', { size: 0, default_branch: 'main' })
+			.on('GET', '/repos/acme/web/git/ref/heads/main', { ref: 'refs/heads/main', object: { sha: 'M1' } })
+			.on('POST', /^\/repos\/acme\/web\/git\/(blobs|trees|commits|refs)$/, { sha: 'S' });
+		expect((await upload(cookie, PNG, 'shot.png')).status).toBe(200);
+		expect(gh.calls.some((c) => c.kind === 'rest' && c.method === 'POST' && c.path.endsWith('/git/refs'))).toBe(true);
+	});
+
+	it('when the attachments branch is already the default branch, uploads still work and carry a warning', async () => {
+		const { cookie } = await signIn('att2h');
+		const issue = ISSUE();
+		Object.assign(issue.node.repository, { isEmpty: false, defaultBranchRef: { name: ATTACHMENTS_BRANCH } });
+		mockGitHub().graphql('AttachmentIssue', issue).on('PUT', CONTENTS, { content: { sha: 'x' } });
+		const res = await upload(cookie, PNG, 'shot.png');
+		expect(res.status).toBe(200);
+		const a = (await res.json()) as { name: string; warning?: string };
+		expect(a.name).toBe('shot.png');
+		expect(a.warning).toBe("Your repository's default branch is the attachments branch; change it in GitHub settings.");
 	});
 
 	it('when another upload created the branch first, retries the contents PUT', async () => {
@@ -68,6 +122,7 @@ describe('attachments', () => {
 		const gh = mockGitHub()
 			.graphql('AttachmentIssue', ISSUE())
 			.on('PUT', CONTENTS, missing, { content: { sha: 'x' } })
+			.on('GET', '/repos/acme/web', { size: 12, default_branch: 'main' })
 			.on('POST', /^\/repos\/acme\/web\/git\/(blobs|trees|commits)$/, { sha: 'S' })
 			.on('POST', '/repos/acme/web/git/refs', new Response(JSON.stringify({ message: 'Reference already exists' }), { status: 422 }));
 		expect((await upload(cookie, PNG, 'shot.png')).status).toBe(200);
