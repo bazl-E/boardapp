@@ -95,8 +95,8 @@ async function ensureLabels(s: SpaceCtx, names: string[]): Promise<void> {
 			const have = await s.github.rest<{ name: string }[]>('GET', `/repos/${r.repo_full_name}/labels?per_page=100`);
 			for (const n of names) {
 				if (have.some((l) => eq(l.name, typeLabel(n)))) continue;
-				const std = STANDARD_TYPES.find((t) => t.name === n)!;
-				await s.github.rest('POST', `/repos/${r.repo_full_name}/labels`, { name: typeLabel(n), color: std.label, description: `Work type: ${n}` });
+				const std = STANDARD_TYPES.find((t) => t.name === n);
+				await s.github.rest('POST', `/repos/${r.repo_full_name}/labels`, { name: typeLabel(n), color: std?.label ?? 'ededed', description: `Work type: ${n}` });
 			}
 		} catch (e) {
 			if (e instanceof GitHubError && (e.status === 401 || e.status === 429)) throw e;
@@ -132,9 +132,15 @@ export async function resolveWorkTypes(s: SpaceCtx): Promise<{ workTypes: WorkTy
 		const level = levels[n.name] ?? (/epic/i.test(n.name) ? 1 : /sub-?task/i.test(n.name) ? -1 : 0);
 		workTypes.push({ id: n.id, name: n.name, color: n.color, description: n.description, level, source: 'native' });
 	}
+	const mode: WorkTypesMode = !labelled.length ? 'native' : labelled.length === STANDARD_TYPES.length ? 'label' : 'hybrid';
+	// Custom label types (Work types screen): names in config.workTypes.levels that are neither standard nor native.
+	for (const [name, level] of Object.entries(levels)) {
+		if (workTypes.some((t) => eq(t.name, name))) continue;
+		labelled.push(name);
+		workTypes.push({ id: `label:${typeLabel(name)}`, name, color: '#ededed', description: null, level, source: 'label' });
+	}
 	// REV-10: readers never cause writes; labels are made only for people who can write.
 	if (perm !== 'read') await ensureLabels(s, labelled);
-	const mode: WorkTypesMode = !labelled.length ? 'native' : labelled.length === STANDARD_TYPES.length ? 'label' : 'hybrid';
 	return { workTypes, mode };
 }
 

@@ -64,6 +64,17 @@ export function installSpaceMock(server: MockServer): void {
 		return null;
 	};
 
+	// Custom label work types (config.workTypes.levels names the seed list does not have), as the Worker adds them.
+	const workTypes = r['GET /spaces/:sid/work-types']!;
+	r['GET /spaces/:sid/work-types'] = (i) => {
+		const out = workTypes(i) as { mode: string; workTypes: { id: string; name: string; level: number; source: string; color?: string | null }[] };
+		const s = server.st(i.params.sid!);
+		const list = [...out.workTypes];
+		for (const [name, level] of Object.entries(s.config.workTypes.levels))
+			if (!list.some((t) => t.name.toLowerCase() === name.toLowerCase())) list.push({ id: `label:type:${name.toLowerCase()}`, name, level, source: 'label', color: '#ededed' });
+		return { ...out, workTypes: list };
+	};
+
 	// Name and key live in the config and in the space row (the Worker updates its D1 row the same way).
 	const patchConfig = r['PATCH /spaces/:sid/config']!;
 	r['PATCH /spaces/:sid/config'] = (i) => {

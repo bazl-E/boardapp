@@ -90,6 +90,21 @@ test.describe('SP3 fields', () => {
 	});
 });
 
+test.describe('SP3 work types', () => {
+	test('SP3-T1 a custom label work type is added with a level and offered in the create dialog', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/fields`);
+		await page.getByRole('textbox', { name: 'New work type' }).fill('Spike');
+		await page.getByLabel('Level').selectOption({ label: 'Standard' });
+		await page.getByRole('button', { name: 'Add work type' }).click();
+		await expect(page.getByText('Work type Spike added')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Work types' }).getByText('Spike', { exact: true })).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.workTypes.levels.Spike).toBe(0);
+		await page.getByRole('button', { name: 'Remove work type Spike' }).click();
+		await expect(page.getByText('Work type Spike removed')).toBeVisible();
+	});
+});
+
 test.describe('SP3 workflow', () => {
 	test('SP3-W1 a restricted workflow is saved and the server refuses moves it does not list', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/settings/workflow`);

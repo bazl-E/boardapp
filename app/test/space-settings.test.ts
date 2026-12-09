@@ -61,6 +61,13 @@ describe('space settings on the mock', () => {
 		const { fields } = await api('GET /spaces/:sid/custom-fields', { params: { sid } });
 		expect(fields.some((x) => x.id === f.id)).toBe(false);
 	});
+	it('custom label work types from the config show in the work type list', async () => {
+		const { api } = setup();
+		const { config } = await api('GET /spaces/:sid', { params: { sid } });
+		await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: config.rev, patch: { workTypes: { ...config.workTypes, levels: { ...config.workTypes.levels, Spike: 0 } } } } });
+		const { workTypes } = await api('GET /spaces/:sid/work-types', { params: { sid } });
+		expect(workTypes.find((t) => t.name === 'Spike')).toMatchObject({ level: 0, source: 'label' });
+	});
 	it('the mock refuses a move the restricted workflow does not allow', async () => {
 		const { api, server } = setup();
 		const s = server.st(sid);

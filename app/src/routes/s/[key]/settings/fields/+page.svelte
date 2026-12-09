@@ -4,6 +4,7 @@
 	import type { CustomField } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
+	import { qk } from '$lib/queries';
 	import { getSpaceCtx } from '$lib/ui.svelte';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
@@ -95,6 +96,41 @@
 			busy = false;
 		}
 	}
+	/* work types (custom `type:` label types with a level) */
+	const STANDARD = ['epic', 'story', 'task', 'bug', 'subtask'];
+	const LEVELS = [
+		{ v: 1, label: 'Epic level (parent of standard items)' },
+		{ v: 0, label: 'Standard' },
+		{ v: -1, label: 'Subtask level' }
+	];
+	const typesQ = createQuery(() => ({ queryKey: qk.workTypes(sid), queryFn: () => api('GET /spaces/:sid/work-types', { params: { sid } }) }));
+	const levels = $derived(space.config.workTypes.levels);
+	const isCustom = (name: string) => !STANDARD.includes(name.toLowerCase()) && Object.keys(levels).some((k) => k.toLowerCase() === name.toLowerCase());
+	let typeName = $state('');
+	let typeLevel = $state(0);
+	async function saveLevels(next: Record<string, number>, msg: string) {
+		busy = true;
+		try {
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { workTypes: { ...space.config.workTypes, levels: next } } } });
+			await Promise.all([qc.invalidateQueries({ queryKey: qk.space(sid) }), qc.invalidateQueries({ queryKey: qk.workTypes(sid) })]);
+			toast(msg, 'success');
+		} catch (e) {
+			toastError(e, 'Could not save the work types');
+		} finally {
+			busy = false;
+		}
+	}
+	async function addType() {
+		const name = typeName.trim();
+		if ((typesQ.data?.workTypes ?? []).some((t) => t.name.toLowerCase() === name.toLowerCase())) return toastError(new Error(`${name} already exists`), 'Could not add the work type');
+		await saveLevels({ ...levels, [name]: typeLevel }, `Work type ${name} added`);
+		typeName = '';
+	}
+	async function removeType(name: string) {
+		const next = { ...levels };
+		for (const k of Object.keys(next)) if (k.toLowerCase() === name.toLowerCase()) delete next[k];
+		await saveLevels(next, `Work type ${name} removed`);
+	}
 	const createOk = $derived(!!newName.trim() && (newType !== 'SINGLE_SELECT' || newOptions.some((o) => o.trim())));
 </script>
 
@@ -136,6 +172,30 @@
 			</tbody>
 		</table>
 	{/if}
+
+	<section class="mt-8 max-w-2xl" aria-labelledby="wt-h">
+		<h2 id="wt-h" class="mb-1 text-base font-semibold">Work types</h2>
+		<p class="mb-2 text-sm text-muted">Types GitHub does not provide for this owner are kept as <code>type:</code> labels. Add your own with a level; they show in every type picker.</p>
+		<ul class="mb-3 flex flex-col gap-1" aria-label="Work types">
+			{#each typesQ.data?.workTypes ?? [] as t (t.id)}
+				<li class="flex items-center gap-2 text-sm">
+					<span class="flex-1">{t.name}</span>
+					<span class="text-xs text-muted">{t.level > 0 ? 'Epic level' : t.level < 0 ? 'Subtask level' : 'Standard'} · {t.source === 'native' ? 'GitHub type' : 'label'}</span>
+					{#if admin && isCustom(t.name)}<button class="btn btn-subtle btn-sm" disabled={busy} onclick={() => removeType(t.name)} aria-label={`Remove work type ${t.name}`}>Remove</button>{/if}
+				</li>
+			{/each}
+		</ul>
+		{#if admin}
+			<div class="flex flex-wrap items-end gap-2">
+				<label class="block"><span class="field-label">New work type</span><input class="input h-8 w-48" bind:value={typeName} maxlength="40" /></label>
+				<label class="block">
+					<span class="field-label">Level</span>
+					<select class="input h-8" bind:value={typeLevel}>{#each LEVELS as l (l.v)}<option value={l.v}>{l.label}</option>{/each}</select>
+				</label>
+				<button class="btn btn-secondary btn-sm" disabled={!typeName.trim() || busy} onclick={addType}>Add work type</button>
+			</div>
+		{/if}
+	</section>
 </div>
 
 {#if creating}
