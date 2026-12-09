@@ -133,8 +133,9 @@ test.describe('item view round 3', () => {
 		await list.getByRole('combobox', { name: 'Add a watcher' }).selectOption({ index: 1 });
 		await expect.poll(async () => ((await mockItem(page, 'APP-9')).watchers ?? []).length).toBe(1);
 		const who = (await mockItem(page, 'APP-9')).watchers[0];
-		await page.getByRole('button', { name: 'Watchers: 1' }).click();
-		await page.getByRole('button', { name: `Stop ${who} watching` }).click();
+		// The menu stays open while the list refreshes.
+		await expect(page.getByRole('button', { name: 'Watchers: 1' })).toHaveAttribute('aria-expanded', 'true');
+		await list.getByRole('button', { name: `Stop ${who} watching` }).click();
 		await expect.poll(async () => ((await mockItem(page, 'APP-9')).watchers ?? []).length).toBe(0);
 	});
 

@@ -33,7 +33,7 @@
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
 	import { parseWebLinks, stripWebLinks, withWebLinks } from './webLinks';
-	import { smartLinks, type SmartRef } from './smartLinks';
+	import type { SmartRef } from './smartLinks';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
@@ -103,7 +103,6 @@
 		const hit = ref.kind === 'key' ? all.find((x) => x.key === ref.key) : all.find((x) => x.repoName === ref.repo && x.number === ref.number);
 		return hit ? { key: hit.key, title: hit.title, state: hit.state } : null;
 	}
-	const smart = (html: string) => smartLinks(html, findRef);
 	const me = $derived(ui.me?.user.login ?? '');
 
 	/* title */
@@ -665,7 +664,7 @@
 					<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
 				</div>
 			{:else}
-				<div class="prose-body text-base">{@html smart(renderBody(c.bodyHTML, attList))}</div>
+				<div class="prose-body text-base">{@html renderBody(c.bodyHTML, attList, findRef)}</div>
 				<div class="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Reactions">
 					{#each REACTIONS.filter(([k]) => (c.reactions?.[k] ?? 0) > 0) as [k, e] (k)}
 						<button class="flex items-center gap-1 rounded-pill border px-2 py-0.5 text-sm hover:bg-hover {c.myReactions?.includes(k) ? 'border-accent bg-accent-subtle' : 'border-line'}" aria-pressed={c.myReactions?.includes(k) ?? false} aria-label={`${e} ${c.reactions?.[k]}, ${c.myReactions?.includes(k) ? 'remove your' : 'react with'} ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
@@ -834,7 +833,7 @@
 								editingBody = true;
 							}}
 						>
-							{#if d.bodyHTML}{@html smart(renderBody(d.bodyHTML, attList))}{:else}<span class="text-muted">{canEdit ? 'Add a description…' : 'No description'}</span>{/if}
+							{#if d.bodyHTML}{@html renderBody(d.bodyHTML, attList, findRef)}{:else}<span class="text-muted">{canEdit ? 'Add a description…' : 'No description'}</span>{/if}
 						</button>
 					{:else}
 						<div class="skeleton h-16"></div>

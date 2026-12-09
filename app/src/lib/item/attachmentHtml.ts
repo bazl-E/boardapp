@@ -1,5 +1,6 @@
 import { proxyUrl, rewriteAttachmentUrls, type Attachment } from '@boardapp/shared/attachments';
 import { sanitize } from './sanitize';
+import { smartLinks, type SmartRef, type SmartTarget } from './smartLinks';
 
 const VIDEO_RE = /\.(mp4|m4v|webm|mov|ogv)(\?|#|$)/i;
 
@@ -8,7 +9,13 @@ const VIDEO_RE = /\.(mp4|m4v|webm|mov|ogv)(\?|#|$)/i;
  * Worker proxy (so private repos load), known attachments pointed at their `url` (a blob: URL in mock mode),
  * and links to videos turned into a video player.
  */
-export function renderBody(html: string, attachments: readonly Attachment[] = []): string {
+export function renderBody(html: string, attachments: readonly Attachment[] = [], smart?: (ref: SmartRef) => SmartTarget | null): string {
+	const out = renderMedia(html, attachments);
+	// Smart links run on the sanitised result and only insert escaped text (smartLinks.ts).
+	return smart ? smartLinks(out, smart) : out;
+}
+
+function renderMedia(html: string, attachments: readonly Attachment[]): string {
 	let out = rewriteAttachmentUrls(sanitize(html));
 	for (const a of attachments) {
 		const m = /^\/api\/attachments\/[^/]+\/[^/]+\/\d+\/[^/]+$/.test(a.url) ? null : proxyOf(a);
