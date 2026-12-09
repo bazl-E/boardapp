@@ -34,17 +34,22 @@ test.describe('item view features', () => {
 		const c = page.getByRole('listitem').filter({ hasText: 'Reaction target' });
 		await c.getByRole('button', { name: 'Add a reaction' }).click();
 		await page.getByRole('menuitem', { name: 'React with rocket' }).click();
-		const chip = c.getByRole('button', { name: /^🚀 1, react with rocket/ });
+		// Your own reaction is pressed; a second click removes it (like GitHub, one of a kind per person).
+		const chip = c.getByRole('button', { name: /^🚀 1, remove your rocket/ });
 		await expect(chip).toBeVisible();
+		await expect(chip).toHaveAttribute('aria-pressed', 'true');
+		await c.getByRole('button', { name: 'Add a reaction' }).click();
+		await page.getByRole('menuitem', { name: 'React with heart' }).click();
+		await expect(c.getByRole('button', { name: /^❤️ 1, remove your heart/ })).toBeVisible();
 		await chip.click();
-		await expect(c.getByRole('button', { name: /^🚀 2,/ })).toBeVisible();
+		await expect(c.getByRole('button', { name: /^🚀/ })).toHaveCount(0);
 		// Saved on the server.
 		const saved = () => page.evaluate(() => {
 			const m = (window as unknown as { __mock: { spaces: Map<string, { comments: Record<string, { body: string; reactions?: Record<string, number> }[]> }> } }).__mock;
 			for (const sp of m.spaces.values()) for (const list of Object.values(sp.comments)) for (const c of list) if (c.body === 'Reaction target') return c.reactions;
 			return null;
 		});
-		await expect.poll(saved).toEqual({ ROCKET: 2 });
+		await expect.poll(saved).toEqual({ HEART: 1 });
 	});
 
 	test('IV-3 link with "relates to" shows on both items', async ({ page }) => {

@@ -48,6 +48,23 @@ test.describe('space settings: priorities', () => {
 		await page.getByRole('button', { name: 'Discard' }).click();
 		await expect(page.getByLabel('Priority 2 name')).toHaveValue('High');
 	});
+
+	test('PR-3 set a default priority: new items without one get it, and it can be cleared', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/priorities`);
+		await page.getByRole('button', { name: 'Set Low as default' }).click();
+		await expect(page.getByTestId('default-priority')).toHaveCount(1);
+		await expect(page.getByRole('list', { name: 'Priority list' }).getByRole('listitem').filter({ has: page.getByTestId('default-priority') })).toContainText('items');
+		await expect.poll(async () => (await page.evaluate((sid) => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { config: { defaultPriority?: string | null } }> } }).__mock;
+			return m.spaces.get(sid)!.config.defaultPriority ?? null;
+		}, SID))).toBe('pr_low');
+		await page.keyboard.press('c');
+		const dlg = page.getByRole('dialog', { name: /Create/ });
+		await expect(dlg.getByLabel('Priority')).toContainText('Default (Low)');
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Clear Low as default' }).click();
+		await expect(page.getByTestId('default-priority')).toHaveCount(0);
+	});
 });
 
 test.describe('space settings: labels', () => {
