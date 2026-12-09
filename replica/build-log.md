@@ -665,3 +665,53 @@ Commits: `c4749d9` (attachments and share wired in), `e0ed621` (flag comment, re
   the item's Attachments section.
 - The theme is applied from JavaScript (the CSP has no room for an inline script without a hash), so a dark-theme
   user can see a light flash on load.
+
+## Final integration worker (2026-12-09, 14:58 to 15:15 IST)
+
+Commits: `f04cde2`, `b9afdec`, `c33b91e`, `c10b147`. Board, backlog, filters, list, search page and space navigation
+files were left to the board wave 2 worker.
+
+### Real backend for the new filters
+- `IssueF` now reads `createdAt closedAt author { login avatarUrl }` (validated by `graphql-schema.test.ts`);
+  `toItem` maps `author`, `createdAt` and `closedAt`. `Item.closedAt` added to shared (optional, nullable).
+- `GET /spaces/:sid/items` (full list and `?ids=`) sets `watching` for the viewer from the D1 `watches` table
+  (one query per request, `markWatching` in `handlers/items.ts`).
+- `GET /search` returns `closedAt` and `watching` on each row and passes `descriptions` and `comments` (issue body
+  and the last 30 comments, now in the `Search` document) into the post-filter context, so `resolved`,
+  `watcher = currentUser()`, `description ~` and `comment ~` work on GitHub data. The For you page's Watching
+  section now has data on the real backend.
+
+### Item view and create dialog
+- Label chips and the label picker use `isFieldLabel` (same rule as the board): `type:*`, `component:*` and
+  `flagged` are hidden; writing labels keeps the hidden ones.
+- `recordRecentView({ key, spaceKey, title })` runs once per item when the detail loads, in the side panel and on
+  the full page (so board side-panel opens count now). `/browse/KEY` redirects into the item route, which already
+  records, so nothing was needed there.
+- "For you" link in the space switcher (`TopBar.svelte`).
+
+### Item view worker's loose ends
+- Default priority: `SpaceConfig.defaultPriority` (optional, older configs still parse). Priorities screen has
+  Set default / Clear default per row (saved at once through `PATCH /spaces/:sid/config`, badge "Default").
+  The Worker and the mock give items created without a priority the default; the create dialog's empty option
+  reads "Default (Low)".
+- Reaction removal: `Comment.myReactions` (GitHub `viewerHasReacted`), new route
+  `DELETE /comments/:cid/reactions?content=` (`removeReaction`); your own reaction chip is pressed and a click
+  removes it. The mock counts one reaction of a kind per user, as GitHub does.
+- `playwright.home.config.ts` and `e2e/serve-mock-home.sh` deleted: the browser is installed, the standard config
+  runs the For you, inbox and quick-recent specs.
+
+### Tests
+- Unit: shared 118, app 144, worker 202 (new: list fields and watching, search with `resolved`, `watcher`,
+  `description ~`, `comment ~`, default priority on create, unreact, `Unreact` schema check; app mock: one reaction
+  per user and removal, default priority). Counts include other workers' tests added meanwhile.
+- `pnpm -r typecheck`: clean (an error in another worker's half-saved `sprints.ts` at 15:05 was gone by 15:15).
+- e2e (`npx playwright test --workers=2`, standard config): 169 tests, 166 passed in the full run; the 3 failures
+  were `ERR_CONNECTION_REFUSED` in the first seconds because the board worker's run was using the same port and
+  `e2e/artifacts/app` snapshot; the a11y spec rerun alone: 10 of 10 passed. So 169 of 169 green.
+  New or changed: IV-2 (remove your reaction), PR-3 (default priority).
+
+### Notes for the main session
+- Two workers running `npx playwright test` at the same time share port 4174 and `e2e/artifacts/app`; the second
+  run then fails at random. Run them one after the other.
+- Search now asks GitHub for each hit's body and last 30 comments (50 hits a page); if rate limits bite, fetch them
+  only when the query uses `description`, `comment` or `text`.
