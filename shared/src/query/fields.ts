@@ -27,7 +27,10 @@ export type QueryFieldName =
 	| 'storyPoints'
 	| 'key'
 	| 'number'
-	| 'rank';
+	| 'rank'
+	| 'linked'
+	| 'parentEpic'
+	| 'votes';
 
 /** text: `~` only. eq: equality and lists. user: eq plus user functions. date/number: comparisons. */
 export type FieldKind = 'text' | 'eq' | 'user' | 'sprint' | 'date' | 'number' | 'bool' | 'order';
@@ -70,7 +73,10 @@ export const FIELDS: FieldDef[] = [
 	{ name: 'storyPoints', aliases: ['points', 'storypoint', 'estimate'], kind: 'number', description: 'Story points', orderable: true },
 	{ name: 'key', aliases: ['issuekey', 'id'], kind: 'eq', description: 'Item key like APP-12', orderable: true },
 	{ name: 'number', aliases: ['issuenumber'], kind: 'number', description: 'Issue number', orderable: true },
-	{ name: 'rank', aliases: [], kind: 'order', description: 'Board order (ORDER BY only)', orderable: true }
+	{ name: 'rank', aliases: [], kind: 'order', description: 'Board order (ORDER BY only)', orderable: true },
+	{ name: 'linked', aliases: ['issuelink', 'links'], kind: 'eq', description: 'Linked item (blocks or is blocked by), key', orderable: false },
+	{ name: 'parentEpic', aliases: ['parentepic'], kind: 'eq', description: 'Epic above the item (any level), key or title', orderable: false },
+	{ name: 'votes', aliases: ['vote'], kind: 'number', description: 'Votes (+1 reactions)', orderable: true }
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]/g, '');

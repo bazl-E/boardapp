@@ -30,6 +30,10 @@ export interface QueryContext {
 	 * GraphQL call per page of 50). Values are status names, logins and label names; matching ignores case.
 	 */
 	history?: (itemId: string) => HistoryEvent[];
+	/** Keys of items linked to an item (blocks, blocked by), for `linked`. Without it `linked` matches nothing. */
+	links?: (itemId: string) => string[];
+	/** Votes on an item, for `votes`. Without it every item has 0. */
+	votes?: (itemId: string) => number;
 }
 
 export interface HistoryEvent {
@@ -210,6 +214,19 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				const a = extra(it).author;
 				return a ? [lc(a.login)] : [];
 			}
+			case 'linked':
+				return ctx.links ? ctx.links(it.id).map(lc) : [];
+			case 'parentEpic': {
+				// Nearest ancestor of type Epic, else the topmost ancestor.
+				let cur = it.parentId ? itemById(it.parentId) : undefined;
+				let top: Item | undefined;
+				for (let guard = 0; cur && guard < 10; guard++) {
+					if (lc(cur.type ?? '') === 'epic') return [lc(cur.key), lc(cur.title), lc(cur.id)];
+					top = cur;
+					cur = cur.parentId ? itemById(cur.parentId) : undefined;
+				}
+				return top ? [lc(top.key), lc(top.title), lc(top.id)] : [];
+			}
 			case 'watcher':
 				if (ctx.watchers) return [...ctx.watchers(it.id)].map(lc);
 				// List items carry `watching` for the signed-in user only.
@@ -252,6 +269,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	}
 
 	function numberOf(f: QueryFieldName, it: Item): number | null {
+		if (f === 'votes') return ctx.votes ? ctx.votes(it.id) : 0;
 		return f === 'number' ? it.number : it.points;
 	}
 
@@ -472,6 +490,8 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				return dateOf(f, it);
 			case 'storyPoints':
 				return it.points;
+			case 'votes':
+				return numberOf('votes', it);
 			case 'flagged':
 				return isFlagged(it) ? 1 : 0;
 			case 'summary':

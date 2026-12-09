@@ -45,6 +45,18 @@ describe('WAS and CHANGED', () => {
 		expect(keys('status CHANGED BEFORE 2026-12-01')).toEqual([]);
 		expect(keys('assignee CHANGED TO riya')).toEqual(['2']);
 	});
+	it('linked, parentEpic and votes', () => {
+		const epic = mk('10', { type: 'Epic', title: 'Login epic' });
+		const story = mk('11', { type: 'Story', parentId: '10' });
+		const sub = mk('12', { type: 'Sub-task', parentId: '11' });
+		const all = [epic, story, sub];
+		const c = { space, now: NOW, itemsById: new Map(all.map((i) => [i.id, i])), links: (id: string) => (id === '11' ? ['APP-1'] : []), votes: (id: string) => (id === '12' ? 3 : 0) };
+		expect(runQuery(all, 'parentEpic = APP-10', c).map((i) => i.id)).toEqual(['11', '12']);
+		expect(runQuery(all, 'parentEpic = "Login epic"', c).map((i) => i.id)).toEqual(['11', '12']);
+		expect(runQuery(all, 'linked = APP-1', c).map((i) => i.id)).toEqual(['11']);
+		expect(runQuery(all, 'votes >= 2', c).map((i) => i.id)).toEqual(['12']);
+		expect(runQuery(all, 'ORDER BY votes DESC', c)[0]!.id).toBe('12');
+	});
 	it('without history (boards) it explains where it works', () => {
 		expect(() => runQuery([a], 'status WAS Done', { space })).toThrow(/search/);
 	});
