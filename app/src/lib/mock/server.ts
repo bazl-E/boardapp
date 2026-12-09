@@ -294,19 +294,17 @@ export class MockServer {
 			if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change statuses');
 			const next: StatusOption[] = body.options.map((o: any) => ({ ...o, id: o.id ?? nid('st') }));
 			const keep = new Set(next.map((o) => o.id));
-			let moved = 0;
 			for (const it of s.items)
 				if (it.statusId && !keep.has(it.statusId)) {
 					const to = body.moves?.[it.statusId] ?? null;
 					it.statusId = to && keep.has(to) ? to : null;
-					moved++;
 				}
 			s.statuses = next;
 			s.config.statusMeta = Object.fromEntries(next.map((o) => [o.id, { category: o.category }]));
 			for (const b of s.config.boards) for (const c of b.columns) c.statuses = c.statuses.filter((x) => keep.has(x));
 			s.config.rev++;
 			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
-			return { statuses: clone(next), pendingMoves: 0, moved };
+			return { statuses: clone(next), pendingMoves: 0 };
 		},
 		'PUT /spaces/:sid/priorities': ({ params, body }) => {
 			const s = this.st(params.sid!);
