@@ -10,6 +10,7 @@
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import { Lock, Plus, Trash2, X } from '@lucide/svelte';
+	import FieldLayoutSection from '$lib/item/FieldLayoutSection.svelte';
 
 	const TYPES = [
 		{ id: 'TEXT', label: 'Text' },
@@ -196,6 +197,7 @@
 			</div>
 		{/if}
 	</section>
+	<FieldLayoutSection {space} {admin} typeNames={(typesQ.data?.workTypes ?? []).map((t) => t.name)} />
 </div>
 
 {#if creating}

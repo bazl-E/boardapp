@@ -95,6 +95,116 @@ test.describe('item view round 4', () => {
 		await expect.poll(async () => (await mockItem(page, 'APP-23')).assignees.map((a: { login: string }) => a.login)).toEqual(['alex-dev']);
 	});
 
+	test('I4-9 Details: pin a field to the top (kept after reload), find a field', async ({ page }) => {
+		await openPage(page, 9);
+		const details = page.getByRole('complementary', { name: 'Details' });
+		const order = () => details.locator('[data-field]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field')));
+		await expect.poll(async () => (await order())[0]).toBe('assignee');
+		await details.locator('[data-field="due"]').hover();
+		await details.getByRole('button', { name: 'Pin Due date to the top' }).click();
+		await expect.poll(async () => (await order())[0]).toBe('due');
+		await page.reload();
+		await expect.poll(async () => (await order())[0]).toBe('due');
+		await expect(details.getByRole('button', { name: 'Unpin Due date' })).toHaveAttribute('aria-pressed', 'true');
+
+		await details.getByRole('searchbox', { name: 'Find a field' }).fill('version');
+		await expect.poll(order).toEqual(['fixVersions', 'affects']);
+		await details.getByRole('searchbox', { name: 'Find a field' }).fill('zzz');
+		await expect(details.getByText('No fields match "zzz".')).toBeVisible();
+		await details.getByRole('searchbox', { name: 'Find a field' }).fill('');
+		await details.getByRole('button', { name: 'Unpin Due date' }).click();
+		await expect.poll(async () => (await order())[0]).toBe('assignee');
+	});
+
+	test('I4-10 field layout per work type: hide and reorder on the Fields page, the item view follows', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/fields`);
+		const section = page.getByRole('region', { name: 'Field layout' });
+		await section.getByLabel('Work type').selectOption('Story');
+		await section.getByRole('checkbox', { name: 'Show Labels' }).uncheck();
+		await section.getByRole('button', { name: 'Move Priority up' }).click();
+		await section.getByRole('button', { name: 'Move Priority up' }).click();
+		await section.getByRole('button', { name: 'Save layout' }).click();
+		await expect(page.getByText('Field layout for Story saved')).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.fieldLayouts.Story.hidden).toEqual(['labels']);
+		expect(config.fieldLayouts.Story.order.slice(0, 6)).toEqual(['assignee', 'labels', 'parent', 'priority', 'sprint', 'points']);
+
+		await openPage(page, 9); // APP-9 is a Story
+		const details = page.getByRole('complementary', { name: 'Details' });
+		const order = () => details.locator('[data-field]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field')));
+		await expect.poll(async () => (await order()).slice(0, 3)).toEqual(['assignee', 'parent', 'priority']);
+		expect(await order()).not.toContain('labels');
+		await openPage(page, 7); // a Bug keeps the default layout
+		await expect.poll(async () => (await order()).slice(0, 2)).toEqual(['assignee', 'labels']);
+	});
+
+	test('I4-11 direct field keys: Shift+P parent, Shift+S sprint, Shift+D due date; listed under ?', async ({ page }) => {
+		await openPage(page, 9);
+		await page.locator('body').click({ position: { x: 5, y: 300 } });
+		await page.keyboard.press('Shift+P');
+		await expect(page.getByRole('combobox', { name: 'Parent' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await page.locator('body').click({ position: { x: 5, y: 300 } });
+		await page.keyboard.press('Shift+S');
+		await expect(page.getByRole('combobox', { name: 'Sprint' })).toBeFocused();
+		await page.getByRole('combobox', { name: 'Sprint' }).selectOption({ label: 'Backlog (no sprint)' });
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).sprintId).toBeNull();
+		await page.locator('body').click({ position: { x: 5, y: 300 } });
+		await page.keyboard.press('Shift+D');
+		await expect(page.getByLabel('Due date')).toBeFocused();
+		await page.locator('body').click({ position: { x: 5, y: 300 } });
+		await page.keyboard.press('Shift+?');
+		const dlg = page.getByRole('dialog', { name: /Keyboard shortcuts/ });
+		await expect(dlg.getByText('Change the parent of the open item')).toBeVisible();
+		await expect(dlg.getByText('Change the sprint of the open item')).toBeVisible();
+		await expect(dlg.getByText('Change the due date of the open item')).toBeVisible();
+	});
+
+	test('I4-6 clones and causes links: add, shown on both items, remove', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'Add a link' }).click();
+		await page.getByRole('menuitem', { name: 'Causes…' }).click();
+		await expect(page.getByText('This item causes')).toBeVisible();
+		await page.getByRole('textbox', { name: 'Search by key or title' }).fill('APP-23');
+		await page.getByRole('button', { name: /APP-23\b/ }).first().click();
+		const linked = page.locator('section', { has: page.getByRole('heading', { name: 'Linked work items' }) });
+		await expect(linked.getByRole('heading', { name: 'causes', exact: true })).toBeVisible();
+		await expect(linked.getByRole('link', { name: 'APP-23' })).toBeVisible();
+		expect((await mockItem(page, 'APP-9')).body).toContain('<!-- boardapp:rel causes I_23 APP-23 -->');
+		expect((await mockItem(page, 'APP-23')).body).toContain('<!-- boardapp:rel is caused by I_9 APP-9 -->');
+
+		await openPage(page, 23);
+		const other = page.locator('section', { has: page.getByRole('heading', { name: 'Linked work items' }) });
+		await expect(other.getByRole('heading', { name: 'is caused by', exact: true })).toBeVisible();
+		await other.getByRole('button', { name: 'Remove link to APP-9' }).click();
+		await expect(other.getByRole('heading', { name: 'is caused by', exact: true })).toHaveCount(0);
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).body).not.toContain('boardapp:rel');
+	});
+
+	test('I4-7 clone records a clones link on both items', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Clone' }).click();
+		await expect(page.getByText(/^Cloned as APP-\d+/)).toBeVisible();
+		const key = (await page.getByText(/^Cloned as APP-\d+/).textContent())!.match(/APP-\d+/)![0];
+		await expect.poll(async () => (await mockItem(page, key)).body).toContain('<!-- boardapp:rel clones I_9 APP-9 -->');
+		await expect(page.getByRole('heading', { name: 'is cloned by', exact: true })).toBeVisible();
+	});
+
+	test('I4-8 link to a single comment: copy, then the link scrolls to it and highlights it', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await openPage(page, 7);
+		await page.getByRole('button', { name: 'Copy link to this comment by sam-ortiz' }).click();
+		await expect(page.getByText('Link to comment copied')).toBeVisible();
+		const link = await page.evaluate(() => navigator.clipboard.readText());
+		expect(link).toMatch(/\/browse\/APP-7#comment-C_1$/);
+		await page.goto('/browse/APP-7#comment-C_1');
+		await expect(page).toHaveURL(/\/s\/APP\/item\/7#comment-C_1$/);
+		const c = page.locator('#comment-C_1');
+		await expect(c).toHaveAttribute('data-highlighted', 'true');
+		await expect(c).toBeInViewport();
+	});
+
 	test('I4-5 workflow settings: add a rule and save it', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/settings/workflow`);
 		const rules = page.getByRole('region', { name: 'Rules' });

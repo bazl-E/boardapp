@@ -1,4 +1,5 @@
 import type { FieldWrite, Item, ItemDetail } from '@boardapp/shared';
+import { parseWebLinks, withWebLinks } from './webLinks';
 
 /** Which parts of an item a copy takes along (clone takes all; split lets the user choose). */
 export interface CopyParts {
@@ -28,7 +29,8 @@ export function copyBody(src: Item & Partial<Pick<ItemDetail, 'body'>>, title: s
 		repo: src.repo,
 		type: parts.type ? src.type : null,
 		title: title.slice(0, 256),
-		body: parts.body ? (src.body ?? '') : '',
+		// Clones and causes links belong to the source item, so the copy keeps only the description and web links.
+		body: parts.body ? withWebLinks(src.body ?? '', parseWebLinks(src.body ?? ''), []) : '',
 		fields,
 		...(parts.assignees && src.assignees.length ? { assignees: src.assignees.map((a) => a.login) } : {}),
 		...(parts.labels && src.labels.length ? { labels: src.labels.map((l) => l.name) } : {}),

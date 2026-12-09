@@ -5,6 +5,11 @@
  *   **Web links**
  *   - [Title](https://example.com)
  *   <!-- /boardapp:links -->
+ *
+ * The same block holds the item links GitHub has no type for (clones, causes) as hidden marker lines, one per link,
+ * on both items (`clones` on one, `is cloned by` on the other):
+ *
+ *   <!-- boardapp:rel clones I_kwDO123 APP-12 -->
  */
 export interface WebLink {
 	title: string;
@@ -31,12 +36,57 @@ export function stripWebLinks(body: string): string {
 	return body.replace(BLOCK, '\n').replace(/\n+$/, '').replace(/^\n+/, '');
 }
 
-/** The body with its web links block replaced by `links` (removed when empty). */
-export function withWebLinks(body: string, links: WebLink[]): string {
+/**
+ * The body with its links block rebuilt from `links` and `rels` (removed when both are empty).
+ * `rels` defaults to the item links already in `body`; pass them when `body` is a stripped description.
+ */
+export function withWebLinks(body: string, links: WebLink[], rels: RelLink[] = parseRelLinks(body)): string {
 	const base = stripWebLinks(body);
-	if (!links.length) return base;
-	const list = links.map((l) => `- [${(l.title || l.url).replace(/[[\]]/g, '\\$&')}](${l.url})`).join('\n');
-	return `${base}${base ? '\n\n' : ''}${START}\n**Web links**\n${list}\n${END}`;
+	if (!links.length && !rels.length) return base;
+	const parts: string[] = [];
+	if (links.length) parts.push('**Web links**', ...links.map((l) => `- [${(l.title || l.url).replace(/[[\]]/g, '\\$&')}](${l.url})`));
+	parts.push(...rels.map(relLine));
+	return `${base}${base ? '\n\n' : ''}${START}\n${parts.join('\n')}\n${END}`;
+}
+
+/* ---------- item links GitHub has no type for: clones and causes, both directions ---------- */
+
+export type RelKind = 'clones' | 'is cloned by' | 'causes' | 'is caused by';
+export const REL_KINDS: RelKind[] = ['clones', 'is cloned by', 'causes', 'is caused by'];
+export interface RelLink {
+	kind: RelKind;
+	/** Issue node id (stays the same when the key changes). */
+	id: string;
+	/** Key when the link was made, shown when the item is not loaded. */
+	key: string;
+}
+
+const REL_RE = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by) (\S+) (\S+) -->/g;
+const relLine = (r: RelLink) => `<!-- boardapp:rel ${r.kind} ${r.id} ${r.key} -->`;
+
+export function parseRelLinks(body: string): RelLink[] {
+	const m = BLOCK.exec(body);
+	if (!m) return [];
+	const out: RelLink[] = [];
+	for (const x of m[0].matchAll(REL_RE)) {
+		const r = { kind: x[1] as RelKind, id: x[2]!, key: x[3]! };
+		if (!out.some((o) => o.kind === r.kind && o.id === r.id)) out.push(r);
+	}
+	return out;
+}
+
+/** The kind the other item records: clones and is cloned by, causes and is caused by. */
+export function reverseKind(k: RelKind): RelKind {
+	return k === 'clones' ? 'is cloned by' : k === 'is cloned by' ? 'clones' : k === 'causes' ? 'is caused by' : 'causes';
+}
+
+/** The body with one item link added (no duplicates) or removed, keeping the description and the web links. */
+export function withRel(body: string, rel: RelLink, op: 'add' | 'remove'): string {
+	const all = parseRelLinks(body);
+	const same = (r: RelLink) => r.kind === rel.kind && r.id === rel.id;
+	if (op === 'add' && all.some(same)) return body;
+	const cur = all.filter((r) => !same(r));
+	return withWebLinks(body, parseWebLinks(body), op === 'add' ? [...cur, rel] : cur);
 }
 
 /** Only http(s) links are accepted. */

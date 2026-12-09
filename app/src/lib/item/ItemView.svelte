@@ -20,7 +20,7 @@
 	import { attachmentsKey } from '$lib/attachments/upload';
 	import type { PasteUploadParams } from '$lib/attachments/pasteFiles';
 	import ShareMenu from '$lib/share/ShareMenu.svelte';
-	import { browsePath, browseUrl, copyText } from '$lib/share/links';
+	import { browsePath, browseUrl, commentAnchor, commentUrl, copyText } from '$lib/share/links';
 	import Modal from '$lib/ui/Modal.svelte';
 	import { confirmDialog } from '$lib/ui/confirm';
 	import { goto } from '$app/navigation';
@@ -35,8 +35,10 @@
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
 	import ChildTable from './ChildTable.svelte';
+	import { arrangeFields, DETAIL_FIELDS, fieldLabel, layoutFor, loadPinned, pinnedFieldsKey, togglePin, type FieldId } from './fieldLayout';
 	import { changeStatus, moveTargets as statusMoveTargets } from './transition';
-	import { parseWebLinks, stripWebLinks, withWebLinks } from './webLinks';
+	import { parseRelLinks, parseWebLinks, stripWebLinks, withWebLinks, REL_KINDS, type RelKind, type RelLink } from './webLinks';
+	import { setRel } from './itemRels';
 	import type { SmartRef } from './smartLinks';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
@@ -44,7 +46,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Pin, PinOff, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -135,7 +137,7 @@
 		if (!it) return;
 		savingBody = true;
 		// The web links block is edited in its own section: keep it when the description is saved.
-		const r = await patchItem(qc, sid, it, { body: withWebLinks(bodyDraft, parseWebLinks(d?.body ?? '')) }, {});
+		const r = await patchItem(qc, sid, it, { body: withWebLinks(bodyDraft, parseWebLinks(d?.body ?? ''), parseRelLinks(d?.body ?? '')) }, {});
 		savingBody = false;
 		if (r) editingBody = false;
 	}
@@ -191,6 +193,33 @@
 		patchItem(qc, sid, it, { milestone: v || null }, { milestone: v || null });
 	}
 	let detailsOpen = $state(true);
+	/* Details fields: layout per work type (space config), fields pinned to the top (per person), "Find a field". */
+	let fieldQuery = $state('');
+	function readPinned(login: string): FieldId[] {
+		try {
+			return loadPinned(localStorage.getItem(pinnedFieldsKey(login)));
+		} catch {
+			return [];
+		}
+	}
+	let pinnedFields = $state<FieldId[]>([]);
+	$effect(() => {
+		pinnedFields = readPinned(me);
+	});
+	function pinField(f: FieldId) {
+		pinnedFields = togglePin(pinnedFields, f);
+		try {
+			localStorage.setItem(pinnedFieldsKey(me), JSON.stringify(pinnedFields));
+		} catch {
+			/* private window: pins last until reload */
+		}
+	}
+	const availableFields = $derived(
+		DETAIL_FIELDS.map((f) => f.id).filter(
+			(f) => !(f === 'parent' && it?.type === 'Epic') && !(f === 'sprint' && !featureOn(space.config, 'sprints')) && !(f === 'points' && !featureOn(space.config, 'estimation'))
+		)
+	);
+	const shownFields = $derived(arrangeFields({ available: availableFields, layout: layoutFor(space.config, it?.type), pinned: pinnedFields, query: fieldQuery }));
 	let actionsOpen = $state(false);
 
 	/** Attachments "Insert into description": into the open editor, or appended to the saved description. */
@@ -201,7 +230,7 @@
 			return;
 		}
 		const base = stripWebLinks(d?.body ?? '');
-		const next = withWebLinks(`${base.replace(/\s+$/, '')}${base.trim() ? '\n\n' : ''}${a.markdown}`, parseWebLinks(d?.body ?? ''));
+		const next = withWebLinks(`${base.replace(/\s+$/, '')}${base.trim() ? '\n\n' : ''}${a.markdown}`, parseWebLinks(d?.body ?? ''), parseRelLinks(d?.body ?? ''));
 		const r = await patchItem(qc, sid, it, { body: next }, {});
 		if (r) {
 			qc.invalidateQueries({ queryKey: qk.item(it.id) });
@@ -219,6 +248,7 @@
 		if (!it) return;
 		try {
 			const created = await copyItem(sid, { ...it, body: d?.body ?? '' }, `${it.title} (copy)`, ALL_PARTS);
+			await setRel(qc, sid, created, 'clones', it, 'add').catch(() => undefined);
 			refreshList();
 			qc.invalidateQueries({ queryKey: qk.item(it.id) });
 			toast(`Cloned as ${created.key}`, 'info', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
@@ -285,15 +315,19 @@
 	}
 	let assigneeSelect: HTMLSelectElement | undefined = $state();
 
-	/* Item shortcuts: i assign to me, a assign, m comment, . actions, w watch, l labels, p priority, s status. */
-	function focusDetails(sel: string) {
+	/* Item shortcuts: i assign to me, a assign, m comment, . actions, w watch, l labels, p priority, s status,
+	   Shift+P parent, Shift+S sprint, Shift+D due date (direct field keys, listed in the shortcuts dialog). */
+	function focusDetails(sel: string, name?: string) {
 		detailsOpen = true;
+		fieldQuery = '';
 		setTimeout(() => {
 			const el = document.querySelector<HTMLElement>(`aside[aria-label="Details"] ${sel}`);
+			if (!el && name) toast(`${name} is not shown for this work item`);
 			el?.scrollIntoView({ block: 'nearest' });
 			el?.focus();
 		});
 	}
+	const FIELD_KEYS: Record<string, [string, string]> = { P: ['f-parent', 'Parent'], S: ['f-sprint', 'Sprint'], D: ['f-due', 'Due date'] };
 	function onKey(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !it) return;
 		if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -304,7 +338,11 @@
 			return;
 		}
 		if (!canEdit) return;
-		if (e.key === 'l') {
+		const direct = e.shiftKey ? FIELD_KEYS[e.key] : undefined;
+		if (direct) {
+			e.preventDefault();
+			focusDetails(`#${direct[0]}-${CSS.escape(it.id)}`, direct[1]);
+		} else if (e.key === 'l') {
 			e.preventDefault();
 			focusDetails('input[aria-label="Add a label"]');
 		} else if (e.key === 'p') {
@@ -421,13 +459,39 @@
 	}
 
 	/* links */
-	let linking = $state<'blockedBy' | 'blocking' | 'relates' | null>(null);
+	let linking = $state<'blockedBy' | 'blocking' | 'relates' | RelKind | null>(null);
+	const isRel = (k: string | null): k is RelKind => !!k && (REL_KINDS as string[]).includes(k);
+	const LINK_TEXT: Record<string, string> = { blockedBy: 'is blocked by', blocking: 'blocks', relates: 'relates to', clones: 'clones', 'is cloned by': 'is cloned by', causes: 'causes', 'is caused by': 'is caused by' };
+	/** Clones and causes links from the body markers, shown with the loaded item when there is one. */
+	const relGroups = $derived.by(() => {
+		const rels = parseRelLinks(d?.body ?? '');
+		return REL_KINDS.map((k) => ({
+			kind: k,
+			refs: rels
+				.filter((r) => r.kind === k)
+				.map((r): ItemRef & { rel: RelLink } => {
+					const x = all.find((i) => i.id === r.id);
+					return x
+						? { id: x.id, key: x.key, number: x.number, repoName: x.repoName, title: x.title, state: x.state, type: x.type, statusId: x.statusId, rel: r }
+						: { id: r.id, key: r.key, number: Number(r.key.split('-').at(-1)) || 0, repoName: '', title: r.key, state: 'OPEN', type: null, statusId: null, rel: r };
+				})
+		})).filter((g) => g.refs.length);
+	});
+	async function removeRel(r: RelLink) {
+		if (!it) return;
+		try {
+			await setRel(qc, sid, it, r.kind, { id: r.id, key: r.key }, 'remove');
+		} catch (e) {
+			toastError(e, 'Could not remove the link');
+		}
+	}
 	async function addLink(target: Item) {
 		if (!it) return;
 		const kind = linking;
 		linking = null;
 		try {
-			if (kind === 'relates') await api('POST /items/:iid/relates', { params: { iid: it.id }, body: { sid, issueId: target.id } });
+			if (isRel(kind)) await setRel(qc, sid, it, kind, target, 'add');
+			else if (kind === 'relates') await api('POST /items/:iid/relates', { params: { iid: it.id }, body: { sid, issueId: target.id } });
 			else if (kind === 'blockedBy') await api('POST /items/:iid/blocked-by', { params: { iid: it.id }, body: { sid, issueId: target.id } });
 			else await api('POST /items/:iid/blocked-by', { params: { iid: target.id }, body: { sid, issueId: it.id } });
 			qc.invalidateQueries({ queryKey: qk.item(it.id) });
@@ -558,6 +622,26 @@
 			posting = false;
 		}
 	}
+	/* Link to one comment: copy it; when the page opens with #comment-<id>, scroll there and highlight it. */
+	async function copyCommentLink(c: Comment) {
+		if (!it) return;
+		if (await copyText(commentUrl(it.key, c.id))) toast('Link to comment copied');
+		else toast('Could not copy the link', 'error');
+	}
+	let highlighted = $state<string | null>(null);
+	let anchorDone = '';
+	$effect(() => {
+		const items = commentsQ.data?.items;
+		const hash = typeof location !== 'undefined' ? commentAnchor(location.hash) : '';
+		if (!items || !hash || hash === anchorDone) return;
+		const id = decodeURIComponent(hash.slice('#comment-'.length));
+		if (!items.some((c) => c.id === id)) return;
+		anchorDone = hash;
+		if (tab === 'history') tab = 'comments';
+		highlighted = id;
+		setTimeout(() => document.getElementById(`comment-${id}`)?.scrollIntoView({ block: 'center' }));
+		setTimeout(() => (highlighted = null), 4000);
+	});
 	async function saveComment(c: Comment) {
 		try {
 			const u = await api('PATCH /comments/:cid', { params: { cid: c.id }, body: { body: commentDraft, sid, itemId: iid } });
@@ -662,7 +746,7 @@
 {/snippet}
 
 {#snippet commentRow(c: Comment)}
-	<li class="flex gap-2">
+	<li class="flex scroll-mt-16 gap-2 rounded-sm transition-colors {highlighted === c.id ? 'bg-selected ring-2 ring-accent' : ''}" id={`comment-${c.id}`} data-highlighted={highlighted === c.id ? 'true' : undefined}>
 		<Avatar user={c.author} size={32} />
 		<div class="min-w-0 flex-1">
 			<div class="text-sm"><span class="font-semibold">{c.author?.name ?? c.author?.login ?? 'Someone'}</span> <span class="text-muted" title={c.createdAt}>{timeAgo(c.createdAt)}{c.updatedAt !== c.createdAt ? ' (edited)' : ''}</span></div>
@@ -689,15 +773,143 @@
 						</Menu>
 					{/if}
 				</div>
-				{#if c.viewerCanUpdate || c.viewerCanDelete}
-					<div class="flex gap-2 text-sm text-muted">
-						{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
-						{#if c.viewerCanDelete}<button class="hover:underline" onclick={() => deleteComment(c)}>Delete</button>{/if}
-					</div>
-				{/if}
+				<div class="flex gap-2 text-sm text-muted">
+					<button class="hover:underline" aria-label={`Copy link to this comment by ${c.author?.login ?? 'someone'}`} onclick={() => copyCommentLink(c)}>Copy link</button>
+					{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
+					{#if c.viewerCanDelete}<button class="hover:underline" onclick={() => deleteComment(c)}>Delete</button>{/if}
+				</div>
 			{/if}
 		</div>
 	</li>
+{/snippet}
+
+{#snippet pinBtn(f: FieldId)}
+	{@const on = pinnedFields.includes(f)}
+	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? `Unpin ${fieldLabel(f)}` : `Pin ${fieldLabel(f)} to the top`} title={on ? 'Unpin' : 'Pin to the top'} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
+{/snippet}
+
+{#snippet detailField(f: FieldId)}
+	{#if !it}<span></span>
+	{:else if f === 'assignee'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="assignee">{@render field('Assignee')}{@render pinBtn(f)}</div>
+		<div>
+			<div class="flex flex-wrap items-center gap-1">
+				{#each it.assignees as a (a.login)}
+					<span class="flex items-center gap-1 rounded-pill bg-sunken py-0.5 pr-2 pl-0.5 text-sm">
+						<Avatar user={a} size={20} />{a.name ?? a.login}
+						{#if canEdit}<button aria-label={`Unassign ${a.login}`} class="text-muted hover:text-fg" onclick={() => setAssignees(it!.assignees.map((x) => x.login).filter((l) => l !== a.login))}><X size={12} /></button>{/if}
+					</span>
+				{:else}
+					<span class="text-sm text-muted">Unassigned</span>
+				{/each}
+			</div>
+			{#if canEdit}
+				<select
+					bind:this={assigneeSelect}
+					class="input mt-1 h-7 text-sm"
+					aria-label="Add an assignee"
+					value=""
+					onchange={(e) => {
+						const v = (e.currentTarget as HTMLSelectElement).value;
+						if (v) setAssignees([...it!.assignees.map((x) => x.login), v]);
+						(e.currentTarget as HTMLSelectElement).value = '';
+					}}
+				>
+					<option value="">Add someone…</option>
+					{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
+				</select>
+				{#if me && !it.assignees.some((a) => a.login === me)}
+					<button class="mt-0.5 block text-sm text-link hover:underline" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>
+				{/if}
+			{/if}
+		</div>
+	{:else if f === 'labels'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="labels">{@render field('Labels')}{@render pinBtn(f)}</div>
+		<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
+	{:else if f === 'parent'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="parent"><label for={`f-parent-${it.id}`} class="field-label pt-1.5 text-muted">Parent</label>{@render pinBtn(f)}</div>
+		<select id={`f-parent-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.parentId ?? ''} onchange={(e) => setParent((e.currentTarget as HTMLSelectElement).value)}>
+			<option value="">None</option>
+			{#each all.filter((x) => x.id !== it!.id && x.type !== 'Subtask') as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
+		</select>
+	{:else if f === 'sprint'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="sprint"><label for={`f-sprint-${it.id}`} class="field-label pt-1.5 text-muted">Sprint</label>{@render pinBtn(f)}</div>
+		<select id={`f-sprint-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
+			<option value="">Backlog (no sprint)</option>
+			{#each space.sprints.filter((s) => s.state !== 'closed' || s.id === it!.sprintId) as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
+		</select>
+	{:else if f === 'points'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="points"><label for={`f-points-${it.id}`} class="field-label pt-1.5 text-muted">Story points</label>{@render pinBtn(f)}</div>
+		<input
+			id={`f-points-${it.id}`}
+			class="input h-7 text-sm tabular-nums"
+			type="number"
+			min="0"
+			step="0.5"
+			disabled={!canEdit}
+			value={it.points ?? ''}
+			placeholder="None"
+			onchange={(e) => {
+				const v = (e.currentTarget as HTMLInputElement).value;
+				setField(qc, sid, it!, { field: 'points', value: v === '' ? null : Number(v) });
+			}}
+		/>
+	{:else if f === 'reporter'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="reporter">{@render field('Reporter')}{@render pinBtn(f)}</div>
+		<span class="flex items-center gap-1 pt-1 text-sm">{#if d?.author}<Avatar user={d.author} size={20} />{d.author.name ?? d.author.login}{:else}<span class="text-muted">Unknown</span>{/if}</span>
+	{:else if f === 'priority'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="priority"><label for={`f-priority-${it.id}`} class="field-label pt-1.5 text-muted">Priority</label>{@render pinBtn(f)}</div>
+		<span class="flex items-center gap-2">
+			<PriorityIcon {priority} all={space.priorities} />
+			<select id={`f-priority-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.priorityId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'priority', value: (e.currentTarget as HTMLSelectElement).value || null })}>
+				<option value="">No priority</option>
+				{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+			</select>
+		</span>
+	{:else if f === 'due'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="due"><label for={`f-due-${it.id}`} class="field-label pt-1.5 text-muted">Due date</label>{@render pinBtn(f)}</div>
+		<input id={`f-due-${it.id}`} class="input h-7 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
+	{:else if f === 'components'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="components"><label for={`f-components-${it.id}`} class="field-label pt-1.5 text-muted">Components</label>{@render pinBtn(f)}</div>
+		{#if (componentsQ.data?.components.length ?? 0) > 0}
+			<select
+				id={`f-components-${it.id}`}
+				class="input h-auto min-h-7 text-sm"
+				multiple
+				size={Math.min(3, componentsQ.data?.components.length ?? 1)}
+				disabled={!canEdit}
+				onchange={(e) => setComponents([...(e.currentTarget as HTMLSelectElement).selectedOptions].map((o) => o.value))}
+			>
+				{#each componentsQ.data?.components ?? [] as c (c.name)}<option value={c.name} selected={itemComponents.includes(c.name)}>{c.name}</option>{/each}
+			</select>
+		{:else}
+			<span id={`f-components-${it.id}`} class="pt-1 text-sm text-muted">{itemComponents.join(', ') || 'None'}</span>
+		{/if}
+	{:else if f === 'fixVersions'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="fixVersions"><label for={`f-version-${it.id}`} class="field-label pt-1.5 text-muted">Fix versions</label>{@render pinBtn(f)}</div>
+		<select id={`f-version-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.milestone ?? ''} onchange={(e) => setVersion((e.currentTarget as HTMLSelectElement).value)}>
+			<option value="">None</option>
+			{#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
+		</select>
+	{:else if f === 'affects'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="affects"><span class="field-label pt-1.5 text-muted" id={`f-affects-${it.id}`}>Affects versions</span>{@render pinBtn(f)}</div>
+		<div class="flex flex-wrap items-center gap-1" role="group" aria-labelledby={`f-affects-${it.id}`}>
+			{#each affects as v (v)}
+				<span class="inline-flex items-center gap-1 rounded-sm bg-neutral-subtle px-1.5 text-xs">
+					{v}{#if canEdit}<button class="icon-btn size-4" aria-label={`Remove affects version ${v}`} onclick={() => setAffects(affects.filter((x) => x !== v))}><X size={10} /></button>{/if}
+				</span>
+			{/each}
+			{#if canEdit}
+				<select class="input h-7 min-w-24 flex-1 text-sm" aria-label="Add an affects version" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) setAffects([...affects, v]); e.currentTarget.value = ''; }}>
+					<option value="">{affects.length ? 'Add…' : 'None'}</option>
+					{#each versionOptions.filter((v) => !affects.includes(v)) as v (v)}<option value={v}>{v}</option>{/each}
+				</select>
+			{:else if !affects.length}<span class="pt-1 text-sm text-muted">None</span>{/if}
+		</div>
+	{:else if f === 'start'}
+		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="start"><label for={`f-start-${it.id}`} class="field-label pt-1.5 text-muted">Start date</label>{@render pinBtn(f)}</div>
+		<input id={`f-start-${it.id}`} type="date" class="input h-7 text-sm" disabled={!canEdit} value={startDate ?? ''} onchange={(e) => setStartDate(e.currentTarget.value)} />
+	{/if}
 {/snippet}
 
 {#snippet field(name: string)}
@@ -821,6 +1033,7 @@
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blockedBy'; }}>Is blocked by…</button>
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blocking'; }}>Blocks…</button>
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'relates'; }}>Relates to…</button>
+										{#each REL_KINDS as k (k)}<button role="menuitem" class="menu-item" onclick={() => { close(); linking = k; }}>{k[0]!.toUpperCase() + k.slice(1)}…</button>{/each}
 								{/snippet}
 							</Menu>
 							<button class="btn btn-secondary btn-sm" onclick={() => filePicker?.click()}><Paperclip size={14} /> Attach</button>
@@ -884,7 +1097,7 @@
 						<h2 class="mb-1 text-sm font-semibold">Linked work items</h2>
 						{#if linking}
 							<div class="mb-2 rounded-sm border border-line p-2">
-								<p class="mb-1 text-sm">{linking === 'blockedBy' ? 'This item is blocked by' : linking === 'relates' ? 'This item relates to' : 'This item blocks'}</p>
+								<p class="mb-1 text-sm">This item {LINK_TEXT[linking]}</p>
 								<ItemSearch items={all} exclude={[it.id]} onselect={addLink} />
 								<button class="btn btn-subtle btn-sm mt-1" onclick={() => (linking = null)}>Cancel</button>
 							</div>
@@ -901,7 +1114,11 @@
 							<h3 class="mt-1 text-xs font-semibold text-muted">relates to</h3>
 							<ul>{#each d.relatedRefs as r (r.id)}{@render refRow(r)}{/each}</ul>
 						{/if}
-						{#if !d.blockedBy.length && !d.blocking.length && !d.relatedRefs.length && !linking}<p class="text-sm text-muted">No linked items.</p>{/if}
+						{#each relGroups as g (g.kind)}
+							<h3 class="mt-1 text-xs font-semibold text-muted">{g.kind}</h3>
+							<ul>{#each g.refs as r (r.id)}{@render refRow(r, () => removeRel(r.rel))}{/each}</ul>
+						{/each}
+						{#if !d.blockedBy.length && !d.blocking.length && !d.relatedRefs.length && !relGroups.length && !linking}<p class="text-sm text-muted">No linked items.</p>{/if}
 					</section>
 				{/if}
 
@@ -954,131 +1171,14 @@
 						</button>
 					</h2>
 					{#if detailsOpen}
-						<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 border-t border-line p-3">
-							{@render field('Assignee')}
-							<div>
-								<div class="flex flex-wrap items-center gap-1">
-									{#each it.assignees as a (a.login)}
-										<span class="flex items-center gap-1 rounded-pill bg-sunken py-0.5 pr-2 pl-0.5 text-sm">
-											<Avatar user={a} size={20} />{a.name ?? a.login}
-											{#if canEdit}<button aria-label={`Unassign ${a.login}`} class="text-muted hover:text-fg" onclick={() => setAssignees(it!.assignees.map((x) => x.login).filter((l) => l !== a.login))}><X size={12} /></button>{/if}
-										</span>
-									{:else}
-										<span class="text-sm text-muted">Unassigned</span>
-									{/each}
-								</div>
-								{#if canEdit}
-									<select
-										bind:this={assigneeSelect}
-										class="input mt-1 h-7 text-sm"
-										aria-label="Add an assignee"
-										value=""
-										onchange={(e) => {
-											const v = (e.currentTarget as HTMLSelectElement).value;
-											if (v) setAssignees([...it!.assignees.map((x) => x.login), v]);
-											(e.currentTarget as HTMLSelectElement).value = '';
-										}}
-									>
-										<option value="">Add someone…</option>
-										{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
-									</select>
-									{#if me && !it.assignees.some((a) => a.login === me)}
-										<button class="mt-0.5 block text-sm text-link hover:underline" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>
-									{/if}
-								{/if}
-							</div>
-
-							{@render field('Labels')}
-							<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
-
-							{#if it.type !== 'Epic'}
-								<label for={`f-parent-${it.id}`} class="field-label pt-1.5 text-muted">Parent</label>
-								<select id={`f-parent-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.parentId ?? ''} onchange={(e) => setParent((e.currentTarget as HTMLSelectElement).value)}>
-									<option value="">None</option>
-									{#each all.filter((x) => x.id !== it!.id && x.type !== 'Subtask') as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
-								</select>
-							{/if}
-
-							{#if featureOn(space.config, 'sprints')}
-							<label for={`f-sprint-${it.id}`} class="field-label pt-1.5 text-muted">Sprint</label>
-							<select id={`f-sprint-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
-								<option value="">Backlog (no sprint)</option>
-								{#each space.sprints.filter((s) => s.state !== 'closed' || s.id === it!.sprintId) as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
-							</select>
-							{/if}
-
-							{#if featureOn(space.config, 'estimation')}
-							<label for={`f-points-${it.id}`} class="field-label pt-1.5 text-muted">Story points</label>
-							<input
-								id={`f-points-${it.id}`}
-								class="input h-7 text-sm tabular-nums"
-								type="number"
-								min="0"
-								step="0.5"
-								disabled={!canEdit}
-								value={it.points ?? ''}
-								placeholder="None"
-								onchange={(e) => {
-									const v = (e.currentTarget as HTMLInputElement).value;
-									setField(qc, sid, it!, { field: 'points', value: v === '' ? null : Number(v) });
-								}}
-							/>
-							{/if}
-
-							{@render field('Reporter')}
-							<span class="flex items-center gap-1 pt-1 text-sm">{#if d?.author}<Avatar user={d.author} size={20} />{d.author.name ?? d.author.login}{:else}<span class="text-muted">Unknown</span>{/if}</span>
-
-							<label for={`f-priority-${it.id}`} class="field-label pt-1.5 text-muted">Priority</label>
-							<span class="flex items-center gap-2">
-								<PriorityIcon {priority} all={space.priorities} />
-								<select id={`f-priority-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.priorityId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'priority', value: (e.currentTarget as HTMLSelectElement).value || null })}>
-									<option value="">No priority</option>
-									{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-								</select>
-							</span>
-
-							<label for={`f-due-${it.id}`} class="field-label pt-1.5 text-muted">Due date</label>
-							<input id={`f-due-${it.id}`} class="input h-7 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
-
-							<label for={`f-components-${it.id}`} class="field-label pt-1.5 text-muted">Components</label>
-							{#if (componentsQ.data?.components.length ?? 0) > 0}
-								<select
-									id={`f-components-${it.id}`}
-									class="input h-auto min-h-7 text-sm"
-									multiple
-									size={Math.min(3, componentsQ.data?.components.length ?? 1)}
-									disabled={!canEdit}
-									onchange={(e) => setComponents([...(e.currentTarget as HTMLSelectElement).selectedOptions].map((o) => o.value))}
-								>
-									{#each componentsQ.data?.components ?? [] as c (c.name)}<option value={c.name} selected={itemComponents.includes(c.name)}>{c.name}</option>{/each}
-								</select>
-							{:else}
-								<span id={`f-components-${it.id}`} class="pt-1 text-sm text-muted">{itemComponents.join(', ') || 'None'}</span>
-							{/if}
-
-							<label for={`f-version-${it.id}`} class="field-label pt-1.5 text-muted">Fix versions</label>
-							<select id={`f-version-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.milestone ?? ''} onchange={(e) => setVersion((e.currentTarget as HTMLSelectElement).value)}>
-								<option value="">None</option>
-								{#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
-							</select>
-
-							<span class="field-label pt-1.5 text-muted" id={`f-affects-${it.id}`}>Affects versions</span>
-							<div class="flex flex-wrap items-center gap-1" role="group" aria-labelledby={`f-affects-${it.id}`}>
-								{#each affects as v (v)}
-									<span class="inline-flex items-center gap-1 rounded-sm bg-neutral-subtle px-1.5 text-xs">
-										{v}{#if canEdit}<button class="icon-btn size-4" aria-label={`Remove affects version ${v}`} onclick={() => setAffects(affects.filter((x) => x !== v))}><X size={10} /></button>{/if}
-									</span>
-								{/each}
-								{#if canEdit}
-									<select class="input h-7 min-w-24 flex-1 text-sm" aria-label="Add an affects version" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) setAffects([...affects, v]); e.currentTarget.value = ''; }}>
-										<option value="">{affects.length ? 'Add…' : 'None'}</option>
-										{#each versionOptions.filter((v) => !affects.includes(v)) as v (v)}<option value={v}>{v}</option>{/each}
-									</select>
-								{:else if !affects.length}<span class="pt-1 text-sm text-muted">None</span>{/if}
-							</div>
-
-							<label for={`f-start-${it.id}`} class="field-label pt-1.5 text-muted">Start date</label>
-							<input id={`f-start-${it.id}`} type="date" class="input h-7 text-sm" disabled={!canEdit} value={startDate ?? ''} onchange={(e) => setStartDate(e.currentTarget.value)} />
+						<div class="border-t border-line px-3 pt-3">
+							<input class="input h-7 text-sm" type="search" aria-label="Find a field" placeholder="Find a field" bind:value={fieldQuery} onkeydown={(e) => e.key === 'Escape' && fieldQuery && (e.stopPropagation(), (fieldQuery = ''))} />
+						</div>
+						<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 p-3">
+							{#each shownFields.pinned as f (f)}{@render detailField(f)}{/each}
+							{#if shownFields.pinned.length && shownFields.rest.length}<hr class="col-span-2 border-line" aria-hidden="true" />{/if}
+							{#each shownFields.rest as f (f)}{@render detailField(f)}{/each}
+							{#if !shownFields.pinned.length && !shownFields.rest.length}<p class="col-span-2 text-sm text-muted">No fields match "{fieldQuery}".</p>{/if}
 						</div>
 					{/if}
 				</aside>

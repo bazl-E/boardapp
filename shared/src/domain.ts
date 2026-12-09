@@ -263,7 +263,9 @@ export const SpaceConfig = z.object({
 	/** Working weekdays and holidays; absent means every day counts. */
 	workingDays: WorkingDays.optional(),
 	/** Dashboards shared with everyone in the space (Reports tab). */
-	dashboards: z.array(Dashboard).max(20).optional()
+	dashboards: z.array(Dashboard).max(20).optional(),
+	/** Item view Details layout per work type name: field order and hidden fields (Fields settings, "Field layout"). */
+	fieldLayouts: z.record(z.string().max(60), z.object({ order: z.array(z.string().max(30)).max(40), hidden: z.array(z.string().max(30)).max(40) })).optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 

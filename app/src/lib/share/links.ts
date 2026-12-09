@@ -18,6 +18,16 @@ export function browseUrl(key: string, origin = appOrigin()): string {
 	return origin.replace(/\/+$/, '') + browsePath(key);
 }
 
+/** Link to one comment: `/browse/APP-123#comment-<id>`; the item page scrolls to it and highlights it. */
+export function commentUrl(key: string, commentId: string, origin = appOrigin()): string {
+	return `${browseUrl(key, origin)}#comment-${encodeURIComponent(commentId)}`;
+}
+
+/** `#comment-<id>` when the hash is a comment anchor, else ''. */
+export function commentAnchor(hash: string | null | undefined): string {
+	return /^#comment-[A-Za-z0-9_=-]{1,100}$/.test(hash ?? '') ? hash! : '';
+}
+
 /** `[APP-123: Title](url)`, with Markdown-significant characters in the title escaped. */
 export function markdownLink(key: string, title: string, url: string): string {
 	const t = title.replace(/([\\[\]])/g, '\\$1').replace(/\s+/g, ' ').trim();
