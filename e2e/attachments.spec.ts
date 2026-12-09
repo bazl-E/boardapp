@@ -67,7 +67,7 @@ test.describe('attachments in the item view', () => {
 		await expect(list.getByRole('button', { name: 'Open screen.png' })).toBeVisible();
 		await expect(list).toContainText('(1)');
 		await list.getByRole('button', { name: 'Open screen.png' }).click();
-		const box = page.getByTestId('attachment-lightbox');
+		const box = page.getByTestId('media-viewer');
 		await expect(box.getByRole('img', { name: 'screen.png' })).toBeVisible();
 		await box.getByRole('button', { name: 'Close' }).click();
 		page.once('dialog', (d) => d.accept());
@@ -101,12 +101,12 @@ test.describe('attachments in the item view', () => {
 		await expect(img).toHaveAttribute('src', /^blob:/);
 	});
 
-	test('AT-4 an uploaded video plays in the lightbox', async ({ page }) => {
+	test('AT-4 an uploaded video plays in the media viewer', async ({ page }) => {
 		const list = await openPage(page);
 		const b64 = await makeVideo(page);
 		await page.getByTestId('attach-input').setInputFiles([{ name: 'clip.webm', mimeType: 'video/webm', buffer: Buffer.from(b64, 'base64') }]);
 		await list.getByRole('button', { name: 'Play clip.webm' }).click();
-		const video = page.getByTestId('attachment-lightbox').locator('video');
+		const video = page.getByTestId('media-viewer').locator('video');
 		await expect(video).toBeVisible();
 		await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 10_000 }).toBeGreaterThan(0);
 		await video.evaluate((v: HTMLVideoElement) => {

@@ -132,6 +132,11 @@
 		hover = { x: f * r.width, t: f * duration };
 	}
 
+	/** Volume slider and speed menu keep plain arrow keys; Shift + arrows and other keys reach the viewer. */
+	function ownArrows(e: KeyboardEvent) {
+		if (e.key.startsWith('Arrow') && !e.shiftKey) e.stopPropagation();
+	}
+
 	const pct = (v: number) => (duration > 0 ? `${(v / duration) * 100}%` : '0%');
 </script>
 
@@ -214,11 +219,11 @@
 				value={muted ? 0 : volume}
 				aria-label="Volume"
 				oninput={(e) => setVolume(Number((e.currentTarget as HTMLInputElement).value))}
-				onkeydown={(e) => e.stopPropagation()}
+				onkeydown={ownArrows}
 			/>
 			<label class="flex items-center gap-1 text-xs">
 				<span class="sr-only">Playback speed</span>
-				<select class="rounded-sm bg-black/60 px-1 py-0.5 text-xs text-white" aria-label="Playback speed" bind:value={speed} onkeydown={(e) => e.stopPropagation()}>
+				<select class="rounded-sm bg-black/60 px-1 py-0.5 text-xs text-white" aria-label="Playback speed" bind:value={speed} onkeydown={ownArrows} onchange={(e) => (e.currentTarget as HTMLSelectElement).blur()}>
 					{#each SPEEDS as s (s)}<option value={s}>{s}x</option>{/each}
 				</select>
 			</label>

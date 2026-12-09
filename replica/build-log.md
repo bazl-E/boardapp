@@ -898,3 +898,47 @@ files were left to the board wave 2 worker.
   `votes` match (today they match nothing and 0).
 - Main session: webhook automation uses the space creator's stored session token. Review that choice; the
   alternative is a GitHub App installation token.
+
+## Media worker, feature round 3 (2026-12-09)
+
+One MediaViewer (lightbox) for the whole app, in `app/src/lib/media/`.
+
+- `media.ts`: pure helpers (zoom math with anchor point, clamping 10% to 800%, fit, pan limits, wheel factor;
+  `formatTime`; `keyAction()` keyboard map for images, videos and other files; `downloadUrl()` adds
+  `download=1` to proxy URLs; `kindOf`, `indexOfUrl`). Unit tests: `app/test/media.test.ts` (13).
+- `viewer.svelte.ts`: shared state, `openMedia(list, index, opener)`, `closeMedia()` (focus returns to the
+  opener), `mediaOf(attachments)` (images, videos, PDFs in attachment order), and the `mediaClicks` action: one
+  delegated capture click handler on rendered Markdown; a click on an `<img>` or `<video>` opens the viewer at
+  that media (inline media that is not an attachment is appended to the list). The click is stopped, so the
+  description does not switch to edit mode.
+- `MediaViewer.svelte`: dark overlay, top bar (name, size, "2 of 5", Download with the file name, Open in a new
+  tab, zoom out, percentage (click resets to fit), zoom in, fit or actual size, Close), side arrows, thumbnail
+  strip. Focus trap, Esc closes. Images: transform-only zoom and pan (`translate() scale()` with a 180 ms
+  transition, none under `prefers-reduced-motion`), `+ - 0 1`, Ctrl or Cmd + wheel and trackpad pinch towards the
+  pointer, double-click toggles fit and 100%, drag to pan with grab cursors, two-finger pinch, swipe to navigate,
+  tap toggles the controls. Only the first mounted instance renders (`claimHost`).
+- `VideoPlayer.svelte`: own controls over `<video>`: play and pause (button, click, Space or K), seek slider with
+  buffered range and hover time tooltip, time, Left and Right 5 s, J and L 10 s, Shift + arrows navigate, volume
+  slider and mute (M), Up and Down volume, speed 0.5x to 2x, picture in picture, fullscreen (F); controls hide
+  after 2 s without movement while playing; volume and mute remembered in localStorage
+  (`boardapp.media.volume`).
+- Worker: `GET /attachments/:owner/:repo/:n/:file?download=1` sends `Content-Disposition: attachment` with
+  the original name; all other headers unchanged (`shared/src/api.ts` route got an optional `download` query).
+  Worker test in `worker/test/attachments.test.ts`.
+- Wiring: `AttachmentList.svelte` uses `openMedia` and mounts `<MediaViewer />` (old lightbox removed);
+  `ItemView.svelte` puts `use:mediaClicks={() => attList}` on the description and on each comment body.
+  `e2e/attachments.spec.ts` AT-1 and AT-4 now look for `media-viewer`.
+- e2e: `e2e/media-viewer.spec.ts` (MV-1 image zoom, keys, pan, fit, 100%, download link, Esc and focus return;
+  MV-2 `sample.mp4` play, pause, seek, mute, volume, speed, navigation by Shift+arrow, arrow, side button and
+  strip, volume remembered; MV-3 image in the description opens the viewer). The mock needed no change: uploads
+  are already kept as blob: URLs and Playwright's Chromium plays the fixture.
+
+Not reached:
+- PDF preview in an iframe: needs `frame-src 'self'` in `app/svelte.config.js` and `appCsp()`, and for the
+  proxy response `frame-ancestors 'self'` plus `x-frame-options: SAMEORIGIN` (today `securityHeaders` sets
+  `frame-ancestors 'none'` and `DENY` on every `/api/` response) and `inline` disposition for PDFs. PDFs show a
+  file card with Download and Open instead.
+- Read-only viewers: the description is a disabled `<button>` for them, and browsers fire no clicks inside a
+  disabled button, so description images do not open the viewer for read-only users (comments do). The ITEM area
+  could render the description in a `<div>` when `canEdit` is false.
+- e2e for touch gestures (swipe, pinch) and picture in picture.
