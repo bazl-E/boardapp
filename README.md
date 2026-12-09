@@ -10,7 +10,7 @@ Design and plan: [replica/architecture.md](replica/architecture.md).
 | --- | --- |
 | `shared/` | domain types, zod schemas, the API contract (`src/api.ts`: route map + typed client), config codec, field option builders, filters, item keys |
 | `worker/` | Hono API under `/api`, session middleware, GitHub client, `SpaceRoom` Durable Object, D1 migrations |
-| `app/` | SvelteKit 2 + Svelte 5 single-page app (adapter-static), Tailwind v4 with the design tokens |
+| `app/` | SvelteKit 3 + Svelte 5 single-page app (adapter-static), Tailwind v4 with the design tokens |
 | `wrangler.jsonc` | Worker config: assets (`app/build`), D1 `DB`, Durable Object `SPACE_ROOM`, daily cron |
 
 ## Setup

@@ -76,7 +76,7 @@ step "6/8 Production build"
 pnpm build
 [ -f app/build/index.html ] || fail "app/build/index.html is missing after the build."
 [ -f app/build/_headers ] || fail "app/build/_headers is missing: static pages would ship without security headers."
-grep -qi 'http-equiv="content-security-policy"' app/build/index.html || fail "app/build/index.html has no CSP meta tag (svelte.config.js kit.csp)."
+grep -qi 'http-equiv="content-security-policy"' app/build/index.html || fail "app/build/index.html has no CSP meta tag (csp option of sveltekit() in app/vite.config.ts)."
 DRY=$(mktemp -d)
 "${WRANGLER[@]}" deploy --dry-run --env "$ENV" --outdir "$DRY" >/dev/null
 rm -rf "$DRY"

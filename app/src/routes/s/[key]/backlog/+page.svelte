@@ -707,7 +707,8 @@
 	{:else}
 		<div class="flex gap-3 max-md:flex-col">
 		{#if view.epicPanel || view.versionPanel}
-			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full" aria-label="Backlog panels">
+			<!-- Sticky, so the epic panel stays in view (and a drop target) while rows further down are dragged. -->
+			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full md:sticky md:top-0 md:self-start" aria-label="Backlog panels">
 				{#if view.epicPanel}
 					<section class="rounded-md border border-line p-2" aria-label="Epics">
 						<h2 class="px-1 pb-1 text-sm font-semibold">Epics</h2>
