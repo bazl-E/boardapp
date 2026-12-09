@@ -136,6 +136,7 @@ ${REF_F}`,
     ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
 } } }
 ${REF_F}`,
+	AddRelatesTo: `mutation AddRelatesTo($id: ID!, $other: ID!) { addRelatesTo(input: { issueId: $id, relatedIssueId: $other }) { clientMutationId } }`,
 	IssueUrl: `query IssueUrl($id: ID!) { node(id: $id) { ... on Issue { url } } }`,
 	Relates: `mutation Relates($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`,
 	Comments: `query Comments($id: ID!, $after: String) { node(id: $id) { ... on Issue { comments(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { ...CommentF } } } } }\n${COMMENT_F}`,

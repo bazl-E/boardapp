@@ -318,6 +318,14 @@ implement('DELETE /items/:iid/blocked-by', (c, { params, body, session }) =>
 implement('POST /items/:iid/relates', async (c, { params, body, session }) => {
 	await getSpaceRow(c, body.sid);
 	const github = gh(session);
+	// Native "relates to" link (GraphQL addRelatesTo, REST .../relates_to). Older GitHub: fall back to a mention comment.
+	try {
+		await github.graphql(DOCS.AddRelatesTo, { id: params.iid, other: body.issueId });
+		itemsHint(c, body.sid, session, [params.iid, body.issueId]);
+		return { ok: true as const };
+	} catch (e) {
+		if (!(e instanceof GitHubError) || (e.status !== 502 && e.status !== 422)) throw e;
+	}
 	const d = await github.graphql<{ node: { url: string } | null }>(DOCS.IssueUrl, { id: body.issueId });
 	if (!d.node?.url) throw notFound('Linked issue not found');
 	await github.graphql(DOCS.Relates, {
