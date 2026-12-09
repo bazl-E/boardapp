@@ -121,6 +121,7 @@
 				params: { sid },
 				body: { repo: it.repo, type: 'Subtask', title: t, parentId: it.id, fields: it.sprintId ? [{ field: 'sprint', value: it.sprintId }] : [], clientRequestId: newRequestId() }
 			});
+			// The parent's sub-issue count comes back with the live hint (it names the parent too).
 			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, c));
 			qc.invalidateQueries({ queryKey: qk.item(it.id) });
 		} catch (err) {

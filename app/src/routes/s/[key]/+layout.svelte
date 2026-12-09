@@ -7,6 +7,8 @@
 	import { api } from '$lib/api';
 	import { fetchAllItems, fetchSpace, qk } from '$lib/queries';
 	import { connectLive, type LiveStatus } from '$lib/live';
+	import { refreshItems } from '$lib/liveSync';
+	import { startChangePoll } from '$lib/changePoll';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, Package, Puzzle, Star, Table2, X } from '@lucide/svelte';
@@ -62,11 +64,9 @@
 	function onHint(h: LiveHint) {
 		if (!sid) return;
 		if (h.t === 'items') {
-			qc.invalidateQueries({ queryKey: qk.items(sid) });
-			for (const id of h.ids) {
-				qc.invalidateQueries({ queryKey: qk.item(id) });
-				qc.invalidateQueries({ queryKey: qk.comments(id) });
-			}
+			// REV-13: refetch only the hinted items and merge them, not the whole space.
+			void refreshItems(qc, sid, h.ids);
+			for (const id of h.ids) qc.invalidateQueries({ queryKey: qk.comments(id) });
 			if (h.by && h.by !== ui.me?.user.login) {
 				for (const id of h.ids) flashes.set(id, h.by);
 				setTimeout(() => h.ids.forEach((id) => flashes.delete(id)), 2500);
@@ -85,6 +85,19 @@
 	$effect(() => {
 		if (!sid) return;
 		return connectLive(sid, onHint, (s) => (liveStatus = s));
+	});
+
+	// REV-04: github.com edits send no hint (spaces are in poll mode), so ask the Worker what changed every
+	// 30 seconds while the tab is visible, whatever the socket state, and once when the tab becomes visible.
+	$effect(() => {
+		if (!sid || space.data?.syncMode !== 'poll') return;
+		const id = sid;
+		return startChangePoll({
+			sid: id,
+			listFetchedAt: () => qc.getQueryState(qk.items(id))?.dataUpdatedAt ?? 0,
+			onFull: () => qc.invalidateQueries({ queryKey: qk.items(id) }),
+			onIds: (ids) => refreshItems(qc, id, ids)
+		});
 	});
 
 	const savedFilters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), staleTime: 60_000 }));

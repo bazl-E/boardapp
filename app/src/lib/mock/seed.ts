@@ -56,7 +56,7 @@ export const SPACE: Space = {
 	projectNumber: 7,
 	key: 'APP',
 	name: 'App platform',
-	syncMode: 'webhook',
+	syncMode: 'poll',
 	url: 'https://github.com/orgs/acme/projects/7'
 };
 

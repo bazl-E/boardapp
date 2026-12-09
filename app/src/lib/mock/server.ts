@@ -59,6 +59,9 @@ export class MockServer {
 	/** Set to a route key (for example 'POST /items/:iid/rank') to make its next call fail, to test rollback. */
 	failNext: string | null = null;
 	batchCalls = 0;
+	changesCalls = 0;
+	/** Next `GET /spaces/:sid/changes` answers `full: true` (a Project field edit on github.com). */
+	changesFull = false;
 	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [
 		{ id: 'F_seed1', name: 'My open bugs', query: 'type = Bug AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC', spaceId: null, starred: true },
 		{ id: 'F_seed2', name: 'High priority on the board', query: '?prio=pr_highest,pr_high', spaceId: 'sp_app', starred: false }
@@ -150,6 +153,12 @@ export class MockServer {
 	}
 	ref(it: MockItem): ItemRef {
 		return { id: it.id, key: it.key, number: it.number, repoName: it.repoName, title: it.title, state: it.state, type: it.type, statusId: it.statusId };
+	}
+	/** An edit made on github.com: no live hint, only `updatedAt` moves (seen by GET /spaces/:sid/changes). */
+	githubEdit(iid: string, patch: Partial<Pick<MockItem, 'title' | 'state' | 'statusId' | 'points'>>) {
+		const { it } = this.findItem(iid);
+		Object.assign(it, patch);
+		it.updatedAt = new Date(Date.now() + 1).toISOString();
 	}
 	touch(s: SpaceState, it: MockItem, by = ME.login) {
 		it.updatedAt = nowIso();
@@ -471,6 +480,14 @@ export class MockServer {
 			const s = this.st(params.sid!);
 			return { items: [...s.items].sort((a, b) => a.position - b.position).map((x) => this.toItem(s, x, true)), cursor: null };
 		},
+		'GET /spaces/:sid/changes': ({ params, query }) => {
+			const s = this.st(params.sid!);
+			this.changesCalls++;
+			const since = Date.parse(query.since!);
+			const full = this.changesFull;
+			this.changesFull = false;
+			return { ids: full ? [] : s.items.filter((x) => Date.parse(x.updatedAt) > since).map((x) => x.id), full, now: nowIso() };
+		},
 		'POST /spaces/:sid/items': ({ params, body }) => {
 			const s = this.st(params.sid!);
 			this.write(s);
@@ -514,6 +531,8 @@ export class MockServer {
 			if (body.labels) this.setLabels(s, it, body.labels);
 			if (body.afterItemId !== undefined) this.rank(s, it, body.afterItemId);
 			this.touch(s, it);
+			// Like the Worker: the hint names the parent too (its sub-issue count changed).
+			if (it.parentId) this.emit(s.space.id, { t: 'items', ids: [it.id, it.parentId], by: ME.login, at: it.updatedAt });
 			return body.afterItemId !== undefined ? { ...this.toItem(s, it), position: it.position } : this.toItem(s, it);
 		},
 		'GET /spaces/:sid/items/by-number/:n': ({ params, query }) => {
