@@ -12,6 +12,11 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
 	import { GripVertical, Lock, Plus, Trash2 } from '@lucide/svelte';
+	import { CARD_FIELDS, COLOR_BY } from '$lib/board/cards';
+	import { copyBoardTo } from '$lib/board/copy';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { fetchSpace } from '$lib/queries';
+	import Modal from '$lib/ui/Modal.svelte';
 
 	const ctx = getSpaceCtx();
 	const qctx = $derived(completionContext(ctx.space ? [ctx.space] : [], ctx.items ?? []));
@@ -29,6 +34,10 @@
 	let kanbanBacklog = $state(false);
 	let hideDays = $state<number>(14);
 	let parallel = $state(false);
+	let boardQuery = $state('');
+	let cardFields = $state<string[]>([]);
+	let colorBy = $state<Board['card']['colorBy']>('none');
+	let colorQueries = $state<{ id: string; query: string; color: string }[]>([]);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedRev = -1;
@@ -45,6 +54,10 @@
 		kanbanBacklog = b.kanbanBacklog;
 		hideDays = b.hideDoneAfterDays ?? 14;
 		parallel = !!b.parallelSprints;
+		boardQuery = b.filter;
+		cardFields = [...b.card.fields];
+		colorBy = b.card.colorBy;
+		colorQueries = (b.card.colors ?? []).map((c) => ({ id: `cq${++n}`, query: c.query, color: c.color }));
 		dirty = false;
 		loadedRev = space.config.rev;
 	}
@@ -111,6 +124,8 @@
 		if (new Set(cols.map((c) => c.name.trim().toLowerCase())).size !== cols.length) out.push('Column names must be different.');
 		for (const f of filters) if (!f.name.trim() || !f.query.trim()) out.push('Every quick filter needs a name and a query.');
 		for (const f of filters) if (f.query.trim() && ctx.space && queryProblem(f.query, ctx.space)) out.push(`Quick filter "${f.name || 'untitled'}" has a query error.`);
+		if (boardQuery.trim() && ctx.space && queryProblem(boardQuery, ctx.space)) out.push('The board query has an error.');
+		for (const c of colorQueries) if (!c.query.trim() || (ctx.space && queryProblem(c.query, ctx.space))) out.push('Every card colour needs a valid query.');
 		if (laneBy === 'query' && !laneQueries.length) out.push('Add at least one lane query, or group lanes another way.');
 		for (const q of laneQueries) if (!q.name.trim() || !q.query.trim()) out.push('Every lane needs a name and a query.');
 		for (const q of laneQueries) if (q.query.trim() && ctx.space && queryProblem(q.query, ctx.space)) out.push(`Lane "${q.name || 'untitled'}" has a query error.`);
@@ -128,7 +143,9 @@
 			swimlanes: { by: laneBy, queries: laneQueries.map((q) => ({ name: q.name.trim(), query: q.query.trim() })) },
 			kanbanBacklog,
 			hideDoneAfterDays: Math.max(0, Math.floor(Number(hideDays) || 0)),
-			parallelSprints: parallel
+			parallelSprints: parallel,
+			filter: boardQuery.trim(),
+			card: { fields: cardFields, colorBy, colors: colorQueries.map((c) => ({ query: c.query.trim(), color: c.color })) }
 		};
 		try {
 			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)] } } });
@@ -201,6 +218,27 @@
 		}
 	}
 	const countIn = (id: string) => (ctx.items ?? []).filter((i) => i.statusId === id).length;
+
+	/* copy this board's settings into another space (inventory 49) */
+	const spacesQ = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
+	const others = $derived((spacesQ.data?.spaces ?? []).filter((x) => x.id !== ctx.sid));
+	let copyOpen = $state(false);
+	let copyTo = $state('');
+	async function copySettings() {
+		const target = others.find((x) => x.id === copyTo);
+		if (!target) return;
+		try {
+			const detail = await fetchSpace(target.id);
+			const { board, unmatched } = copyBoardTo(space.config.boards[0]!, space.statuses, detail.statuses, detail.config.boards[0]);
+			await api('PATCH /spaces/:sid/config', { params: { sid: target.id }, body: { rev: detail.config.rev, patch: { boards: [board, ...detail.config.boards.slice(1)] } } });
+			await qc.invalidateQueries({ queryKey: qk.space(target.id) });
+			copyOpen = false;
+			toast(`Board settings copied to ${target.name}${unmatched.length ? `. No status called ${unmatched.join(', ')} there, so those stay unmapped.` : ''}`, 'success');
+		} catch (e) {
+			if (e instanceof ApiRequestError && e.status === 403) toast(`Only admins of ${target.name} can change its board.`, 'error');
+			else toastError(e, 'Could not copy the settings');
+		}
+	}
 </script>
 
 <svelte:head><title>Board settings · {space.name} · boardapp</title></svelte:head>
@@ -214,6 +252,7 @@
 		<h1 class="text-xl">Board settings</h1>
 		{#if admin}
 			<span class="ml-auto flex items-center gap-2">
+				{#if others.length}<button class="btn btn-subtle" onclick={() => { copyTo = others[0]?.id ?? ''; copyOpen = true; }}>Copy to another space</button>{/if}
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span>
 					<button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
 				<button class="btn btn-primary" disabled={!dirty || saving || problems.length > 0} onclick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
@@ -373,6 +412,38 @@
 		{/if}
 	</section>
 
+	<section class="mt-8 max-w-2xl" aria-labelledby="bq-h">
+		<h2 id="bq-h" class="mb-1 text-md">Board query</h2>
+		<p class="mb-2 text-sm text-muted">Only items that match this query show on the board. Leave it empty to show every item.</p>
+		<QueryInput bind:value={boardQuery} ctx={qctx} problem={ctx.space && boardQuery.trim() ? queryProblem(boardQuery, ctx.space, ui.me?.user.login) : null} label="Board query" placeholder="labels = frontend" disabled={!admin} oninput={changed} />
+	</section>
+
+	<section class="mt-8 max-w-2xl" aria-labelledby="cards-h">
+		<h2 id="cards-h" class="mb-1 text-md">Cards</h2>
+		<p class="mb-2 text-sm text-muted">Extra fields shown on every card, and how cards are coloured.</p>
+		<fieldset class="mb-3 flex flex-wrap gap-4 text-sm" disabled={!admin}>
+			<legend class="mb-1 text-sm font-semibold">Extra fields</legend>
+			{#each CARD_FIELDS as f (f.id)}
+				<label class="flex items-center gap-1.5"><input type="checkbox" checked={cardFields.includes(f.id)} onchange={(e) => { cardFields = e.currentTarget.checked ? [...cardFields, f.id] : cardFields.filter((x) => x !== f.id); changed(); }} />{f.label}</label>
+			{/each}
+		</fieldset>
+		<label class="mb-2 flex items-center gap-2 text-sm">Colour cards by
+			<select class="input h-8 w-auto" bind:value={colorBy} disabled={!admin} onchange={changed}>{#each COLOR_BY as c (c.id)}<option value={c.id}>{c.label}</option>{/each}</select>
+		</label>
+		{#if colorBy === 'query'}
+			<ul class="flex flex-col gap-2">
+				{#each colorQueries as c, i (c.id)}
+					<li class="grid grid-cols-[auto_1fr_auto] items-center gap-2">
+						<input type="color" aria-label="Card colour" bind:value={c.color} disabled={!admin} oninput={changed} />
+						<QueryInput bind:value={c.query} ctx={qctx} problem={ctx.space && c.query.trim() ? queryProblem(c.query, ctx.space, ui.me?.user.login) : null} label="Colour query" placeholder="type = Bug" disabled={!admin} oninput={changed} />
+						{#if admin}<button class="icon-btn" aria-label="Delete colour" onclick={() => { colorQueries.splice(i, 1); changed(); }}><Trash2 size={16} /></button>{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if admin}<button class="btn btn-secondary btn-sm mt-2" onclick={() => { colorQueries.push({ id: `cq${++n}`, query: '', color: '#e8590c' }); changed(); }}><Plus size={14} /> Add colour</button>{/if}
+		{/if}
+	</section>
+
 	<section class="mt-8" aria-labelledby="lanes-h">
 		<div class="mb-2 flex items-center gap-2">
 			<h2 id="lanes-h" class="text-md">Swimlanes</h2>
@@ -399,6 +470,17 @@
 		{/if}
 	</section>
 </div>
+
+<Modal bind:open={copyOpen} title="Copy board settings">
+	<p class="mb-3">Copy columns (matched by status name), swimlanes, quick filters, card layout, board query and options from {space.name} to another space's board. Save your changes here first.</p>
+	<label class="flex flex-col gap-1 text-sm">Space
+		<select class="input" bind:value={copyTo}>{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
+	</label>
+	{#snippet footer()}
+		<button class="btn btn-secondary" onclick={() => (copyOpen = false)}>Cancel</button>
+		<button class="btn btn-primary" disabled={!copyTo} onclick={copySettings}>Copy settings</button>
+	{/snippet}
+</Modal>
 
 <style>
 	:global(.chip-over) {

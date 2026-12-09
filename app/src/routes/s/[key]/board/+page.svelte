@@ -12,6 +12,7 @@
 	import { api } from '$lib/api';
 	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
 	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '$lib/board/kanban';
+	import { cardColor, cardExtras } from '$lib/board/cards';
 	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '$lib/board/swimlanes';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -54,7 +55,31 @@
 	const filter = $derived(decodeFilter(page.url.searchParams));
 
 	// Board scope: no epics; scrum boards show the active sprint only.
-	const fullScope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && (!scrum || (sprint && i.sprintId === sprint.id))));
+	// Board query (inventory 48): the board only shows items matching the query from the board settings.
+	const boardMatch = $derived(board.filter.trim() ? compileMiniQuery(board.filter, space, me, ctx.items ?? []) : null);
+	const fullScope = $derived(
+		(ctx.items ?? []).filter((i) => i.type !== 'Epic' && (!scrum || (sprint && i.sprintId === sprint.id)) && (!boardMatch || boardMatch(i)))
+	);
+	// Card layout and colours (inventory 44).
+	const colorQueries = $derived((board.card.colors ?? []).map((c) => ({ color: c.color, match: compileMiniQuery(c.query, space, me, ctx.items ?? []) })));
+	const extrasOf = (it: Item) => cardExtras(it, board.card.fields, space);
+	const stripeOf = (it: Item) => cardColor(it, board.card, space, colorQueries);
+	// Collapsed columns (inventory 47), saved per board in this browser.
+	let shutCols = $state.raw<Set<string>>(new Set());
+	$effect(() => {
+		shutCols = loadCollapsed(`${boardKey}:cols`);
+	});
+	function toggleCol(name: string) {
+		const next = new Set(shutCols);
+		if (next.has(name)) next.delete(name);
+		else next.add(name);
+		shutCols = next;
+		saveCollapsed(`${boardKey}:cols`, next);
+	}
+	function setAllLanes(shut: boolean) {
+		collapsed = shut ? new Set(lanes.map((l) => l.id)) : new Set();
+		saveCollapsed(boardKey, collapsed);
+	}
 	// Kanban: done items closed more than N days ago are hidden until "Show older" (inventory 16).
 	let showOlder = $state(false);
 	const doneSplit = $derived(splitOldDone(fullScope, space.statuses, showOlder ? 0 : hideDoneDays(board)));
@@ -357,6 +382,9 @@
 							{/each}
 						{/snippet}
 					</Menu>
+					{#if laneMode !== 'none'}
+						<button class="btn btn-subtle btn-sm" onclick={() => setAllLanes(collapsed.size < lanes.length)}>{collapsed.size < lanes.length ? 'Collapse all' : 'Expand all'}</button>
+					{/if}
 				{/snippet}
 			</FilterBar>
 		</div>
@@ -435,7 +463,7 @@
 												{#if it.isDndShadowItem}
 													<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 												{:else}
-													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} />
+													<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} />
 												{/if}
 											</div>
 										{/each}
@@ -454,6 +482,13 @@
 		<div class="relative flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3">
 			{#each columns as col, ci (col.name)}
 				{@const wip = wipState(counts[ci] ?? 0, col)}
+				{#if shutCols.has(col.name)}
+				<section class="flex w-10 shrink-0 flex-col items-center gap-2 rounded-md bg-sunken py-2" aria-label={`${col.name}, collapsed, ${counts[ci]} items`}>
+					<button class="icon-btn size-7" aria-label={`Expand ${col.name}`} aria-expanded="false" onclick={() => toggleCol(col.name)}><ChevronRight size={16} /></button>
+					<span class="text-xs tabular-nums text-muted">{counts[ci]}</span>
+					<span class="text-xs font-semibold tracking-wide text-muted uppercase [writing-mode:vertical-rl]">{col.name}</span>
+				</section>
+				{:else}
 				<section
 					class="drop-col group/col w-column relative flex min-h-0 flex-col rounded-md bg-sunken {drag && hoverCi === ci && !blocked(ci) && overlay?.ci !== ci ? 'col-hover' : ''} {blocked(ci) ? 'col-blocked' : ''}"
 					aria-labelledby={`col-${ci}`}
@@ -462,6 +497,7 @@
 					<header
 						class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
 					>
+						<button class="icon-btn -ml-2 size-6" aria-label={`Collapse ${col.name}`} aria-expanded="true" onclick={() => toggleCol(col.name)}><ChevronDown size={14} /></button>
 						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold tracking-wide uppercase">
 							{col.name}
 							<span class="sr-only">, {counts[ci]} items{points[ci] != null ? `, ${points[ci]} points` : ''}{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
@@ -503,7 +539,7 @@
 								{#if it.isDndShadowItem}
 									<div class="drop-placeholder" style:height={`${drag?.h ?? 64}px`}></div>
 								{:else}
-									<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} />
+									<Card item={it} {space} href={hrefFor(it)} flashBy={ctx.flashes.get(it.id)} selected={selected?.id === it.id} onopen={(e) => open(it, e)} extras={extrasOf(it)} stripe={stripeOf(it)} />
 								{/if}
 							</div>
 						{/each}
@@ -533,6 +569,7 @@
 						</div>
 					{/if}
 				</section>
+				{/if}
 			{/each}
 		</div>
 	{/if}

@@ -15,8 +15,21 @@
 		href,
 		flashBy,
 		selected = false,
-		onopen
-	}: { item: Item; space: SpaceDetail; href: string; flashBy?: string; selected?: boolean; onopen: (e: MouseEvent) => void } = $props();
+		onopen,
+		extras = [],
+		stripe = null
+	}: {
+		item: Item;
+		space: SpaceDetail;
+		href: string;
+		flashBy?: string;
+		selected?: boolean;
+		onopen: (e: MouseEvent) => void;
+		/** Extra fields from the board's card layout (inventory 44). */
+		extras?: { id: string; label: string; value: string }[];
+		/** Card colour from the board's "colour cards by" setting. */
+		stripe?: string | null;
+	} = $props();
 
 	const ctx = getSpaceCtx();
 	/** Jira shows the parent epic as a lozenge under the summary. */
@@ -53,6 +66,8 @@
 	class="relative flex min-h-16 flex-col gap-1.5 rounded-sm p-2 shadow-raised outline-offset-[-2px] motion-fast transition-colors
 		{flagged ? 'border-l-[3px] border-flagged-edge bg-flagged-bg' : selected ? 'border border-accent bg-selected' : 'bg-raised hover:bg-hover'}
 		{flashBy ? 'live-flash' : ''}"
+	style:box-shadow={stripe && !flagged ? `inset 4px 0 0 ${stripe}` : undefined}
+	data-stripe={stripe ?? undefined}
 >
 	<span class="line-clamp-2 text-sm font-medium" title={item.title}>{item.title}</span>
 	{#if labels.length || epic}
@@ -66,6 +81,11 @@
 		<span class="flex items-center gap-3 text-xs text-muted">
 			{#if item.dueDate}<span class="flex items-center gap-1 {overdue ? 'text-danger-text' : ''}"><CalendarClock size={12} />{fmtDate(item.dueDate)}</span>{/if}
 			{#if item.subIssues.total}<span class="flex items-center gap-1"><ListChecks size={12} />{item.subIssues.completed}/{item.subIssues.total}</span>{/if}
+		</span>
+	{/if}
+	{#if extras.length}
+		<span class="flex flex-col gap-0.5 text-xs text-muted" data-card-extras>
+			{#each extras as x (x.id)}<span class="truncate">{x.label}: <span class="text-fg">{x.value}</span></span>{/each}
 		</span>
 	{/if}
 	<span class="flex items-center gap-1.5">

@@ -116,6 +116,57 @@ test.describe('Scope change warning (57)', () => {
 	});
 });
 
+test.describe('Collapse, board query, cards, copy settings (47, 48, 44, 49)', () => {
+	test('CO-1 collapse a column and all swimlanes', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/board`);
+		await page.getByRole('button', { name: 'Collapse Ready for Testing' }).click();
+		await expect(page.getByRole('region', { name: 'Ready for Testing, collapsed, 2 items' })).toBeVisible();
+		await expect(card(page, 'APP-10')).toHaveCount(0);
+		await page.reload();
+		await expect(page.getByRole('button', { name: 'Expand Ready for Testing' })).toBeVisible();
+		await page.getByRole('button', { name: 'Expand Ready for Testing' }).click();
+		await expect(card(page, 'APP-10')).toBeVisible();
+
+		await page.goto(`/s/${SPACE}/board?lanes=assignee`);
+		await page.getByRole('button', { name: 'Collapse all' }).click();
+		await expect(page.locator('[data-card-id]')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Expand all' }).click();
+		await expect(card(page, 'APP-10')).toBeVisible();
+	});
+
+	test('CO-2 board query, card fields and colours from the board settings', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/board`);
+		await page.getByRole('combobox', { name: 'Board query' }).fill('type = Bug');
+		await page.getByRole('checkbox', { name: 'Sprint', exact: true }).check();
+		await page.getByRole('combobox', { name: 'Colour cards by' }).selectOption('priority');
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('Board settings saved')).toBeVisible();
+		const b = (await mockConfig(page)).config.boards[0];
+		expect(b.filter).toBe('type = Bug');
+		expect(b.card).toMatchObject({ fields: ['sprint'], colorBy: 'priority' });
+
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(card(page, 'APP-7')).toBeVisible();
+		await expect(card(page, 'APP-8')).toHaveCount(0);
+		await expect(card(page, 'APP-7').locator('[data-card-extras]')).toContainText('Sprint: APP Sprint 1');
+		await expect(card(page, 'APP-7')).toHaveAttribute('data-stripe', /^#/);
+	});
+
+	test('CO-3 copy the board settings into another space', async ({ page }) => {
+		await seedWith(
+			page,
+			`const s = m.spaces.get('sp_app'); const c = JSON.parse(JSON.stringify(s)); c.space.id = 'sp_two'; c.space.key = 'TWO'; c.space.name = 'Second space'; c.config.key = 'TWO'; c.config.boards[0].columns = []; c.config.boards[0].name = 'TWO board'; m.spaces.set('sp_two', c);`
+		);
+		await page.goto(`/s/${SPACE}/settings/board`);
+		await page.getByRole('button', { name: 'Copy to another space' }).click();
+		await page.getByRole('dialog', { name: 'Copy board settings' }).getByRole('button', { name: 'Copy settings' }).click();
+		await expect(page.getByText('Board settings copied to Second space')).toBeVisible();
+		const cols = await page.evaluate(() => (window as unknown as { __mock: { spaces: Map<string, { config: { boards: { name: string; columns: { name: string }[] }[] } }> } }).__mock.spaces.get('sp_two')!.config.boards[0]);
+		expect(cols.name).toBe('TWO board');
+		expect(cols.columns.map((c) => c.name)).toEqual(['To Do', 'In Progress', 'Ready for Testing', 'Done']);
+	});
+});
+
 test.describe('Bulk move, type and watch (80)', () => {
 	test('BK-1 bulk move into the active sprint warns, bulk change type and bulk watch', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/backlog`);
