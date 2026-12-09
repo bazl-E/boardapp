@@ -1132,3 +1132,51 @@ A Reports tab per space (`/s/<KEY>/reports`), between the view tabs and Space se
   3 per 100 items, 6 per request; 1,000 items is 5 requests and about 30 GitHub calls. The app stops after 200
   pages (about 20,000 items to 40,000 items).
 - Story points, priorities and sprint come from the current item values (no history for those on GitHub).
+
+## Wiring worker (2026-12-09, 16:35 to 16:55 IST)
+
+Commits: `f34d7ba`, `46173fb`, `43173d1`, `fee0677`, `1cdf4eb`, `f813e86`, `2a68414`, `9168e5e`, `f41ff0d`, `05a9a95`.
+
+### Wired
+1. Shortcuts dialog lists w, l, p, s (open item) and o, e, n, p (board and backlog); the row text says the open
+   item's p wins. Rows are keyed by description (p appears twice).
+2. Workflow: board drags (`dragTargets`) and the item status menu already called `allowedTargets()` with the work
+   type. The mock's 409 `details.allowed` now uses the work type too.
+3. Feature toggles: estimation off hides card points (and their aria text), column point totals, the Story points
+   field (item view, create dialog), the list view points column (and its chooser entry), the backlog row estimate
+   and its "Change estimate" action; sprint headers then count items. Sprints off hides the Sprint field in the item
+   view and the create dialog.
+4. Search page: "Show archived" (with a space picker when several spaces load) opens `ArchivedDialog`
+   (`GET /spaces/:sid/archived`, Restore).
+5. Card layout: custom fields are offered as card fields (`custom:<fieldId>`; Start date left out); option and
+   iteration ids show by name (`cardExtras(..., customFields)`, `customValue`). The board fetches
+   `GET /spaces/:sid/custom-fields` only when the layout names one.
+6. Worker search: `usesLinksOrVotes(ast)`; when a query names `linked` or `votes` (also ORDER BY votes), one extra
+   GraphQL call (`DOCS.SearchLinks`: +1 reaction count, blocked by, blocking) for the page's hits feeds
+   `links` (keys in the hit's space, plus node ids) and `votes` to `compileAst`.
+7. Read-only description renders in a `<div>` with `mediaClicks`, so its media opens the viewer.
+8. ZIP in mock mode: the attachment mock keeps uploaded Blobs by blob: URL and registers
+   `setLocalFileReader()` (in `zip/build.ts`); the zip reads them directly, a missing one fails with "the file is no
+   longer available". `connect-src` unchanged. The store is reachable as `window.__mock.attachments`; ZIP-2 deletes
+   the image's bytes there instead of patching fetch.
+9. Mock create already applied `assignees` (`mock/server.ts`, since the first mock); SP3-I1 now checks
+   `riya-k` on the imported child.
+
+### Tests
+- Unit: shared 154, app 224, worker 313 (new: custom card fields, `search-links.test.ts`). Typecheck clean except
+  the REPORTS worker's in-progress `routes/s/[key]/reports/+page.svelte` (store syntax on `state`), not mine.
+- e2e under `.e2e-lock` (item-round3, attachments-zip, keyboard, space-round3, board-round3, search-wave2,
+  media-viewer, list-round3, attachments): 59 passed, 6 failed, 1 skipped on the first run. ZIP-1, ZIP-2, SC-1 and
+  SP3-I1 passed. Fixed at the root and rerun (all pass):
+  - IR-1: the branch name `pattern` was invalid under the browser's `v` flag (unescaped `/`), a console error.
+  - IR-9: the "Add a watcher" picker listed the viewer first, so picking index 1 toggled the viewer's own watch;
+    the picker now leaves the viewer out and reads the picked value from the event. The vote check polls.
+  - IR-7: `Archive` matched "Show archived items..." too; exact match.
+  - IR-18: mock uploads live in memory, so after the reload the list was empty and the description's image URL
+    401'd; the test uploads again after the reload and inserts into the description last.
+  - KB-3: Details gained Affects versions and Start date (ITEM round 3, by design); expected list updated.
+  - SP3-A1: the SECURITY worker added `automation.actor`; the test uses `toMatchObject`.
+- Not run: the full suite (main session).
+
+### For other areas
+- The e2e snapshot copies other workers' uncommitted app files; a run during their edits can fail for them.
