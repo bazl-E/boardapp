@@ -52,7 +52,8 @@ export function stateChangeFor(s: SpaceCtx, issue: GhIssue, w: FieldWrite): 'clo
 	return null;
 }
 
-async function writeField(s: SpaceCtx, issue: GhIssue, pi: GhValues, w: FieldWrite): Promise<void> {
+/** Returns the state change it made, so callers can re-assert the status afterwards. */
+async function writeField(s: SpaceCtx, issue: GhIssue, pi: GhValues, w: FieldWrite): Promise<'close' | 'reopen' | null> {
 	const change = stateChangeFor(s, issue, w);
 	if (change) {
 		const mb = new MutationBuilder();
@@ -63,6 +64,24 @@ async function writeField(s: SpaceCtx, issue: GhIssue, pi: GhValues, w: FieldWri
 	const mb = new MutationBuilder();
 	addFieldWrite(mb, 'set', s.config, s.project.id, pi.id, w);
 	await s.github.graphql(mb.build('SetField'), mb.vars);
+	return change;
+}
+
+/**
+ * GitHub's built-in Project workflows ("Item closed" sets Done, "Item reopened" sets a to-do status)
+ * cannot be disabled through the API: the schema only lists them (`ProjectV2.workflows`, read-only
+ * `enabled`) and offers `deleteProjectV2Workflow`, nothing to turn one off. They run asynchronously
+ * after a close or reopen, so after such a change we read the item back and, when its status is not
+ * the one we wrote, write it once more. A workflow that lands after this read-back still wins
+ * (remaining race; the next live hint or poll shows it and the user can move the card again).
+ */
+export async function reassertStatus(s: SpaceCtx, iid: string, wanted: string | null): Promise<Item> {
+	const item = await fetchItem(s, iid);
+	if (!wanted || item.statusId === wanted) return item;
+	const mb = new MutationBuilder();
+	addFieldWrite(mb, 'set', s.config, s.project.id, item.projectItemId, { field: 'status', value: wanted });
+	await s.github.graphql(mb.build('ResetStatus'), mb.vars);
+	return { ...item, statusId: wanted };
 }
 
 implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
@@ -70,8 +89,8 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
 	const { sid: _sid, ...w } = body;
-	await writeField(s, issue, pi, w as FieldWrite);
-	const item = await fetchItem(s, params.iid);
+	const change = await writeField(s, issue, pi, w as FieldWrite);
+	const item = change ? await reassertStatus(s, params.iid, (w as FieldWrite).value as string) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return item;
 });
@@ -126,13 +145,14 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 
 	const mb = new MutationBuilder();
 	const status = body.fields.find((f) => f.field === 'status');
-	if (status?.value && categoryOf(s, status.value) === 'done') addClose(mb, 'close', issueId, 'COMPLETED');
+	const closes = !!status?.value && categoryOf(s, status.value) === 'done';
+	if (closes) addClose(mb, 'close', issueId, 'COMPLETED');
 	body.fields.forEach((w, i) => addFieldWrite(mb, `f${i}`, s.config, s.project.id, itemId, w));
 	if (body.parentId) addSubIssue(mb, 'parent', body.parentId, issueId);
 	if (body.afterItemId !== undefined) addPosition(mb, 'pos', s.project.id, itemId, body.afterItemId ?? null);
 	if (mb.size) await s.github.graphql(mb.build('CreateItemFields'), mb.vars);
 
-	const item = await fetchItem(s, issueId);
+	const item = closes ? await reassertStatus(s, issueId, status!.value as string) : await fetchItem(s, issueId);
 	itemsHint(c, s.row.id, session, body.parentId ? [issueId, body.parentId] : [issueId]);
 	return item;
 });
@@ -262,11 +282,11 @@ implement('POST /items/:iid/rank', async (c, { params, body, session }) => {
 	const pi = requireProjectItem(s, issue);
 	let afterId: string | null = null;
 	if (after) afterId = isProjectItemId(after) ? after : requireProjectItem(s, requireIssue(s, after)).id;
-	if (body.statusOptionId) await writeField(s, issue, pi, { field: 'status', value: body.statusOptionId });
+	const change = body.statusOptionId ? await writeField(s, issue, pi, { field: 'status', value: body.statusOptionId }) : null;
 	const mb = new MutationBuilder();
 	addPosition(mb, 'pos', s.project.id, pi.id, afterId);
 	await s.github.graphql(mb.build('Rank'), mb.vars);
-	const item = await fetchItem(s, params.iid);
+	const item = change ? await reassertStatus(s, params.iid, body.statusOptionId!) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return item;
 });
@@ -322,9 +342,11 @@ implement('POST /items/:iid/close', async (c, { params, body, session }) => {
 	// Keep the board consistent: a closed item sits in a done-category status.
 	const cur = pi ? toItem(s.config, s.keyRepos, issue, pi).statusId : null;
 	const done = statuses(s).find((o) => o.category === 'done');
-	if (pi && done && categoryOf(s, cur) !== 'done') addFieldWrite(mb, 'status', s.config, s.project.id, pi.id, { field: 'status', value: done.id });
+	const wanted = categoryOf(s, cur) === 'done' ? cur : (done?.id ?? null);
+	if (pi && wanted && wanted !== cur) addFieldWrite(mb, 'status', s.config, s.project.id, pi.id, { field: 'status', value: wanted });
 	if (mb.size) await s.github.graphql(mb.build('CloseItem'), mb.vars);
-	const item = await fetchItem(s, params.iid);
+	// Closing may trigger GitHub's "Item closed" workflow (sets "Done"): keep the done status we chose.
+	const item = pi && issue.state === 'OPEN' ? await reassertStatus(s, params.iid, wanted) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return item;
 });
@@ -408,6 +430,7 @@ implement('POST /batch', async (c, { body, session }) => {
 	const mb = new MutationBuilder();
 	const aliasOf = new Map<string, number>(); // alias -> op index
 	const rest: { i: number; run: () => Promise<unknown> }[] = [];
+	const reassert: { i: number; itemId: string; write: FieldWrite }[] = [];
 
 	body.ops.forEach((op, i) => {
 		try {
@@ -417,7 +440,10 @@ implement('POST /batch', async (c, { body, session }) => {
 				const change = stateChangeFor(s, issue, op.write);
 				if (change === 'close') addClose(mb, `c${i}`, issue.id);
 				if (change === 'reopen') addReopen(mb, `c${i}`, issue.id);
-				if (change) aliasOf.set(`c${i}`, i);
+				if (change) {
+					aliasOf.set(`c${i}`, i);
+					reassert.push({ i, itemId: pi.id, write: op.write });
+				}
 				addFieldWrite(mb, `o${i}`, s.config, s.project.id, pi.id, op.write);
 				aliasOf.set(`o${i}`, i);
 			} else if (op.op === 'rank') {
@@ -452,6 +478,14 @@ implement('POST /batch', async (c, { body, session }) => {
 			for (const err of d.__errors ?? []) {
 				const i = aliasOf.get(String(err.path?.[0]));
 				if (i !== undefined) results[i] = { ok: false, error: err.message };
+			}
+			// Closes and reopens can trigger GitHub's built-in status workflows (see reassertStatus):
+			// write those statuses once more, after the state changes completed. Best effort.
+			const again = reassert.filter((r) => results[r.i]!.ok);
+			if (again.length) {
+				const mb2 = new MutationBuilder();
+				for (const r of again) addFieldWrite(mb2, `s${r.i}`, s.config, s.project.id, r.itemId, r.write);
+				await s.github.graphql(mb2.build('BatchResetStatus'), mb2.vars, { allowPartial: true }).catch(() => undefined);
 			}
 		} catch (e) {
 			if (e instanceof GitHubError && e.status === 429) retryAfter = e.retryAfter ?? 60;

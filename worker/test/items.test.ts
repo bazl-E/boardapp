@@ -57,6 +57,40 @@ describe('items', () => {
 		expect(gh.ops()).toEqual(['Space', 'ReopenIssue', 'SetField', 'Issue']);
 	});
 
+	it('re-sets the status once more when a built-in GitHub workflow changed it after the reopen', async () => {
+		const { cookie, sid } = await setup();
+		// GitHub's "Item reopened" workflow moved the item to In Progress; we asked for To Do.
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_done', state: 'CLOSED' })] })
+			.graphql('ReopenIssue', { reopen: { issue: { id: 'I_1', state: 'OPEN' } } })
+			.graphql('SetField', { set: { clientMutationId: null } })
+			.graphql('Issue', { node: issue(1, { statusId: 'st_prog' }) })
+			.graphql('ResetStatus', { set: { clientMutationId: null } });
+		const res = await call('/api/items/I_1/fields', { method: 'PATCH', cookie, body: json({ sid, field: 'status', value: 'st_todo' }) });
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'ReopenIssue', 'SetField', 'Issue', 'ResetStatus']);
+		expect(Object.values(gh.gqlCalls('ResetStatus')[0]!.variables)).toEqual([expect.stringMatching(/^PVT_/), 'PVTI_1', 'F_status', { singleSelectOptionId: 'st_todo' }]);
+		expect(((await res.json()) as { statusId: string }).statusId).toBe('st_todo');
+	});
+
+	it('batch closes re-send their status writes after the state changes', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1, { statusId: 'st_prog' }), issue(2, { statusId: 'st_todo' })] })
+			.graphql('Batch', { c0: {}, o0: {}, o1: {} })
+			.graphql('BatchResetStatus', { s0: {} });
+		const res = await call('/api/batch', {
+			method: 'POST',
+			cookie,
+			body: json({ sid, ops: [{ op: 'field', itemId: 'I_1', write: { field: 'status', value: 'st_done' } }, { op: 'field', itemId: 'I_2', write: { field: 'priority', value: 'pr_high' } }] })
+		});
+		expect(res.status).toBe(200);
+		expect(gh.ops()).toEqual(['Space', 'Batch', 'BatchResetStatus']);
+		const again = gh.gqlCalls('BatchResetStatus')[0]!;
+		expect(again.query).toContain('s0: updateProjectV2ItemFieldValue');
+		expect(again.query).not.toContain('s1:');
+	});
+
 	it('a non-status field or a move inside open statuses does not close or reopen', async () => {
 		const { cookie, sid } = await setup();
 		const gh = mockGitHub()

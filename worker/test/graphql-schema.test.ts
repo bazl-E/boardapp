@@ -46,6 +46,23 @@ function dynamicDocs(): Record<string, string> {
 		addFieldWrite(mb, 'due', c, 'P', 'I', { field: 'due', value: '2026-12-31' });
 		addFieldWrite(mb, 'clear', c, 'P', 'I', { field: 'sprint', value: null });
 	});
+	build('ResetStatus', (mb) => addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' }));
+	build('BatchResetStatus', (mb) => {
+		addFieldWrite(mb, 's0', c, 'P', 'I', { field: 'status', value: 'opt' });
+		addFieldWrite(mb, 's3', c, 'P', 'I2', { field: 'status', value: 'opt2' });
+	});
+	build('Batch', (mb) => {
+		addClose(mb, 'c0', 'I');
+		addFieldWrite(mb, 'o0', c, 'P', 'I', { field: 'status', value: 'opt' });
+		addReopen(mb, 'c1', 'I2');
+		addFieldWrite(mb, 'o1', c, 'P', 'I2', { field: 'status', value: 'opt' });
+		addPosition(mb, 'o2', 'P', 'I3', 'I');
+	});
+	build('MoveStatus', (mb) => addFieldWrite(mb, 'm0', c, 'P', 'I', { field: 'status', value: 'opt' }));
+	build('CloseItem', (mb) => {
+		addClose(mb, 'close', 'I', 'NOT_PLANNED');
+		addFieldWrite(mb, 'status', c, 'P', 'I', { field: 'status', value: 'opt' });
+	});
 	build('CloseIssue', (mb) => addClose(mb, 'close', 'I', 'COMPLETED'));
 	build('CloseDuplicate', (mb) => addClose(mb, 'close', 'I', 'DUPLICATE', 'I2'));
 	build('ReopenIssue', (mb) => addReopen(mb, 'reopen', 'I'));
@@ -160,6 +177,17 @@ describe('GitHub GraphQL schema', () => {
 			if ('errors' in r && r.errors?.length) bad.push(`${name}: ${r.errors.map((e) => e.message).join('; ')}`);
 		}
 		expect(bad).toEqual([]);
+	});
+
+	it('built-in Project workflows can be listed but not disabled (why items.ts re-asserts the status)', () => {
+		const s = getSchema();
+		const project = (s.getType('ProjectV2') as unknown as { getFields(): Record<string, unknown> }).getFields();
+		expect(project.workflows).toBeDefined();
+		const wf = Object.keys((s.getType('ProjectV2Workflow') as unknown as { getFields(): object }).getFields());
+		expect(wf).toContain('enabled');
+		const workflowMutations = Object.keys(s.getMutationType()!.getFields()).filter((m) => /workflow/i.test(m));
+		// If GitHub adds an update/enable/disable mutation, this fails: switch to disabling the closed/reopened workflows.
+		expect(workflowMutations).toEqual(['deleteProjectV2Workflow']);
 	});
 
 	it('input shapes the handlers send match the schema', () => {
