@@ -125,7 +125,7 @@ export async function quickFilter(page: Page, name: string): Promise<Locator> {
 
 /** The Filter popover (opens it when needed). */
 export async function openFilter(page: Page): Promise<Locator> {
-	const d = page.getByRole('dialog', { name: 'Filter' });
+	const d = page.getByRole('dialog', { name: 'Filter', exact: true });
 	if (!(await d.isVisible())) await page.getByRole('button', { name: 'Filter', exact: true }).click();
 	return d;
 }

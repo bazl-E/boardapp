@@ -47,6 +47,10 @@
 	const scope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && (!scrum || (sprint && i.sprintId === sprint.id))));
 	const visible = $derived(applyFilter(scope, filter, space, me));
 	const counts = $derived(groupByColumn(scope, columns).map((c) => c.length));
+	// Story point totals per column, over the same scope as the counts (null when no card in the column has points).
+	const points = $derived(
+		groupByColumn(scope, columns).map((c) => (c.some((i) => i.points != null) ? c.reduce((n, i) => n + (i.points ?? 0), 0) : null))
+	);
 
 	// Swimlanes: the URL's `lanes=` overrides the board config for this view.
 	const modes = $derived(laneModes(board));
@@ -366,8 +370,9 @@
 					{#each columns as col, ci (col.name)}
 						{@const wip = wipState(counts[ci] ?? 0, col)}
 						<div class="w-column flex h-9 shrink-0 items-center gap-2 rounded-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'bg-sunken text-muted'}">
-							<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{col.name}<span class="sr-only">, {counts[ci]} items</span></h2>
+							<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{col.name}<span class="sr-only">, {counts[ci]} items{points[ci] != null ? `, ${points[ci]} points` : ''}</span></h2>
 							<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
+							{#if points[ci] != null}<span class="rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
 							{#if wip === 'over'}<span class="ml-auto flex items-center gap-1 text-xs"><TriangleAlert size={12} />max {col.max}</span>{/if}
 						</div>
 					{/each}
@@ -433,9 +438,10 @@
 					>
 						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold tracking-wide uppercase">
 							{col.name}
-							<span class="sr-only">, {counts[ci]} items{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
+							<span class="sr-only">, {counts[ci]} items{points[ci] != null ? `, ${points[ci]} points` : ''}{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
 						</h2>
 						<span class="text-xs tabular-nums" aria-hidden="true">{counts[ci]}</span>
+						{#if points[ci] != null}<span class="rounded-pill bg-btn-secondary px-1.5 text-xs tabular-nums" aria-hidden="true" data-col-points title="Story points">{points[ci]} pts</span>{/if}
 						<span class="ml-auto flex items-center gap-1 text-xs" aria-hidden="true">
 							{#if wip === 'over'}<TriangleAlert size={12} />{counts[ci]} of max {col.max}
 							{:else if wip === 'under'}<ArrowDownToLine size={12} />{counts[ci]} of min {col.min}

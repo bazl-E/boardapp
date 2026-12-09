@@ -73,14 +73,15 @@ test.describe('backlog wave 2', () => {
 		await bar(page).getByRole('button', { name: 'Edit labels or people…' }).click();
 		const d = page.getByRole('dialog', { name: 'Bulk edit 2 items' });
 		await d.getByRole('radio', { name: 'Add' }).check();
-		await d.getByRole('textbox').fill('wave2');
+		await d.getByLabel('Labels, separated by commas').fill('wave2');
 		await d.getByRole('button', { name: 'Review' }).click();
 		const r = page.getByRole('dialog', { name: 'Review the changes' });
 		await expect(r.getByRole('list', { name: 'Changes' }).getByRole('listitem')).toHaveCount(2);
 		await expect(r).toContainText('Adds wave2');
 		await r.getByRole('button', { name: 'Apply changes' }).click();
 		await expect(page.getByText('Labels: 2 items updated')).toBeVisible();
-		await expect(row(page, a!)).toContainText('wave2');
+		// Rows show two labels at most, so check the stored labels of both items.
+		for (const k of [a!, b!]) await expect.poll(async () => ((await mockItem(page, k)).labels as { name: string }[]).map((l) => l.name)).toContain('wave2');
 	});
 
 	test('BW-6 close as not planned, then delete (admin)', async ({ page }) => {

@@ -84,7 +84,8 @@
 	}
 
 	function onDoc(e: MouseEvent) {
-		if (open && root && !root.contains(e.target as Node)) open = false;
+		// composedPath is fixed at dispatch, so a click on something that unmounts itself (a menu item) still counts as inside.
+		if (open && root && !e.composedPath().includes(root)) open = false;
 	}
 	function onKey(e: KeyboardEvent) {
 		if (!open || e.key !== 'Escape') return;
@@ -270,7 +271,7 @@
 							</li>
 							<li>
 								<button class="menu-item w-full {current === 'space' ? 'bg-selected text-link' : ''}" aria-pressed={current === 'space'} onclick={() => { current = 'space'; needle = ''; }}>
-									<Pin size={12} class="text-muted" aria-label="Pinned" /> Space
+									<span title="Always pinned" aria-hidden="true"><Pin size={12} class="text-muted" /></span> Space
 								</button>
 							</li>
 							{#each shown as id (id)}

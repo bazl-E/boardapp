@@ -111,7 +111,7 @@ test.describe('Jira filters', () => {
 		await expect(results.getByText('APP-5', { exact: true })).toHaveCount(0);
 		await expect(results.getByText('APP-4', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Filter', exact: true }).click();
-		await page.getByRole('dialog', { name: 'Filter' }).getByRole('checkbox', { name: 'Resolution: Unresolved' }).check();
+		await page.getByRole('dialog', { name: 'Filter', exact: true }).getByRole('checkbox', { name: 'Resolution: Unresolved' }).check();
 		await expect(results.getByText('APP-4', { exact: true })).toHaveCount(0);
 		await expect(results.getByText('APP-1', { exact: true })).toBeVisible();
 		await expect(page).toHaveURL(/q=sign/);

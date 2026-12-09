@@ -33,7 +33,8 @@
 
 	function refresh() {
 		if (!el) return;
-		suggestions = complete(value, el.selectionStart ?? value.length, ctx, 12);
+		// A suggestion that only repeats what is already typed adds nothing, and a lone one would sit over the Apply button.
+		suggestions = complete(value, el.selectionStart ?? value.length, ctx, 12).filter((s) => value.slice(s.from, s.to) !== s.insert);
 		active = 0;
 		open = suggestions.length > 0 && document.activeElement === el;
 	}

@@ -55,7 +55,7 @@
 	} = $props();
 	const labels = $derived(displayLabels(item.labels).slice(0, 2));
 	const show = (f: string) => !hidden.includes(f);
-	let draft = $state('');
+	let draft = $state<string | number | null>('');
 	$effect(() => {
 		if (!editing) return;
 		draft =
@@ -67,7 +67,8 @@
 	});
 	function save() {
 		if (!editing) return;
-		const v = draft.trim();
+		// bind:value on a number input yields a number (or null when empty), not a string.
+		const v = String(draft ?? '').trim();
 		if (editing === 'title' && !v) return oncancel?.();
 		onsave?.(editing, editing === 'points' ? (v === '' ? null : Number(v)) : v === '' ? null : v);
 	}

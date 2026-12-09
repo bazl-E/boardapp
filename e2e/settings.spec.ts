@@ -1,6 +1,6 @@
 // F03: board settings. Statuses (create, delete with items), column mapping, rename, WIP limits, quick filters.
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, gotoBoard, column, cardKeys, card, mockConfig, mockItem, SPACE } from './fixtures';
+import { test, expect, gotoBoard, column, cardKeys, card, mockConfig, mockItem, quickFilter, SPACE } from './fixtures';
 
 async function gotoSettings(page: Page) {
 	await page.goto(`/s/${SPACE}/settings/board`);
@@ -133,7 +133,7 @@ test.describe('F03 board settings', () => {
 		await saveButton(page).click();
 		await expect(page.getByText('Board settings saved')).toBeVisible();
 		await gotoBoard(page);
-		await page.getByRole('button', { name: 'Riya', exact: true }).click();
+		await (await quickFilter(page, 'Riya')).click(); // quick filters live in the Custom filters dropdown
 		await expect.poll(async () => (await cardKeys(page)).sort()).toEqual(['APP-11', 'APP-13', 'APP-5', 'APP-8', 'APP-9']);
 		await expect(card(page, 'APP-7')).toBeHidden();
 	});

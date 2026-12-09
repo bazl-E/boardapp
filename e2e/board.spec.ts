@@ -93,4 +93,25 @@ test.describe('F06 board', () => {
 		await expect(page.getByText(/GitHub did not accept the change/)).toBeVisible();
 		await expect(card(column(page, 'To Do'), 'APP-7')).toBeVisible();
 	});
+
+	test('F06-H20 column headers total the story points of their cards and follow a move', async ({ page }) => {
+		await gotoBoard(page);
+		const pointsOf = async (keys: string[]) => {
+			let n = 0;
+			for (const k of keys) n += (await mockItem(page, k)).points ?? 0;
+			return n;
+		};
+		const todo = column(page, 'To Do');
+		const done = column(page, 'Done');
+		const todoPts = await pointsOf(await cardKeys(todo));
+		const donePts = await pointsOf(await cardKeys(done));
+		const p7 = (await mockItem(page, 'APP-7')).points as number;
+		expect(p7).toBeGreaterThan(0);
+		await expect(todo.locator('[data-col-points]')).toHaveText(`${todoPts} pts`);
+		await expect(todo).toHaveAccessibleName(new RegExp(`, ${todoPts} points`));
+		await drag(page, card(page, 'APP-7'), done);
+		await expect(card(done, 'APP-7')).toBeVisible();
+		await expect(todo.locator('[data-col-points]')).toHaveText(`${todoPts - p7} pts`);
+		await expect(done.locator('[data-col-points]')).toHaveText(`${donePts + p7} pts`);
+	});
 });

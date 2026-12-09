@@ -26,7 +26,8 @@
 	const n = $derived(rows.filter((r) => r.on).length);
 
 	function onDoc(e: MouseEvent) {
-		if (open && root && !root.contains(e.target as Node)) open = false;
+		// composedPath is fixed at dispatch, so a click on something that unmounts itself still counts as inside.
+		if (open && root && !e.composedPath().includes(root)) open = false;
 	}
 	function onKey(e: KeyboardEvent) {
 		if (open && e.key === 'Escape') {

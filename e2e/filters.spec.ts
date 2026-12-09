@@ -59,7 +59,7 @@ test.describe('F11 board filters', () => {
 		await menu.getByRole('checkbox', { name: 'Only flagged' }).check();
 		await expect.poll(() => sorted(page)).toEqual(['APP-7']);
 		await page.keyboard.press('Escape');
-		menu = page.getByRole('dialog', { name: 'Filter' });
+		menu = page.getByRole('dialog', { name: 'Filter', exact: true });
 		await expect(menu).toBeHidden();
 	});
 
