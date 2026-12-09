@@ -30,6 +30,7 @@
 	import { defaultBurndownSprint, sprintBurndown, type BurndownUnit } from '@boardapp/shared/reports/burndown';
 	import { workingDaysOf } from '@boardapp/shared/reports/workdays';
 	import BurndownChart from '$lib/reports/BurndownChart.svelte';
+	import Dashboards from '$lib/reports/Dashboards.svelte';
 	import { buildCsv, buildZip, download, EXPORTS, type ExportInput } from '$lib/reports/export';
 	import FilterChip from '$lib/reports/FilterChip.svelte';
 	import ChartCard from '$lib/reports/ChartCard.svelte';
@@ -44,6 +45,8 @@
 	// The latest choice wins while its navigation is still running, so quick changes in a row all stick.
 	let pending = $state<ReportState | null>(null);
 	const rs = $derived(pending ?? decodeState(page.url.searchParams));
+	// Overview (fixed charts) or Dashboards (configurable), by `?view=dashboards`.
+	const view = $derived(page.url.searchParams.get('view') === 'dashboards' ? 'dashboards' : 'overview');
 
 	/* ---- history ---- */
 	let history = $state<ItemHistory[] | null>(null);
@@ -166,8 +169,12 @@
 <div class="reports mx-auto flex w-full max-w-[1200px] flex-col gap-4 overflow-auto p-4 max-sm:px-4" data-testid="reports">
 	<div class="flex flex-wrap items-center gap-2">
 		<h1 class="text-lg font-semibold">Reports</h1>
-		<span class="text-sm text-muted" data-testid="report-range">{fmtRange(range)}</span>
-		<div class="no-print ml-auto flex items-center gap-2">
+		<nav class="no-print flex items-center gap-1" aria-label="Report views">
+			<a href="?" class="view-tab" aria-current={view === 'overview' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-noscroll>Overview</a>
+			<a href="?view=dashboards" class="view-tab" aria-current={view === 'dashboards' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-noscroll>Dashboards</a>
+		</nav>
+		{#if view === 'overview'}<span class="text-sm text-muted" data-testid="report-range">{fmtRange(range)}</span>{/if}
+		<div class="no-print ml-auto flex items-center gap-2" class:hidden={view !== 'overview'}>
 			<button type="button" class="btn btn-subtle btn-sm" onclick={reload} disabled={!history} title="Read the history from GitHub again">
 				<RefreshCw size={14} aria-hidden="true" /> Refresh
 			</button>
@@ -186,7 +193,7 @@
 	</div>
 
 	<!-- Filters -->
-	<div class="no-print flex flex-wrap items-center gap-2" role="toolbar" aria-label="Report filters">
+	<div class="no-print flex flex-wrap items-center gap-2" role="toolbar" aria-label="Report filters" class:hidden={view !== 'overview'}>
 		<label class="flex items-center gap-1.5 text-sm">
 			<span class="text-muted">Dates</span>
 			<select class="input h-8 py-0" value={rs.range} onchange={(e) => setRange(e.currentTarget.value as RangePreset)} data-testid="range-select">
@@ -217,6 +224,8 @@
 			</div>
 			<p class="mt-1 text-xs text-muted">{loaded} of {total || '?'} items</p>
 		</div>
+	{:else if view === 'dashboards'}
+		<Dashboards {space} items={all} {history} {me} admin={ctx.isAdmin} {now} />
 	{:else if summary}
 		<!-- Summary tiles -->
 		<ul class="grid grid-cols-2 gap-3 md:grid-cols-5" aria-label="Summary">
@@ -361,6 +370,20 @@
 </div>
 
 <style>
+	.view-tab {
+		padding: 4px 10px;
+		border-radius: var(--ba-radius-sm);
+		font-size: var(--ba-text-sm);
+		color: var(--ba-text-muted);
+	}
+	.view-tab:hover {
+		background: var(--ba-surface-hover);
+	}
+	.view-tab[aria-current='page'] {
+		background: var(--ba-accent-subtle);
+		color: var(--ba-accent-text);
+		font-weight: 600;
+	}
 	.tile {
 		display: flex;
 		flex-direction: column;

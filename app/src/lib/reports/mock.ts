@@ -2,7 +2,9 @@
 // Items are spread over the last 60 days, walk the status order up to where they are now, finish sprint 0
 // work inside sprint 0, and every fourth finished item is reopened once.
 import type { ItemHistory, ReportEvent } from '@boardapp/shared/reports/history';
-import type { MockServer } from '../mock/server';
+import type { Dashboard } from '@boardapp/shared';
+import { MAX_PRIVATE_DASHBOARDS } from '@boardapp/shared/reports/dashboards';
+import { MockError, type MockServer } from '../mock/server';
 
 const DAY = 86_400_000;
 const PAGE = 10;
@@ -58,5 +60,47 @@ export function installReportsMock(server: MockServer): void {
 		const from = Number(query.cursor ?? 0) || 0;
 		const next = from + PAGE;
 		return { items: all.slice(from, next), cursor: next < all.length ? String(next) : null, calls: Math.ceil(PAGE / 50) + 1 };
+	};
+	installDashboardsMock(server);
+}
+
+/** Private dashboards on the mock, kept in sessionStorage like the rest of the mock state. */
+const DASH_KEY = 'boardapp-mock-dashboards';
+function loadDash(): Record<string, Dashboard[]> {
+	try {
+		return JSON.parse(sessionStorage.getItem(DASH_KEY) ?? '{}') as Record<string, Dashboard[]>;
+	} catch {
+		return {};
+	}
+}
+function saveDash(all: Record<string, Dashboard[]>): void {
+	try {
+		sessionStorage.setItem(DASH_KEY, JSON.stringify(all));
+	} catch {
+		/* storage blocked: kept for this page only */
+	}
+}
+
+export function installDashboardsMock(server: MockServer): void {
+	const r = server.routes as unknown as R;
+	let mem: Record<string, Dashboard[]> | null = null;
+	const all = () => (mem ??= loadDash());
+	r['GET /spaces/:sid/dashboards'] = ({ params }) => ({ dashboards: structuredClone(all()[params.sid!] ?? []) });
+	r['PUT /spaces/:sid/dashboards/:did'] = ({ params, body }) => {
+		server.st(params.sid!);
+		const d = body as Dashboard;
+		if (d.id !== params.did) throw new MockError(400, 'invalid', 'The dashboard id does not match the path');
+		const list = all()[params.sid!] ?? [];
+		const i = list.findIndex((x) => x.id === d.id);
+		if (i < 0 && list.length >= MAX_PRIVATE_DASHBOARDS) throw new MockError(400, 'too_many', `You can keep up to ${MAX_PRIVATE_DASHBOARDS} private dashboards in a space`);
+		const next = i < 0 ? [...list, structuredClone(d)] : list.map((x) => (x.id === d.id ? structuredClone(d) : x));
+		all()[params.sid!] = next;
+		saveDash(all());
+		return structuredClone(d);
+	};
+	r['DELETE /spaces/:sid/dashboards/:did'] = ({ params }) => {
+		all()[params.sid!] = (all()[params.sid!] ?? []).filter((x) => x.id !== params.did);
+		saveDash(all());
+		return null;
 	};
 }

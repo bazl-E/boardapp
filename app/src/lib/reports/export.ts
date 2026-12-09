@@ -3,7 +3,20 @@ import type { Item, SpaceDetail } from '@boardapp/shared';
 import type { DateRange, FlowPoint, ItemFacts, SprintRow, StatusRow, WorkloadRow } from '@boardapp/shared/reports/aggregate';
 import { exportName, flowCsv, itemsCsv, sprintCsv, statusCsv, toCsv, workloadCsv } from '@boardapp/shared/reports/csv';
 import { burndownCsv, type Burndown } from '@boardapp/shared/reports/burndown';
+import { slug } from '@boardapp/shared/reports/widgets';
 import { strToU8, zipSync } from 'fflate';
+
+/** One widget's CSV file name inside a dashboard export. */
+export function widgetFileName(key: string, dashboard: string, index: number, title: string): string {
+	return `${key}-${slug(dashboard)}-${String(index + 1).padStart(2, '0')}-${slug(title)}.csv`;
+}
+
+/** Every widget of a dashboard as CSV files in one ZIP (the same table each widget shows). */
+export function dashboardZip(key: string, dashboard: string, views: { title: string; columns: string[]; rows: (string | number)[][] }[]): { name: string; bytes: Uint8Array } {
+	const files: Record<string, Uint8Array> = {};
+	views.forEach((v, i) => (files[widgetFileName(key, dashboard, i, v.title)] = strToU8('﻿' + toCsv([v.columns, ...v.rows]))));
+	return { name: `${key}-${slug(dashboard)}-dashboard.zip`, bytes: zipSync(files, { level: 6 }) };
+}
 
 export interface ExportInput {
 	key: string;

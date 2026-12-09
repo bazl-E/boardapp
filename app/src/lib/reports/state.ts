@@ -76,3 +76,22 @@ export function statusColors(statuses: { id: string; color: string }[]): Map<str
 	out.set('@none', 'var(--ba-border-input)');
 	return out;
 }
+
+/** The choices each report filter chip offers, from the space and its items. */
+export function filterOptions(
+	space: { sprints: { id: string; title: string }[]; statuses: { id: string; name: string }[]; priorities: { id: string; name: string }[] } | null,
+	items: { type: string | null; assignees: { login: string }[]; labels: { name: string }[] }[]
+): Record<FilterKey, { value: string; label: string }[]> {
+	const people = [...new Set(items.flatMap((i) => i.assignees.map((a) => a.login)))].sort();
+	return {
+		sprint: [...(space?.sprints ?? []).map((s) => ({ value: s.id, label: s.title })), { value: '@none', label: 'No sprint' }],
+		type: [...new Set(items.map((i) => i.type).filter((t): t is string => !!t))].sort().map((t) => ({ value: t, label: t })),
+		assignee: [{ value: '@me', label: 'Current user' }, { value: '@none', label: 'Unassigned' }, ...people.map((p) => ({ value: p, label: p }))],
+		status: (space?.statuses ?? []).map((s) => ({ value: s.id, label: s.name })),
+		priority: [...(space?.priorities ?? []).map((p) => ({ value: p.id, label: p.name })), { value: '@none', label: 'No priority' }],
+		label: [...new Set(items.flatMap((i) => i.labels.map((l) => l.name)))].sort().map((l) => ({ value: l, label: l }))
+	};
+}
+
+/** A fixed color per series position, for charts whose series are not statuses. */
+export const SERIES_COLORS = ['var(--ba-accent)', 'var(--ba-success)', 'var(--ba-type-epic)', 'var(--ba-warning)', 'var(--ba-priority-high)', 'var(--ba-priority-low)', 'var(--ba-danger)'];

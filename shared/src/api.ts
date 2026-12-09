@@ -24,6 +24,7 @@ import {
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
 import { CustomField } from './domain';
 import { reportRouteShapes } from './reports/history';
+import { dashboardRouteShapes } from './reports/dashboards';
 import { emailRouteShapes } from './email';
 
 /**
@@ -424,6 +425,7 @@ export const routes = {
 	'GET /spaces/:sid/live': r({ params: Sid, response: z.null() }), // WebSocket upgrade; messages are LiveHint
 	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) }),
 	...reportRouteShapes,
+	...dashboardRouteShapes,
 	...emailRouteShapes
 } as const;
 
