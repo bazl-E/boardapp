@@ -6,7 +6,8 @@
 	const tabs = $derived([
 		{ href: `/s/${spaceKey}/settings/board`, label: 'Board' },
 		{ href: `/s/${spaceKey}/settings/priorities`, label: 'Priorities' },
-		{ href: `/s/${spaceKey}/settings/labels`, label: 'Labels' }
+		{ href: `/s/${spaceKey}/settings/labels`, label: 'Labels' },
+		{ href: `/s/${spaceKey}/settings/workflow`, label: 'Workflow' }
 	]);
 </script>
 

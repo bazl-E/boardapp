@@ -2,6 +2,8 @@
 import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User, Version } from '@boardapp/shared';
 import { compileQuery, parseQuery } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
+import { isMoveAllowed } from '@boardapp/shared/workflow';
+import { workflowBlocked } from './workflow';
 import { MockNotifications, seedNotifications } from './notifications';
 import { LABELS, ME, PRIORITIES, REPOS, SPACE, SPRINTS, STATUSES, USERS, seedComments, seedConfig, seedItems, type MockItem } from './seed';
 
@@ -164,6 +166,7 @@ export class MockServer {
 	}
 	setStatus(s: SpaceState, it: MockItem, statusId: string | null, actor: User = ME) {
 		if (statusId && !s.statuses.some((x) => x.id === statusId)) throw new MockError(400, 'invalid', 'Unknown status');
+		if (statusId && actor.login === ME.login && !isMoveAllowed(s.config, it.type, it.statusId, statusId)) throw workflowBlocked(s, it.statusId, statusId);
 		if (it.statusId !== statusId) it.timeline.push({ at: nowIso(), actor, from: it.statusId, to: statusId });
 		const changed = it.statusId !== statusId;
 		it.statusId = statusId;

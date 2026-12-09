@@ -1,4 +1,6 @@
 import { DOCS } from '../gql-docs';
+import { pruneWorkflow } from '@boardapp/shared/workflow';
+import { transitionError } from '../workflowGuard';
 import { decodeConfig, defaultConfig, hasConfigBlock, assertRev, ConfigError } from '@boardapp/shared/config';
 import type { Label, SpaceConfig, StatusCategory } from '@boardapp/shared/domain';
 import { buildSelectOptions, FieldOptionsError, type DesiredOption, type OptionColor, type SelectOption } from '@boardapp/shared/fieldOptions';
@@ -385,6 +387,8 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 		const to = body.moves[d];
 		if (!to) throw new HttpError(400, 'move_required', `Status "${cur.find((o) => o.id === d)!.name}" has to name a status to move its items to`, undefined, { optionId: d });
 		if (!keep.has(to)) throw invalid(`moveTo ${to} must be a status that is kept`);
+		const blocked = transitionError(s, null, d, to);
+		if (blocked) throw blocked;
 	}
 	let options;
 	try {
@@ -446,8 +450,10 @@ implement('PUT /spaces/:sid/statuses', async (c, { params, body, session }) => {
 			const mapped = new Set(b.columns.flatMap((col) => col.statuses));
 			for (const o of newOpts) if (!mapped.has(o.id) && !cur.some((x) => x.id === o.id)) b.columns.push({ name: o.name, statuses: [o.id], min: null, max: null });
 		}
-		cfg.workflow.transitions = cfg.workflow.transitions.filter((t) => valid.has(t.from) && valid.has(t.to));
-		cfg.workflow.global = cfg.workflow.global.filter((x) => valid.has(x));
+		const pruned = pruneWorkflow(cfg.workflow, valid);
+		cfg.workflow.transitions = pruned.transitions;
+		cfg.workflow.global = pruned.global;
+		if (cfg.workflow.byType) for (const [k, r] of Object.entries(cfg.workflow.byType)) cfg.workflow.byType[k] = pruneWorkflow(r, valid);
 		return cfg;
 	});
 	return { statuses: statuses(s), pendingMoves: 0, cursor: null };

@@ -1,0 +1,63 @@
+// Space settings round 3: workflow editor and enforcement, space details, fields, automation, import, shell.
+import type { Page } from '@playwright/test';
+import { test, expect, mockConfig, SPACE, SID } from './fixtures';
+
+const saveButton = (page: Page) => page.getByRole('button', { name: 'Save changes' });
+
+/** Call a mock route directly as the signed-in user; returns the error code or 'ok'. */
+async function mockCall(page: Page, route: string, params: Record<string, string>, body: unknown) {
+	return page.evaluate(
+		([route, params, body]) => {
+			const m = (window as unknown as { __mock: { routes: Record<string, (r: unknown) => unknown> } }).__mock;
+			try {
+				m.routes[route as string]!({ params, query: {}, body });
+				return 'ok';
+			} catch (e) {
+				return (e as { code?: string }).code ?? String(e);
+			}
+		},
+		[route, params, body] as const
+	);
+}
+
+async function todoItemId(page: Page) {
+	return page.evaluate((sid) => {
+		const m = (window as unknown as { __mock: { spaces: Map<string, { items: { id: string; statusId: string | null }[] }> } }).__mock;
+		return m.spaces.get(sid)!.items.find((x) => x.statusId === 'st_todo')!.id;
+	}, SID);
+}
+
+test.describe('SP3 workflow', () => {
+	test('SP3-W1 a restricted workflow is saved and the server refuses moves it does not list', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/workflow`);
+		await expect(page.getByRole('heading', { level: 1, name: 'Workflow' })).toBeVisible();
+		await page.getByLabel('Restricted: only listed moves').check();
+		await page.getByRole('checkbox', { name: 'To Do to In Progress', exact: true }).check();
+		await page.getByRole('checkbox', { name: 'Any status to Done', exact: true }).check();
+		// A global target ticks (and locks) every row's cell for it.
+		await expect(page.getByRole('checkbox', { name: 'In Review to Done', exact: true })).toBeChecked();
+		await saveButton(page).click();
+		await expect(page.getByText('Workflow saved')).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.workflow.mode).toBe('restricted');
+		expect(config.workflow.transitions).toEqual([{ from: 'st_todo', to: 'st_prog' }]);
+		expect(config.workflow.global).toEqual(['st_done']);
+
+		const iid = await todoItemId(page);
+		expect(await mockCall(page, 'PATCH /items/:iid/fields', { iid }, { sid: SID, field: 'status', value: 'st_review' })).toBe('workflow_blocked');
+		expect(await mockCall(page, 'PATCH /items/:iid/fields', { iid }, { sid: SID, field: 'status', value: 'st_prog' })).toBe('ok');
+		expect(await mockCall(page, 'PATCH /items/:iid/fields', { iid }, { sid: SID, field: 'status', value: 'st_done' })).toBe('ok');
+	});
+
+	test('SP3-W2 a work type can have its own workflow', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/workflow`);
+		await page.getByLabel('Add a workflow for a work type').selectOption({ label: 'Bug' });
+		await expect(page.getByLabel('Applies to')).toHaveValue('Bug');
+		await page.getByLabel('Restricted: only listed moves').check();
+		await saveButton(page).click();
+		await expect(page.getByText('Workflow saved')).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.workflow.mode).toBe('free');
+		expect(config.workflow.byType.Bug.mode).toBe('restricted');
+	});
+});
