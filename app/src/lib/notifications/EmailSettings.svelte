@@ -2,9 +2,9 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { EMAIL_EVENTS, EMAIL_RE, type EmailEvent, type EmailSettings } from '@boardapp/shared/email';
-	import { api } from '$lib/api';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { api } from '#lib/api.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { browserTimeZone, hourLabel, WEEKDAYS } from './email';
 
 	const qc = useQueryClient();

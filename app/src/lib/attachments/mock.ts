@@ -1,12 +1,12 @@
 import { blockedReason, limitForName, safeFileName, sniffBlocked, toAttachment, type Attachment } from '@boardapp/shared/attachments';
-import { MockError } from '../mock/server';
+import { MockError } from '../mock/mockServer';
 import { setUploadTransport, type UploadTransport } from './upload';
 import { setLocalFileReader } from './zip/build';
 
 /**
  * Attachments in mock mode (`?mock=1`). Wire it up next to the MockServer:
  *
- *   import { installAttachmentMock } from '$lib/attachments/mock';
+ *   import { installAttachmentMock } from '#lib/attachments/mock.js';
  *   if (mockServer) installAttachmentMock(mockServer);
  *
  * It adds the attachment routes to `server.routes` (list, delete, and a JSON upload stub) and swaps the upload

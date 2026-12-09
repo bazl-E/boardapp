@@ -1,7 +1,7 @@
 // Jira-style links: /browse/APP-123 (or APP-web-123) opens the item page; signed out, it goes to sign-in and back.
 import { redirect } from '@sveltejs/kit';
-import { api } from '$lib/api';
-import { commentAnchor, resolveBrowse } from '$lib/share/links';
+import { api } from '#lib/api.js';
+import { commentAnchor, resolveBrowse } from '#lib/share/links.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ params }) => {

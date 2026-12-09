@@ -2,10 +2,10 @@
 <script lang="ts">
 	import type { Item, SpaceDetail, Sprint } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { runBatch, type BatchProgress } from '$lib/batch';
-	import { errorText, toast } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { runBatch, type BatchProgress } from '#lib/batch.js';
+	import { errorText, toast } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { afterSprintChange } from './refresh';
 
 	let { open = $bindable(false), sid, space, sprint, items }: { open?: boolean; sid: string; space: SpaceDetail; sprint: Sprint; items: Item[] } = $props();

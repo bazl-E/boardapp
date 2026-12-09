@@ -1,6 +1,6 @@
 import type { CustomField } from '@boardapp/shared';
 import { componentAssignee } from '@boardapp/shared/componentLead';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 
 /**
  * Custom fields in mock mode: every space has two GitHub Project fields it did not create ("Environment", a text

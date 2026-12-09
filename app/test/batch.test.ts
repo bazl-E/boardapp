@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApiClient, type Item } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockError, MockServer } from '../src/lib/mock/server';
+import { MockError, MockServer } from '../src/lib/mock/mockServer';
 
 const server = new MockServer();
 vi.mock('../src/lib/api', () => ({ api: createApiClient(createMockFetch(server, { latency: 0 })) }));

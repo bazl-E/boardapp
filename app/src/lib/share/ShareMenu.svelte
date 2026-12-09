@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 	import { Link2, Copy, FileText, ExternalLink, Share2, UserPlus } from '@lucide/svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import { toast } from '$lib/toast.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import { toast } from '#lib/toast.svelte.js';
 	import { browseUrl, copyText, githubIssueUrl, markdownLink } from './links';
 
 	let {

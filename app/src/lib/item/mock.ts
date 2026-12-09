@@ -1,5 +1,5 @@
 import type { Comment } from '@boardapp/shared';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from './mock-custom';
 import { installArchiveMock } from './mock-archive';
 import { installSocialMock } from './mock-social';

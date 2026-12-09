@@ -1,5 +1,5 @@
 import type { McpAuditView, McpGrantView } from '@boardapp/shared/mcp/types';
-import { MOCK } from '$lib/api';
+import { MOCK } from '#lib/api.js';
 
 /**
  * Connected apps (AI assistants connected over MCP, replica/mcp.md). These two calls are outside the

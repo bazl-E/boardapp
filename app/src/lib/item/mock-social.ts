@@ -1,5 +1,5 @@
 import type { User } from '@boardapp/shared';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 import { ME, USERS } from '../mock/seed';
 
 type Route = (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown;

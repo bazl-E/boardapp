@@ -1,6 +1,6 @@
 <!-- S16: list view. A table of the space's items with a column chooser, sorting, inline edits and bulk actions. -->
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Item } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -8,25 +8,25 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { fmtDate, timeAgo } from '$lib/board';
-	import { decodeFilter } from '$lib/filterUrl';
-	import { applyFilter } from '$lib/filters/apply';
-	import FilterBar from '$lib/filters/FilterBar.svelte';
-	import BulkBar from '$lib/backlog/BulkBar.svelte';
-	import ItemPanel from '$lib/item/ItemPanel.svelte';
-	import { moveItem, patchItem, setField, usersFor } from '$lib/item/actions';
-	import { COLUMNS, encodeSort, loadColumns, makeComparator, nextSort, parseSort, rangeIds, toggleColumn, type ColumnId } from '$lib/list/columns';
-	import { GROUP_BYS, canRank, groupRows, isDone, moveColumn, nestChildren, rankMove, rowsAsText, type GroupBy } from '$lib/list/view';
-	import { newRequestId, qk, replaceItem } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { getSpaceCtx, openCreate, ui } from '$lib/ui.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import LabelChip from '$lib/ui/LabelChip.svelte';
+	import { api } from '#lib/api.js';
+	import { fmtDate, timeAgo } from '#lib/board.js';
+	import { decodeFilter } from '#lib/filterUrl.js';
+	import { applyFilter } from '#lib/filters/apply.js';
+	import FilterBar from '#lib/filters/FilterBar.svelte';
+	import BulkBar from '#lib/backlog/BulkBar.svelte';
+	import ItemPanel from '#lib/item/ItemPanel.svelte';
+	import { moveItem, patchItem, setField, usersFor } from '#lib/item/actions.js';
+	import { COLUMNS, encodeSort, loadColumns, makeComparator, nextSort, parseSort, rangeIds, toggleColumn, type ColumnId } from '#lib/list/columns.js';
+	import { GROUP_BYS, canRank, groupRows, isDone, moveColumn, nestChildren, rankMove, rowsAsText, type GroupBy } from '#lib/list/view.js';
+	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { getSpaceCtx, openCreate, ui } from '#lib/ui.svelte.js';
+	import Menu from '#lib/ui/Menu.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import LabelChip from '#lib/ui/LabelChip.svelte';
 	import { ArrowDown, ArrowUp, Columns3, Copy, Flag, Plus } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -47,7 +47,7 @@
 		const sp = new URLSearchParams(page.url.search);
 		if (v) sp.set(k, v);
 		else sp.delete(k);
-		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+		goto(`?${sp}`, { replace: true, reset: false });
 	}
 	const rows = $derived([...applyFilter(all, filter, space, me)].filter((i) => !hideDone || !isDone(i, space)).sort(makeComparator(sort, space, titles)));
 	const display = $derived.by(() => {
@@ -166,7 +166,7 @@
 		const next = encodeSort(nextSort(sort, col));
 		if (next) sp.set('sort', next);
 		else sp.delete('sort');
-		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+		goto(`?${sp}`, { replace: true, reset: false });
 	}
 
 	/* selection */
@@ -200,13 +200,13 @@
 		e.preventDefault();
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 	function closePanel() {
 		const sp = new URLSearchParams(page.url.search);
 		sp.delete('item');
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });
 	}
 
 	/* inline edit */
@@ -269,7 +269,7 @@
 				e.preventDefault();
 				const sp = new URLSearchParams(page.url.search);
 				sp.set('item', String(it.number));
-				goto(`?${sp}`, { noScroll: true, keepFocus: true });
+				goto(`?${sp}`, { reset: false });
 			}
 		} else if (e.key === ' ' && e.target === e.currentTarget) {
 			e.preventDefault();

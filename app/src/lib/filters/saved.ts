@@ -14,7 +14,7 @@ export function isBoardFilter(f: Pick<SavedFilter, 'query'>): boolean {
 }
 
 /** The board filter part of a URL search string (only filter params, no `item`, `sort` or lanes). */
-export function boardFilterQuery(search: URLSearchParams): string {
+export function boardFilterQuery(search: Pick<URLSearchParams, 'get'>): string {
 	const out = new URLSearchParams();
 	for (const p of FILTER_PARAMS) {
 		const v = search.get(p);

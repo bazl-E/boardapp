@@ -1,7 +1,7 @@
 import type { ItemDetail } from '@boardapp/shared';
 import type { QueryClient } from '@tanstack/svelte-query';
-import { api } from '$lib/api';
-import { qk } from '$lib/queries';
+import { api } from '#lib/api.js';
+import { qk } from '#lib/queries.js';
 import { reverseKind, withRel, type RelKind } from './webLinks';
 
 /**

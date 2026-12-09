@@ -1,5 +1,5 @@
 import type { Item, ItemDetail } from '@boardapp/shared';
-import { api } from '$lib/api';
+import { api } from '#lib/api.js';
 import { copyBody, type CopyParts } from './copyItem';
 
 export { ALL_PARTS, copyBody, rankTarget, type CopyParts } from './copyItem';

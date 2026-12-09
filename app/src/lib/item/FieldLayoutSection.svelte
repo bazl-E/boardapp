@@ -4,9 +4,9 @@
 	import type { SpaceConfig, SpaceDetail } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { ArrowDown, ArrowUp } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { fieldLabel, layoutFor, moveField, orderedFields, type FieldId } from './fieldLayout';
 
 	let { space, admin, typeNames }: { space: SpaceDetail; admin: boolean; typeNames: string[] } = $props();

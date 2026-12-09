@@ -1,6 +1,6 @@
 // Mock routes for the space settings screens added in feature round 3 (space removal, fields, import).
 import type { CustomField } from '@boardapp/shared';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from '../item/mock-custom';
 import { ME } from '../mock/seed';
 

@@ -4,17 +4,17 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { fetchAllItems, fetchSpace, qk } from '$lib/queries';
-	import { connectLive, type LiveStatus } from '$lib/live';
-	import { refreshItems } from '$lib/liveSync';
-	import { startChangePoll } from '$lib/changePoll';
-	import { setSpaceCtx, ui } from '$lib/ui.svelte';
-	import { toast } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { fetchAllItems, fetchSpace, qk } from '#lib/queries.js';
+	import { connectLive, type LiveStatus } from '#lib/live.js';
+	import { refreshItems } from '#lib/liveSync.js';
+	import { startChangePoll } from '#lib/changePoll.js';
+	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import { boardTabLabel, TAB_LABELS, visibleTabs } from '$lib/settings/tabs';
-	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
+	import Menu from '#lib/ui/Menu.svelte';
+	import { boardTabLabel, TAB_LABELS, visibleTabs } from '#lib/settings/tabs.js';
+	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '#lib/filters/saved.js';
 
 	let { children } = $props();
 	const qc = useQueryClient();

@@ -1,4 +1,4 @@
-import { api, MOCK } from '$lib/api';
+import { api, MOCK } from '#lib/api.js';
 
 /** Browser side of Web Push: service worker, subscribe and unsubscribe. */
 

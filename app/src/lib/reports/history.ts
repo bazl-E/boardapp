@@ -1,6 +1,6 @@
 // Loads the space's history for the Reports tab, page by page, and keeps it for the rest of the session.
 import type { ItemHistory } from '@boardapp/shared/reports/history';
-import { api, mockServer } from '$lib/api';
+import { api, mockServer } from '#lib/api.js';
 import { installReportsMock } from './mock';
 
 if (mockServer) installReportsMock(mockServer);

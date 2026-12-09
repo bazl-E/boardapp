@@ -2,23 +2,23 @@
 <script lang="ts">
 	import type { Board, StatusCategory, StatusOption } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import QueryInput from '$lib/query/QueryInput.svelte';
-	import { completionContext, queryProblem } from '$lib/query/context';
+	import QueryInput from '#lib/query/QueryInput.svelte';
+	import { completionContext, queryProblem } from '#lib/query/context.js';
 	import { tick, untrack } from 'svelte';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
-	import { api, ApiRequestError } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
+	import { api, ApiRequestError } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 	import { GripVertical, Lock, Plus, Trash2 } from '@lucide/svelte';
-	import { CARD_FIELDS, COLOR_BY, customCardId } from '$lib/board/cards';
-	import { copyBoardTo } from '$lib/board/copy';
+	import { CARD_FIELDS, COLOR_BY, customCardId } from '#lib/board/cards.js';
+	import { copyBoardTo } from '#lib/board/copy.js';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
-	import { isBoardFilter, savedFiltersKey } from '$lib/filters/saved';
-	import { fetchSpace } from '$lib/queries';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { isBoardFilter, savedFiltersKey } from '#lib/filters/saved.js';
+	import { fetchSpace } from '#lib/queries.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { DEFAULT_WEEKDAYS, WEEKDAY_NAMES, parseDates } from '@boardapp/shared/reports/workdays';
 
 	const ctx = getSpaceCtx();

@@ -9,15 +9,15 @@
 	import { isFieldLabel } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { SvelteSet } from 'svelte/reactivity';
-	import { api, mockServer } from '$lib/api';
-	import { runBatch, type BatchProgress } from '$lib/batch';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { api, mockServer } from '#lib/api.js';
+	import { runBatch, type BatchProgress } from '#lib/batch.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { moveOps, moveSummary, planBulkEdit, planOps, sendToOps, writableRepos, type BulkField, type BulkMode } from './bulk';
 	import { installMoveMock } from './mock-move';
-	import { scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
+	import { scopeChangeWarning, sortOpenSprints } from '#lib/sprint/order.js';
 	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
 
 	let {

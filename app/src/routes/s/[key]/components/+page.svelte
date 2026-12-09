@@ -2,14 +2,14 @@
 <script lang="ts">
 	import type { Component } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { componentCounts } from '$lib/releases/progress';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { componentCounts } from '#lib/releases/progress.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
 	import { Ellipsis, Lock, Plus, Puzzle } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();

@@ -3,9 +3,9 @@
 <script lang="ts">
 	import { ISSUE_TYPE_COLORS, type IssueTypeColor, type OrgWorkType } from '@boardapp/shared/orgTypes';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { Building2, Lock } from '@lucide/svelte';
 
 	let { sid }: { sid: string } = $props();

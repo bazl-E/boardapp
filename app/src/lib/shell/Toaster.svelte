@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dismiss, toasts } from '$lib/toast.svelte';
+	import { dismiss, toasts } from '#lib/toast.svelte.js';
 	import { CircleAlert, CircleCheck, Info, X } from '@lucide/svelte';
 </script>
 

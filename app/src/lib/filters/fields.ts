@@ -1,5 +1,5 @@
 import type { Item, SpaceDetail } from '@boardapp/shared';
-import type { UrlFilter } from '$lib/filterUrl';
+import type { UrlFilter } from '#lib/filterUrl.js';
 
 /**
  * Fields of the Filter popover's Basic tab. Space is always pinned at the top; the rest are chosen,

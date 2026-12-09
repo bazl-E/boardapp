@@ -2,10 +2,10 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
-	import { api, ApiRequestError } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { KEY_RE, suggestKey } from '$lib/board';
-	import { ui } from '$lib/ui.svelte';
+	import { api, ApiRequestError } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { KEY_RE, suggestKey } from '#lib/board.js';
+	import { ui } from '#lib/ui.svelte.js';
 	import { BUILT_IN_TEMPLATES } from '@boardapp/shared/templates';
 	import { Bug, Check, CircleAlert, Kanban, LayoutTemplate, LoaderCircle, Lock, Repeat } from '@lucide/svelte';
 

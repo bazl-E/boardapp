@@ -3,11 +3,11 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
 	import type { Notification } from '@boardapp/shared';
-	import { api } from '$lib/api';
-	import { timeAgo } from '$lib/board';
-	import { NOTIFY_EVENT } from '$lib/mock/notifications';
-	import { toastError } from '$lib/toast.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
+	import { api } from '#lib/api.js';
+	import { timeAgo } from '#lib/board.js';
+	import { NOTIFY_EVENT } from '#lib/mock/notifications.js';
+	import { toastError } from '#lib/toast.svelte.js';
+	import Menu from '#lib/ui/Menu.svelte';
 	import { notificationLink, notificationsKey } from './link';
 	import { INBOX_TABS, emptyInboxText, filterInbox, loadInboxView, saveInboxView, unreadByTab, type InboxTab } from './inbox';
 	import { ArrowRightLeft, AtSign, Bell, CalendarCheck, Rocket, Flag, MessageSquare, PlusSquare, Settings, UserMinus, UserPlus, Layers } from '@lucide/svelte';

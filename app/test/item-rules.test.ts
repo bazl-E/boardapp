@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient, type Item, type ItemRef } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 import { installItemMock } from '../src/lib/item/mock';
 import { CHILD_COLUMNS, childColumnsKey, childRows, doneCount, loadChildColumns, sortChildren, toggleChildColumn } from '../src/lib/item/childTable';
 import { moveTargets, roleFor } from '../src/lib/item/moveRules';

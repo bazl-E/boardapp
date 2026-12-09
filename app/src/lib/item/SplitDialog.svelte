@@ -1,7 +1,7 @@
 <!-- Split a work item: a new item that copies the chosen fields, related to this one, in the sprint you pick. -->
 <script lang="ts">
 	import type { Item, ItemDetail, SpaceDetail } from '@boardapp/shared';
-	import Modal from '$lib/ui/Modal.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { copyItem, type CopyParts } from './itemOps';
 
 	let { open = $bindable(false), sid, space, item, ondone }: { open?: boolean; sid: string; space: SpaceDetail; item: Item & Partial<Pick<ItemDetail, 'body'>>; ondone: (created: Item) => void } = $props();

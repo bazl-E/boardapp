@@ -7,7 +7,7 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
 	import { ChevronLeft, ChevronRight, Download, ExternalLink, File as FileIcon, FileText, Maximize2, Minimize2, Play, X, ZoomIn, ZoomOut } from '@lucide/svelte';
-	import { formatBytes } from '$lib/attachments/upload';
+	import { formatBytes } from '#lib/attachments/upload.js';
 	import VideoPlayer from './VideoPlayer.svelte';
 	import { claimHost, closeMedia, viewer } from './viewer.svelte';
 	import { clampPan, downloadUrl, fitScale, keyAction, MAX_ZOOM, MIN_ZOOM, stepZoom, wheelFactor, wrap, zoomAt, zoomLabel, type View } from './media';

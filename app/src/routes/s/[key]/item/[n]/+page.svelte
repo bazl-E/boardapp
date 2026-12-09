@@ -2,10 +2,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import ItemView from '$lib/item/ItemView.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import ItemView from '#lib/item/ItemView.svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();

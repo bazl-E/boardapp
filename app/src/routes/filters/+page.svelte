@@ -2,14 +2,14 @@
 <script lang="ts">
 	import { ApiRequestError, type SavedFilter, type SpaceDetail } from '@boardapp/shared';
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { fetchSpace, qk } from '$lib/queries';
-	import { addShared, copyName, removeShared, shareable, type SharedFilter } from '$lib/filters/shared';
-	import { ui } from '$lib/ui.svelte';
-	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import FilterSubscribeButton from '$lib/notifications/FilterSubscribeButton.svelte';
+	import { api } from '#lib/api.js';
+	import { fetchSpace, qk } from '#lib/queries.js';
+	import { addShared, copyName, removeShared, shareable, type SharedFilter } from '#lib/filters/shared.js';
+	import { ui } from '#lib/ui.svelte.js';
+	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '#lib/filters/saved.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import FilterSubscribeButton from '#lib/notifications/FilterSubscribeButton.svelte';
 	import { Columns3, Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 

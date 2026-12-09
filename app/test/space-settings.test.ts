@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 import { seedConfig } from '../src/lib/mock/seed';
 import { installSpaceMock } from '../src/lib/settings/mock';
 import { boardTabLabel, visibleTabs } from '../src/lib/settings/tabs';

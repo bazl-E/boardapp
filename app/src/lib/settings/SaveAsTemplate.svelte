@@ -2,9 +2,9 @@
      personal template that the create space flow offers. Automation is never part of a template. -->
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { api } from '#lib/api.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { Trash2 } from '@lucide/svelte';
 
 	let { sid, spaceName }: { sid: string; spaceName: string } = $props();

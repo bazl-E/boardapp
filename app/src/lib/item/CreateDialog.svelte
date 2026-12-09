@@ -1,21 +1,21 @@
 <!-- S12: create a work item. Full form in Jira's order: Space, Work type, Status, Summary, Description, then the details. -->
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { FieldWrite, Item } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { fetchSpace, newRequestId, qk, replaceItem } from '$lib/queries';
-	import { ui } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import LabelPicker from '$lib/ui/LabelPicker.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { api } from '#lib/api.js';
+	import { fetchSpace, newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { ui } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import LabelPicker from '#lib/ui/LabelPicker.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
 	import { goto } from '$app/navigation';
-	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
-	import { attachmentsKey, formatBytes, uploadFiles } from '$lib/attachments/upload';
+	import AttachmentDropzone from '#lib/attachments/AttachmentDropzone.svelte';
+	import { attachmentsKey, formatBytes, uploadFiles } from '#lib/attachments/upload.js';
 	import { Paperclip, X } from '@lucide/svelte';
 
 	const qc = useQueryClient();

@@ -2,7 +2,7 @@
 // around the mock's status writes (PATCH fields, rank, batch). The mover is the signed-in mock user.
 import type { TransitionInput } from '@boardapp/shared/workflow';
 import { checkMove, repoRole } from '@boardapp/shared/workflow';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 import { ME, type MockItem } from '../mock/seed';
 
 type Space = ReturnType<MockServer['st']>;

@@ -3,11 +3,11 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { openCreate, ui } from '$lib/ui.svelte';
-	import { savedFilterHref, savedFiltersKey } from '$lib/filters/saved';
-	import { toast } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { openCreate, ui } from '#lib/ui.svelte.js';
+	import { savedFilterHref, savedFiltersKey } from '#lib/filters/saved.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { paletteEntries, type PaletteEntry } from './palette';
 	import { setShortcutsEnabled, shortcuts } from './shortcuts.svelte';
 

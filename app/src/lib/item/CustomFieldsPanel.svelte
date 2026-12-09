@@ -4,9 +4,9 @@
 	import type { CustomField, Item, ItemDetail } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ChevronDown } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { qk, replaceItem } from '$lib/queries';
-	import { toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk, replaceItem } from '#lib/queries.js';
+	import { toastError } from '#lib/toast.svelte.js';
 
 	let { sid, item, canEdit, hide = [] }: { sid: string; item: Item; canEdit: boolean; hide?: string[] } = $props();
 

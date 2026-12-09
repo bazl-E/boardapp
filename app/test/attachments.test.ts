@@ -5,7 +5,7 @@ import { filesFromTransfer, insertAtCursor, insertUploads, placeholderFor, repla
 import { DragTracker, dragHasFiles, droppedFiles } from '../src/lib/attachments/dropzone';
 import { installAttachmentMock } from '../src/lib/attachments/mock';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const png = (name = 'shot.png') => new File([PNG], name, { type: 'image/png' });

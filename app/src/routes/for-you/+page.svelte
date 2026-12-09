@@ -3,13 +3,13 @@
 	import type { Item } from '@boardapp/shared';
 	type SearchResult = { spaceId: string; spaceKey: string; item: Item };
 	import { createQuery } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { timeAgo } from '$lib/board';
-	import { savedFilterHref, savedFiltersKey } from '$lib/filters/saved';
-	import { RECENT_EVENT, clearRecentViews, keysQuery, recentViews, type RecentView } from '$lib/foryou/recent';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { timeAgo } from '#lib/board.js';
+	import { savedFilterHref, savedFiltersKey } from '#lib/filters/saved.js';
+	import { RECENT_EVENT, clearRecentViews, keysQuery, recentViews, type RecentView } from '#lib/foryou/recent.js';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
 	import { Eye, History, Star, UserCheck } from '@lucide/svelte';
 
 	const ASSIGNED_Q = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC';

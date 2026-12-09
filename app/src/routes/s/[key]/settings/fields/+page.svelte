@@ -3,15 +3,15 @@
 <script lang="ts">
 	import type { CustomField } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { Lock, Plus, Trash2, X } from '@lucide/svelte';
-	import FieldLayoutSection from '$lib/item/FieldLayoutSection.svelte';
-	import OrgWorkTypes from '$lib/settings/OrgWorkTypes.svelte';
+	import FieldLayoutSection from '#lib/item/FieldLayoutSection.svelte';
+	import OrgWorkTypes from '#lib/settings/OrgWorkTypes.svelte';
 
 	const TYPES = [
 		{ id: 'TEXT', label: 'Text' },

@@ -3,9 +3,9 @@
 	import type { ItemDetail } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { ExternalLink, Plus, X } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toastError } from '#lib/toast.svelte.js';
 	import { parseWebLinks, validUrl, withWebLinks, type WebLink } from './webLinks';
 
 	let { sid, item, canEdit }: { sid: string; item: ItemDetail; canEdit: boolean } = $props();

@@ -1,6 +1,6 @@
 import { createApiClient } from '@boardapp/shared/api';
 import { createMockFetch } from './mock/fetch';
-import { MockServer } from './mock/server';
+import { MockServer } from './mock/mockServer';
 import { installAttachmentMock } from './attachments/mock';
 import { installItemMock } from './item/mock';
 import { installSpaceMock } from './settings/mock';

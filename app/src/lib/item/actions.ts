@@ -1,13 +1,13 @@
 import type { FieldWrite, Item, ItemDetail, SpaceDetail, User } from '@boardapp/shared';
 import type { TransitionInput } from '@boardapp/shared/workflow';
-import { toast } from '$lib/toast.svelte';
-import { ui } from '$lib/ui.svelte';
+import { toast } from '#lib/toast.svelte.js';
+import { ui } from '#lib/ui.svelte.js';
 import { membersFor, prepareMove } from './transition';
 import type { QueryClient } from '@tanstack/svelte-query';
-import { api } from '$lib/api';
-import { optimisticItem } from '$lib/optimistic';
-import { qk, replaceItem } from '$lib/queries';
-import { toastError } from '$lib/toast.svelte';
+import { api } from '#lib/api.js';
+import { optimisticItem } from '#lib/optimistic.js';
+import { qk, replaceItem } from '#lib/queries.js';
+import { toastError } from '#lib/toast.svelte.js';
 
 const fieldKey: Record<FieldWrite['field'], keyof Item> = { status: 'statusId', priority: 'priorityId', sprint: 'sprintId', points: 'points', due: 'dueDate' };
 

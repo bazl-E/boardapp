@@ -1,6 +1,6 @@
 <!--
 	Attachments of a work item: image thumbnails, inline video player, file chips; images and video open in the
-	shared MediaViewer ($lib/media). Writers can delete. Uploads started with `upload(files)`
+	shared MediaViewer (#lib/media). Writers can delete. Uploads started with `upload(files)`
 	(bind:this) show progress rows until they finish.
 
 	<AttachmentList bind:this={attachments} itemId={item.id} sid={ctx.sid} canWrite={canWrite} onuploaded={(a) => ...} />
@@ -10,14 +10,14 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { Download, File as FileIcon, FileInput, LayoutGrid, List, Paperclip, Play, Trash2 } from '@lucide/svelte';
 	import DownloadAllButton from './zip/DownloadAllButton.svelte';
-	import { forgetCover } from '$lib/board/covers';
+	import { forgetCover } from '#lib/board/covers.js';
 	import { itemKeyFromPath } from './zip/index';
-	import { qk } from '$lib/queries';
-	import { api } from '$lib/api';
-	import MediaViewer from '$lib/media/MediaViewer.svelte';
-	import { closeMedia, mediaOf, openMedia, viewer } from '$lib/media/viewer.svelte';
-	import { toast } from '$lib/toast.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { qk } from '#lib/queries.js';
+	import { api } from '#lib/api.js';
+	import MediaViewer from '#lib/media/MediaViewer.svelte';
+	import { closeMedia, mediaOf, openMedia, viewer } from '#lib/media/viewer.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { attachmentsKey, formatBytes, uploadFiles } from './upload';
 
 	let {

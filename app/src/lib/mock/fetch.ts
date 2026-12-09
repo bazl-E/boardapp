@@ -1,5 +1,5 @@
 import { routes } from '@boardapp/shared';
-import { MockError, MockServer } from './server';
+import { MockError, MockServer } from './mockServer';
 
 const compiled = Object.keys(routes).map((key) => {
 	const sp = key.indexOf(' ');

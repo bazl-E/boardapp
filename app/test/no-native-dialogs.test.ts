@@ -1,6 +1,6 @@
 // Guard: the app must never use the browser's native confirm(), alert() or prompt(). Some embedded browsers
 // block them (confirm() returns false at once), which silently cancelled "Delete sprint". Use confirmDialog()
-// from $lib/ui/confirm or a toast instead.
+// from #lib/ui/confirm or a toast instead.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -41,6 +41,6 @@ describe('native browser dialogs', () => {
 					if (NATIVE.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}: ${line.trim()}`);
 				});
 		}
-		expect(hits, 'Use confirmDialog() from $lib/ui/confirm or a toast instead').toEqual([]);
+		expect(hits, 'Use confirmDialog() from #lib/ui/confirm or a toast instead').toEqual([]);
 	});
 });

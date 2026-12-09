@@ -2,9 +2,9 @@
 <script lang="ts">
 	import { ApiRequestError } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { isBoardFilter, savedFiltersKey } from './saved';
 
 	let { open = $bindable(false), query, spaceId = null }: { open?: boolean; query: string; spaceId?: string | null } = $props();
