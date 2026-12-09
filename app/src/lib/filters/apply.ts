@@ -13,7 +13,11 @@ export function applyFilter(items: Item[], f: UrlFilter, space: SpaceDetail, me?
 	return out;
 }
 
-export function facets(items: Item[]) {
+/**
+ * Filter menu options. `items` is the view's scope (the board and backlog leave epics out of it), so the
+ * epic list comes from `allItems`, every item in the space.
+ */
+export function facets(items: Item[], allItems: Item[] = items) {
 	const labels = new Map<string, string>();
 	const comps = new Set<string>();
 	const versions = new Set<string>();
@@ -29,6 +33,6 @@ export function facets(items: Item[]) {
 		components: [...comps].sort(),
 		versions: [...versions].sort(),
 		people: [...people.values()].sort((a, b) => a.login.localeCompare(b.login)),
-		epics: items.filter((i) => i.type === 'Epic')
+		epics: allItems.filter((i) => i.type === 'Epic')
 	};
 }

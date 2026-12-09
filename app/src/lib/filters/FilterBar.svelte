@@ -11,7 +11,7 @@
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import LabelChip from '$lib/ui/LabelChip.svelte';
-	import { ui } from '$lib/ui.svelte';
+	import { getSpaceCtx, ui } from '$lib/ui.svelte';
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import SaveFilterDialog from './SaveFilterDialog.svelte';
 	import { boardFilterQuery } from './saved';
@@ -19,7 +19,9 @@
 	let { space, items, shown, showSprints = false }: { space: SpaceDetail; items: Item[]; shown: number; showSprints?: boolean } = $props();
 
 	const f = $derived(decodeFilter(page.url.searchParams));
-	const fx = $derived(facets(items));
+	const ctx = getSpaceCtx();
+	// Epics come from the whole space: the board and backlog scopes leave them out (BUG-01).
+	const fx = $derived(facets(items, ctx?.items ?? items));
 	const me = $derived(ui.me?.user.login ?? '');
 	const custom = $derived(space.config.boards[0]?.customFilters ?? []);
 	const count = $derived(menuFilterCount(f));

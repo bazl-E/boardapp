@@ -65,7 +65,6 @@ test.describe('F11 board filters', () => {
 	});
 
 	test('F11-H5 filter menu: by epic', async ({ page }) => {
-		test.fail(true, 'BUG-01: the Epic section never shows because epics are filtered out before the facets are built');
 		await gotoBoard(page);
 		const menu = await filterMenu(page);
 		await page.screenshot({ path: 'e2e/artifacts/BUG-01.png' });
