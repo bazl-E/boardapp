@@ -41,8 +41,9 @@ export class GitHubMock {
 		this.rest.push({ method, re, replies });
 		return this;
 	}
+	/** Operation names in order. Background notification reads (NotifyIssue) are left out; see gqlCalls for them. */
 	ops(): string[] {
-		return this.calls.map((c) => (c.kind === 'graphql' ? c.op : `${c.method} ${c.path.split('?')[0]}`));
+		return this.calls.filter((c) => !(c.kind === 'graphql' && c.op === 'NotifyIssue')).map((c) => (c.kind === 'graphql' ? c.op : `${c.method} ${c.path.split('?')[0]}`));
 	}
 	gqlCalls(op: string): GqlCall[] {
 		return this.calls.filter((c): c is GqlCall => c.kind === 'graphql' && c.op === op);
@@ -65,6 +66,8 @@ export class GitHubMock {
 			const call: GqlCall = { kind: 'graphql', op, query, variables };
 			this.calls.push(call);
 			const replies = this.gql.get(op);
+			// Notifications read the item after the response; tests that do not care get "not found".
+			if (!replies && op === 'NotifyIssue') return Response.json({ data: { node: null } });
 			if (!replies) throw new Error(`GitHubMock: no reply for GraphQL ${op}`);
 			return this.take(replies, call);
 		}

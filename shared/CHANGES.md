@@ -22,6 +22,15 @@ All additive; old clients keep working.
 - `PUT /spaces/:sid/labels` `create` op: `color` is optional; the server picks a palette colour the space does not
   use yet (stable per name).
 
+## 2026-12-09, feature worker: notifications and push
+
+- `Notification` gets optional `spaceKey` and `number` (for links: `/s/<spaceKey>/item/<number>`; `number` is
+  null for sprint events, whose `issueId` is the sprint id and `issueKey` the sprint title). Backward compatible.
+- New route `GET /push/vapid-key` returns `{ publicKey }` (base64url, for `pushManager.subscribe`), or `null`
+  when the server has no VAPID keys.
+- The Worker now writes notifications after mutations and sends Web Push (see `worker/src/notify.ts`). Push
+  payload, shown by `app/static/sw.js`: `{ title, body, url, tag }`.
+
 ## Behaviour notes on the existing contract (no schema change)
 
 - `Item.position` is the index in the Project's global order in `GET /spaces/:sid/items`. Single-item

@@ -8,6 +8,16 @@ import { conflict, HttpError, invalid, notFound } from '../errors';
 import { implement } from '../routes';
 import { categoryOf, fieldById, iterationField, loadSpace, sprints, type GhField, type SpaceCtx } from '../space';
 import { scanItems } from './items-scan';
+import { notifySprint } from '../notify-hooks';
+
+/** Logins assigned to any item in a sprint (from scanned items). */
+function sprintPeople(s: SpaceCtx, scanned: Awaited<ReturnType<typeof scanItems>>, spid: string): string[] {
+	const fid = s.config.fields.sprint;
+	const out = new Set<string>();
+	for (const it of scanned)
+		if (it.values.fieldValues.nodes.some((v) => v.field?.id === fid && v.iterationId === spid)) for (const a of it.issue.assignees.nodes) out.add(a.login);
+	return [...out];
+}
 import { updateConfig } from './spaces';
 
 const UPDATE_ITERATIONS = DOCS.UpdateIterations;
@@ -115,6 +125,7 @@ implement('POST /spaces/:sid/sprints/:spid/start', async (c, { params, body, ses
 		return cfg;
 	});
 	sprintsHint(c, s, params.spid);
+	notifySprint(c, s, session.user.login, params.spid, body.name, 'sprint_started', async () => sprintPeople(s, await scanItems(s, 10), params.spid));
 	return sprintOf(s, params.spid);
 });
 
@@ -145,7 +156,8 @@ implement('POST /spaces/:sid/sprints/:spid/complete', async (c, { params, body, 
 	// Open work = in this sprint, issue open, status not in a done category.
 	const fid = s.config.fields.sprint;
 	const sfid = s.config.fields.status;
-	const openItemIds = (await scanItems(s, 15))
+	const scanned = await scanItems(s, 15);
+	const openItemIds = scanned
 		.filter((it) => {
 			const vals = it.values.fieldValues.nodes;
 			if (!vals.some((v) => v.field?.id === fid && v.iterationId === params.spid)) return false;
@@ -161,5 +173,6 @@ implement('POST /spaces/:sid/sprints/:spid/complete', async (c, { params, body, 
 		return cfg;
 	});
 	sprintsHint(c, s, params.spid);
+	notifySprint(c, s, session.user.login, params.spid, cur.title, 'sprint_completed', () => sprintPeople(s, scanned, params.spid));
 	return { openItemIds, target, sprint: sprintOf(s, params.spid) };
 });

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
+import { MockNotifications, seedNotifications } from './notifications';
 import { LABELS, ME, PRIORITIES, REPOS, SPACE, SPRINTS, STATUSES, USERS, seedComments, seedConfig, seedItems, type MockItem } from './seed';
 
 export class MockError extends Error {
@@ -50,6 +51,7 @@ export class MockServer {
 	failNext: string | null = null;
 	batchCalls = 0;
 	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [];
+	notes = new MockNotifications(seedNotifications(SPACE.id, SPACE.key));
 
 	constructor() {
 		this.reset();
@@ -74,7 +76,7 @@ export class MockServer {
 
 	/** Plain data, so the mock can survive a page reload (sessionStorage). */
 	snapshot(): string {
-		return JSON.stringify({ seq, signedIn: this.signedIn, spaces: [...this.spaces.entries()] });
+		return JSON.stringify({ seq, signedIn: this.signedIn, spaces: [...this.spaces.entries()], notes: this.notes.state });
 	}
 	restore(json: string): boolean {
 		try {
@@ -82,6 +84,8 @@ export class MockServer {
 			if (!Array.isArray(d.spaces) || !d.spaces.length) return false;
 			this.spaces = new Map(d.spaces);
 			seq = Math.max(seq, d.seq ?? 0);
+			const notes = (d as { notes?: MockNotifications['state'] }).notes;
+			if (notes?.items) this.notes.state = notes;
 			return true;
 		} catch {
 			return false;
@@ -134,7 +138,11 @@ export class MockServer {
 	setStatus(s: SpaceState, it: MockItem, statusId: string | null, actor: User = ME) {
 		if (statusId && !s.statuses.some((x) => x.id === statusId)) throw new MockError(400, 'invalid', 'Unknown status');
 		if (it.statusId !== statusId) it.timeline.push({ at: nowIso(), actor, from: it.statusId, to: statusId });
+		const changed = it.statusId !== statusId;
 		it.statusId = statusId;
+		// Someone else moved an item assigned to you: it lands in your inbox.
+		if (changed && actor.login !== ME.login && it.assignees.some((a) => a.login === ME.login))
+			this.notes.add({ spaceId: s.space.id, spaceKey: s.space.key, issueId: it.id, issueKey: it.key, number: it.number, kind: 'status_changed', actorLogin: actor.login, summary: `moved ${it.key} to ${s.statuses.find((x) => x.id === statusId)?.name ?? 'no status'}` });
 		const cat = s.statuses.find((x) => x.id === statusId)?.category;
 		if (cat === 'done' && it.state === 'OPEN') {
 			it.state = 'CLOSED';
@@ -638,6 +646,6 @@ export class MockServer {
 			return { results: results.slice(0, 50), cursor: null, partial: false };
 		},
 		'GET /filters': () => ({ filters: clone(this.filters) }),
-		'GET /notifications': () => ({ items: [], cursor: null, unread: 0 })
+		...this.notes.routes()
 	};
 }

@@ -4,7 +4,7 @@ import { buildPath, createApiClient, routes } from '../src/api';
 describe('api contract', () => {
 	it('has all 67 routes plus the feature worker additions', () => {
 		// 67 from architecture.md, plus GET items/by-number and GET /push/vapid-key.
-		expect(Object.keys(routes).length).toBe(68);
+		expect(Object.keys(routes).length).toBe(69);
 		expect(routes).toHaveProperty(['GET /push/vapid-key']);
 	});
 

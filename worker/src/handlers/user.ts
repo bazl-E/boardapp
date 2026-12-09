@@ -105,14 +105,16 @@ interface NotificationRow {
 	burst_count: number;
 	read_at: string | null;
 	created_at: string;
+	space_key: string | null;
 }
 
 implement('GET /notifications', async (c, { query, session }) => {
 	const [at, id] = query.cursor ? query.cursor.split('|') : [null, null];
 	const rows = await c.env.DB.prepare(
-		`select id, space_id, issue_node_id, issue_key, kind, actor_login, summary, burst_count, read_at, created_at
-		   from notifications where user_id = ?1 and (?2 is null or created_at < ?2 or (created_at = ?2 and id < ?3))
-		  order by created_at desc, id desc limit 51`
+		`select n.id, n.space_id, n.issue_node_id, n.issue_key, n.kind, n.actor_login, n.summary, n.burst_count, n.read_at, n.created_at, s.key as space_key
+		   from notifications n left join spaces s on s.id = n.space_id
+		  where n.user_id = ?1 and (?2 is null or n.created_at < ?2 or (n.created_at = ?2 and n.id < ?3))
+		  order by n.created_at desc, n.id desc limit 51`
 	)
 		.bind(session.user.id, at, id)
 		.all<NotificationRow>();
@@ -130,7 +132,9 @@ implement('GET /notifications', async (c, { query, session }) => {
 			summary: r.summary,
 			burstCount: r.burst_count,
 			readAt: r.read_at,
-			createdAt: r.created_at
+			createdAt: r.created_at,
+			spaceKey: r.space_key,
+			number: r.kind === 'sprint_started' || r.kind === 'sprint_completed' ? null : Number(/(\d+)$/.exec(r.issue_key)?.[1] ?? 0) || null
 		})),
 		cursor: rows.results.length > 50 && last ? `${last.created_at}|${last.id}` : null,
 		unread: unread?.n ?? 0
@@ -175,7 +179,9 @@ implement('PUT /me/notification-prefs', async (c, { body, session }) => {
 	return body;
 });
 
-/* ---------- push subscriptions (storage only; sending push is not built yet) ---------- */
+/* ---------- push subscriptions (sending lives in notify.ts) ---------- */
+
+implement('GET /push/vapid-key', async (c) => ({ publicKey: c.env.VAPID_PUBLIC_KEY ?? null }));
 
 implement('POST /push/subscriptions', async (c, { body, session }) => {
 	await c.env.DB.prepare(

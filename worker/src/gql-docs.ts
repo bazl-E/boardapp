@@ -150,6 +150,8 @@ ${REF_F}`,
 	DeleteIssue: `mutation DeleteIssue($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
 	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
 
+	/* notifications (notify-hooks.ts): who to tell about an item */
+	NotifyIssue: `query NotifyIssue($id: ID!) { node(id: $id) { ... on Issue { id number title author { login } assignees(first: 20) { nodes { login } } repository { id } } } }`,
 
 	/* live and search (handlers/live.ts) */
 	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,

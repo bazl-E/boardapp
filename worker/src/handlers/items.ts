@@ -25,6 +25,7 @@ import {
 	type SpaceCtx
 } from '../space';
 import { scanPages } from './items-scan';
+import { notifyAssignees, notifyBatch, notifyComment, notifyCreated, notifyDescription, notifyField } from '../notify-hooks';
 
 // 1,000 items per request: under the 50-subrequest limit, and keeps JSON parsing within the free plan's CPU budget.
 const MAX_PAGES_PER_REQUEST = 10;
@@ -93,6 +94,7 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	const change = await writeField(s, issue, pi, w as FieldWrite);
 	const item = change ? await reassertStatus(s, params.iid, (w as FieldWrite).value as string) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
+	notifyField(c, s, params.iid, w as FieldWrite);
 	return item;
 });
 
@@ -166,6 +168,7 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 	const item = closes ? await reassertStatus(s, issueId, status!.value as string) : await fetchItem(s, issueId);
 	item.position = position;
 	itemsHint(c, s.row.id, session, body.parentId ? [issueId, body.parentId] : [issueId]);
+	notifyCreated(c, session, s, issueId, body.assignees ?? [], body.body ?? '', body.parentId);
 	return item;
 });
 
@@ -299,6 +302,8 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	if (Object.keys(patch).length) await s.github.rest('PATCH', path, patch);
 	const item = await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
+	if (body.assignees !== undefined) notifyAssignees(c, session, s, params.iid, issue.assignees.nodes.map((a) => a.login), body.assignees);
+	if (body.body !== undefined) notifyDescription(c, session, s, params.iid, prevBody, body.body);
 	return item;
 });
 
@@ -432,12 +437,13 @@ implement('GET /items/:iid/comments', async (_c, { params, query, session }) => 
 });
 
 implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
-	await getSpaceRow(c, body.sid);
+	const space = await getSpaceRow(c, body.sid);
 	const d = await gh(session).graphql<{ addComment: { commentEdge: { node: GhComment } } }>(
 		DOCS.AddComment,
 		{ id: params.iid, body: body.body }
 	);
 	commentsHint(c, body.sid, session, params.iid);
+	notifyComment(c, session, space, params.iid, body.body);
 	return toComment(d.addComment.commentEdge.node);
 });
 
@@ -571,6 +577,7 @@ implement('POST /batch', async (c, { body, session }) => {
 		}
 	}
 	itemsHint(c, s.row.id, session, [...new Set(changed)]);
+	notifyBatch(c, s, body.ops.filter((_, i) => results[i]!.ok));
 	return retryAfter !== undefined ? { results, retryAfter } : { results };
 });
 

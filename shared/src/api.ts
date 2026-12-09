@@ -273,6 +273,7 @@ export const routes = {
 	'GET /me/notification-prefs': r({ response: NotificationPrefs }),
 	'PUT /me/notification-prefs': r({ body: NotificationPrefs, response: NotificationPrefs }),
 	'POST /push/subscriptions': r({ body: PushSubscriptionInput, response: Ok }),
+	'GET /push/vapid-key': r({ response: z.object({ publicKey: z.string().nullable() }) }), // null when push is not configured
 	'DELETE /push/subscriptions': r({ body: z.object({ endpoint: z.string() }), response: Ok }),
 	'GET /spaces/:sid/live': r({ params: Sid, response: z.null() }), // WebSocket upgrade; messages are LiveHint
 	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) })

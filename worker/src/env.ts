@@ -14,6 +14,11 @@ export interface Env {
 	WEBHOOK_SECRET: string;
 	/** "1" locally: allows the plain `session` cookie on http://localhost. */
 	DEV_MODE?: string;
+	/** Web Push sender keys (VAPID). Public: base64url uncompressed P-256 point; private: base64url scalar d. Push is off without them. */
+	VAPID_PUBLIC_KEY?: string;
+	VAPID_PRIVATE_KEY?: string;
+	/** mailto: or https: contact for push services. */
+	VAPID_SUBJECT?: string;
 }
 
 export interface SessionUser {

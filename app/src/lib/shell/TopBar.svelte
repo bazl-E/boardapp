@@ -8,7 +8,8 @@
 	import { toastError } from '$lib/toast.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
-	import { Bell, ChevronDown, LayoutGrid, Menu as MenuIcon, Plus, Search } from '@lucide/svelte';
+	import NotificationBell from '$lib/notifications/Bell.svelte';
+	import { ChevronDown, LayoutGrid, Menu as MenuIcon, Plus, Search } from '@lucide/svelte';
 
 	const qc = useQueryClient();
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
@@ -79,7 +80,7 @@
 
 	<button class="btn btn-primary max-sm:px-2" onclick={() => openCreate()} aria-keyshortcuts="c"><Plus size={16} /><span class="max-sm:hidden">Create</span></button>
 
-	<button class="icon-btn" aria-label="Notifications (coming soon)" title="Notifications are coming soon"><Bell size={20} /></button>
+	<NotificationBell />
 
 	<Menu label="Your profile and settings" align="right" triggerClass="rounded-pill">
 		{#snippet trigger()}
@@ -90,6 +91,7 @@
 				<div class="font-semibold">{ui.me?.user.name ?? ui.me?.user.login}</div>
 				<div class="text-sm text-muted">@{ui.me?.user.login}</div>
 			</div>
+			<a role="menuitem" class="menu-item" href="/settings/notifications" onclick={close}>Notification settings</a>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); ui.shortcutsOpen = true; }}>Keyboard shortcuts</button>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); signOut(); }}>Sign out</button>
 		{/snippet}
