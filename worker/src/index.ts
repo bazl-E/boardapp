@@ -11,7 +11,7 @@ export { SpaceRoom } from './space-room';
 
 const api = new Hono<AppEnv>();
 
-api.get('/health', (c) => c.json({ ok: true, service: 'boardapp', time: new Date().toISOString() }));
+api.get('/health', (c) => c.json({ ok: true, service: 'boardapp', time: new Date().toISOString(), ...(c.env.DEV_MODE === '1' ? { dev: true } : {}) }));
 
 api.use('*', sessionMiddleware);
 registerRoutes(api);
