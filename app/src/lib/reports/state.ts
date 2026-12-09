@@ -1,5 +1,5 @@
-// Reports filters in the URL: `range=30d` (or `from` and `to` with `range=custom`) and one param per filter,
-// `assignee=@me,riya-k`, with a `!` prefix for "is not" (`status=!st_done`). Values are URI-encoded.
+// Reports filters in the URL: `range=30d` (or `from` and `to` with `range=custom`) and one param per picked value,
+// `assignee=@me&assignee=riya-k`, or `not-assignee=...` for "is not".
 import { FILTER_KEYS, RANGE_PRESETS, type FilterKey, type RangePreset, type ReportFilters } from '@boardapp/shared/reports/aggregate';
 
 export interface ReportState {
@@ -16,20 +16,10 @@ export function decodeState(sp: URLSearchParams): ReportState {
 	const range = RANGE_PRESETS.some((p) => p.id === r) ? r! : DEFAULT_RANGE;
 	const filters: ReportFilters = {};
 	for (const k of FILTER_KEYS) {
-		const raw = sp.get(k);
-		if (!raw) continue;
-		const not = raw.startsWith('!');
-		const values = (not ? raw.slice(1) : raw)
-			.split(',')
-			.filter(Boolean)
-			.map((v) => {
-				try {
-					return decodeURIComponent(v);
-				} catch {
-					return v;
-				}
-			});
-		if (values.length) filters[k] = { op: not ? '!=' : '=', values };
+		const is = sp.getAll(k).filter(Boolean);
+		const not = sp.getAll(`not-${k}`).filter(Boolean);
+		if (is.length) filters[k] = { op: '=', values: is };
+		else if (not.length) filters[k] = { op: '!=', values: not };
 	}
 	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 	return { range, from: date(sp.get('from')), to: date(sp.get('to')), filters };
@@ -46,7 +36,7 @@ export function encodeState(s: ReportState): URLSearchParams {
 	for (const k of FILTER_KEYS) {
 		const c = s.filters[k];
 		if (!c?.values.length) continue;
-		sp.set(k, (c.op === '!=' ? '!' : '') + c.values.map(encodeURIComponent).join(','));
+		for (const v of c.values) sp.append(c.op === '!=' ? `not-${k}` : k, v);
 	}
 	return sp;
 }

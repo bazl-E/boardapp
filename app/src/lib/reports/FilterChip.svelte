@@ -36,9 +36,9 @@
 		else opPending = o;
 	}
 	let opPending = $state<'=' | '!='>('=');
+	// Follow the clause; a cleared clause (Clear, Reset to default) goes back to "is".
 	$effect(() => {
-		if (!clause) return;
-		opPending = clause.op;
+		opPending = clause?.op ?? '=';
 	});
 	function toggleOpen() {
 		open = !open;

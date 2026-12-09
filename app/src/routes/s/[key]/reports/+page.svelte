@@ -38,7 +38,9 @@
 	const ctx = getSpaceCtx();
 	const space = $derived(ctx.space);
 	const me = $derived(ui.me?.user.login ?? null);
-	const rs = $derived(decodeState(page.url.searchParams));
+	// The latest choice wins while its navigation is still running, so quick changes in a row all stick.
+	let pending = $state<ReportState | null>(null);
+	const rs = $derived(pending ?? decodeState(page.url.searchParams));
 
 	/* ---- history ---- */
 	let history = $state<ItemHistory[] | null>(null);
@@ -74,7 +76,10 @@
 	/* ---- filter state in the URL ---- */
 	function setState(next: ReportState) {
 		const sp = encodeState(next);
-		goto(sp.size ? `?${sp}` : page.url.pathname, { noScroll: true, keepFocus: true, replaceState: true });
+		pending = next;
+		void goto(sp.size ? `?${sp}` : page.url.pathname, { noScroll: true, keepFocus: true, replaceState: true }).finally(() => {
+			if (pending === next) pending = null;
+		});
 	}
 	const setFilter = (k: FilterKey, c: FilterClause | undefined) => setState({ ...rs, filters: { ...rs.filters, [k]: c } });
 	const setRange = (r: RangePreset) => {
