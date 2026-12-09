@@ -1,11 +1,53 @@
 <!-- S01: sign in -->
 <script lang="ts">
-	const next = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('next') ?? '/spaces' : '/spaces';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { goto } from '$app/navigation';
+	import { api, ApiRequestError, MOCK, signInUrl } from '$lib/api';
+	import { qk } from '$lib/queries';
+	import { LogIn } from '@lucide/svelte';
+
+	const next = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('next') ?? '/spaces') : '/spaces';
+	const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/spaces';
+	const me = createQuery(() => ({
+		queryKey: qk.me,
+		queryFn: () => api('GET /me'),
+		retry: (n: number, e: unknown) => !(e instanceof ApiRequestError && e.status === 401) && n < 2
+	}));
+	$effect(() => {
+		if (me.data) goto(safeNext, { replaceState: true });
+	});
 </script>
 
-<main class="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-6 p-6">
-	<h1 class="text-xl">Sign in</h1>
-	<a class="rounded-md bg-accent px-4 py-2 text-on-accent hover:bg-accent-hover" href={`/api/auth/login?next=${encodeURIComponent(next)}`}>
-		Continue with GitHub
-	</a>
+<svelte:head><title>Sign in · boardapp</title></svelte:head>
+
+<main class="flex min-h-dvh items-center justify-center bg-surface p-4">
+	<div class="w-full max-w-md rounded-lg bg-raised p-8 shadow-raised max-sm:p-5">
+		<div class="mb-6 flex items-center gap-2 text-lg">
+			<svg width="26" height="26" viewBox="0 0 22 22" aria-hidden="true" class="text-accent">
+				<rect x="1" y="1" width="6" height="20" rx="2" fill="currentColor" />
+				<rect x="8.5" y="1" width="6" height="13" rx="2" fill="currentColor" opacity=".7" />
+				<rect x="16" y="1" width="5" height="8" rx="2" fill="currentColor" opacity=".45" />
+			</svg>
+			boardapp
+		</div>
+		<h1 class="mb-2 text-xl">Plan your work on GitHub</h1>
+		<p class="mb-6 text-muted">Boards, backlogs and sprints for the issues you already have. Sign in with your GitHub account to start.</p>
+		{#if me.isPending}
+			<div class="skeleton h-10 w-full"></div>
+		{:else}
+			<a class="btn btn-primary h-10 w-full text-md" href={signInUrl(safeNext)} data-sveltekit-reload>
+				<LogIn size={18} /> Continue with GitHub
+			</a>
+		{/if}
+		<details class="mt-6 text-sm text-muted">
+			<summary class="cursor-pointer text-fg">What access does this ask for?</summary>
+			<ul class="mt-2 list-disc space-y-1 pl-5">
+				<li><strong>Repositories</strong>: to read and write issues, labels and milestones in the repos you link to a space.</li>
+				<li><strong>Projects</strong>: each space is a GitHub Project, which holds status, priority, sprints and points.</li>
+				<li><strong>Organisations (read only)</strong>: to list the organisations you can create spaces in.</li>
+			</ul>
+			<p class="mt-2">Your work stays in GitHub. We keep only your session and your notification settings.</p>
+		</details>
+		{#if MOCK}<p class="mt-4 rounded-sm bg-info-subtle p-2 text-sm text-info-text">Mock mode: sign-in is simulated and all data lives in this tab.</p>{/if}
+	</div>
 </main>

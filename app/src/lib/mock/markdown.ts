@@ -1,0 +1,47 @@
+/** Tiny Markdown to HTML for the mock (the real API asks GitHub). Output is sanitised by the app anyway. */
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function inline(s: string): string {
+	return esc(s)
+		.replace(/`([^`]+)`/g, '<code>$1</code>')
+		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+		.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+		.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
+		.replace(/(^|\s)@([a-zA-Z0-9-]+)/g, '$1<a class="user-mention" href="https://github.com/$2">@$2</a>');
+}
+
+export function renderMarkdown(text: string): string {
+	const out: string[] = [];
+	let list: string[] | null = null;
+	let para: string[] = [];
+	const flushPara = () => {
+		if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+		para = [];
+	};
+	const flushList = () => {
+		if (list) out.push(`<ul>${list.map((l) => `<li>${inline(l)}</li>`).join('')}</ul>`);
+		list = null;
+	};
+	for (const raw of text.split('\n')) {
+		const line = raw.trimEnd();
+		const li = /^\s*[-*]\s+(.*)$/.exec(line);
+		const h = /^(#{1,3})\s+(.*)$/.exec(line);
+		if (li) {
+			flushPara();
+			(list ??= []).push(li[1]!);
+		} else if (h) {
+			flushPara();
+			flushList();
+			out.push(`<h${h[1]!.length + 2}>${inline(h[2]!)}</h${h[1]!.length + 2}>`);
+		} else if (line.trim() === '') {
+			flushPara();
+			flushList();
+		} else {
+			flushList();
+			para.push(line);
+		}
+	}
+	flushPara();
+	flushList();
+	return out.join('\n');
+}

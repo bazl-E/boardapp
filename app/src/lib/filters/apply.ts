@@ -1,0 +1,34 @@
+import { componentsOf, filterItems, type Item, type SpaceDetail } from '@boardapp/shared';
+import { compileMiniQuery } from '$lib/board';
+import type { UrlFilter } from '$lib/filterUrl';
+
+/** Quick filters plus the board's custom filter buttons (all AND'ed). */
+export function applyFilter(items: Item[], f: UrlFilter, space: SpaceDetail, me?: string): Item[] {
+	let out = filterItems(items, f, { me });
+	const board = space.config.boards[0];
+	for (const id of f.custom ?? []) {
+		const cf = board?.customFilters.find((c) => c.id === id);
+		if (cf) out = out.filter(compileMiniQuery(cf.query, space, me));
+	}
+	return out;
+}
+
+export function facets(items: Item[]) {
+	const labels = new Map<string, string>();
+	const comps = new Set<string>();
+	const versions = new Set<string>();
+	const people = new Map<string, Item['assignees'][number]>();
+	for (const it of items) {
+		for (const l of it.labels) if (!l.name.startsWith('component:') && l.name !== 'flagged') labels.set(l.name, l.color);
+		for (const c of componentsOf(it)) comps.add(c);
+		if (it.milestone) versions.add(it.milestone);
+		for (const a of it.assignees) people.set(a.login, a);
+	}
+	return {
+		labels: [...labels].map(([name, color]) => ({ name, color })).sort((a, b) => a.name.localeCompare(b.name)),
+		components: [...comps].sort(),
+		versions: [...versions].sort(),
+		people: [...people.values()].sort((a, b) => a.login.localeCompare(b.login)),
+		epics: items.filter((i) => i.type === 'Epic')
+	};
+}

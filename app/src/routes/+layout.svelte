@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
+	import Root from '$lib/shell/Root.svelte';
 
 	let { children } = $props();
 
@@ -10,5 +11,5 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-	{@render children()}
+	<Root>{@render children()}</Root>
 </QueryClientProvider>

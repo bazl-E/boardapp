@@ -1,11 +1,61 @@
 import { createApiClient } from '@boardapp/shared/api';
+import { createMockFetch } from './mock/fetch';
+import { MockServer } from './mock/server';
+
+/**
+ * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
+ * `?mock=0` turns it off). Everything then talks to an in-memory MockServer instead of `/api`.
+ */
+function mockFlag(): boolean {
+	if (import.meta.env.VITE_MOCK === '1') return true;
+	if (typeof location === 'undefined') return false;
+	const q = new URLSearchParams(location.search).get('mock');
+	try {
+		if (q === '1') sessionStorage.setItem('boardapp-mock', '1');
+		if (q === '0') sessionStorage.removeItem('boardapp-mock');
+		return sessionStorage.getItem('boardapp-mock') === '1';
+	} catch {
+		return q === '1';
+	}
+}
+
+export const MOCK = mockFlag();
+export const mockServer: MockServer | null = MOCK ? new MockServer() : null;
+
+if (mockServer && typeof window !== 'undefined') {
+	// Handy in the console: __mock.failNext = 'POST /items/:iid/rank'
+	(window as unknown as { __mock: MockServer }).__mock = mockServer;
+	try {
+		if (sessionStorage.getItem('boardapp-mock-signed-out') === '1') mockServer.signedIn = false;
+	} catch {
+		/* storage blocked */
+	}
+}
+
+const realFetch: typeof fetch = (input, init) => fetch(input, { ...init, credentials: 'include' });
 
 /**
  * Typed API client: `api('GET /spaces/:sid', { params: { sid } })`.
  * Base `/api`, cookies included, `X-Boardapp: 1` on every mutating request (added by the shared client).
  * Errors throw `ApiRequestError` (status, code, message, retryAfter).
  */
-export const api = createApiClient((input, init) => fetch(input, { ...init, credentials: 'include' }), { base: '/api' });
+export const api = createApiClient(mockServer ? createMockFetch(mockServer) : realFetch, { base: '/api' });
+
+/** Where the sign-in button goes. In mock mode it signs in locally. */
+export function signInUrl(next: string): string {
+	return MOCK ? `/spaces?mock=1&signin=1` : `/api/auth/login?next=${encodeURIComponent(next)}`;
+}
+
+export function mockSetSignedIn(v: boolean) {
+	if (!mockServer) return;
+	mockServer.signedIn = v;
+	try {
+		if (v) sessionStorage.removeItem('boardapp-mock-signed-out');
+		else sessionStorage.setItem('boardapp-mock-signed-out', '1');
+	} catch {
+		/* storage blocked */
+	}
+}
 
 export { ApiRequestError } from '@boardapp/shared/api';
 export type { RouteBody, RouteKey, RouteQuery, RouteResponse } from '@boardapp/shared/api';
