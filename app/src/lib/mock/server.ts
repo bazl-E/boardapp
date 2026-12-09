@@ -167,7 +167,7 @@ export class MockServer {
 	}
 	setStatus(s: SpaceState, it: MockItem, statusId: string | null, actor: User = ME) {
 		if (statusId && !s.statuses.some((x) => x.id === statusId)) throw new MockError(400, 'invalid', 'Unknown status');
-		if (statusId && actor.login === ME.login && !isMoveAllowed(s.config, it.type, it.statusId, statusId)) throw workflowBlocked(s, it.statusId, statusId);
+		if (statusId && actor.login === ME.login && !isMoveAllowed(s.config, it.type, it.statusId, statusId)) throw workflowBlocked(s, it.statusId, statusId, it.type);
 		if (it.statusId !== statusId) it.timeline.push({ at: nowIso(), actor, from: it.statusId, to: statusId });
 		const changed = it.statusId !== statusId;
 		it.statusId = statusId;
