@@ -118,6 +118,18 @@ async function fromResponse(res: Response, label: string): Promise<CallToolResul
 	return ok(`${label}: done.`, j);
 }
 
+/**
+ * Last line of defense: GitHub error text can echo request headers, so every tool result is scrubbed of
+ * the grant's GitHub token and anything shaped like a GitHub token, a bearer header or one of our OAuth tokens.
+ */
+const TOKEN_PATTERNS = [/\bgh[opusr]_[A-Za-z0-9_]{4,}/g, /\bgithub_pat_[A-Za-z0-9_]{10,}/g, /\b(?:bearer|token)\s+[A-Za-z0-9._:~+/=-]{8,}/gi, /\b[\w-]{8,}:[\w-]{8,}:[A-Za-z0-9_-]{16,}\b/g];
+export function redact(r: CallToolResult, secrets: string[]): CallToolResult {
+	let s = JSON.stringify(r);
+	for (const x of secrets) if (x && x.length >= 4) s = s.split(JSON.stringify(x).slice(1, -1)).join('[redacted]');
+	for (const re of TOKEN_PATTERNS) s = s.replace(re, '[redacted]');
+	return JSON.parse(s) as CallToolResult;
+}
+
 /* ---------------- tool input ---------------- */
 
 const Id = z.string().min(1).max(200).regex(/^[\w.:=+/-]+$/, 'Unexpected characters');
@@ -214,7 +226,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 
 	let result: CallToolResult;
 	try {
-		result = await dispatch(cc, d, args, session, sid);
+		result = redact(await dispatch(cc, d, args, session, sid), [session.token]);
 	} catch (e) {
 		result = fail('internal', 'Something went wrong');
 		console.error('mcp tool', d.name, e instanceof Error ? e.name : 'error');
