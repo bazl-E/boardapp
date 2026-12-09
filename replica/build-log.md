@@ -942,3 +942,67 @@ Not reached:
   disabled button, so description images do not open the viewer for read-only users (comments do). The ITEM area
   could render the description in a `<div>` when `canEdit` is false.
 - e2e for touch gestures (swipe, pinch) and picture in picture.
+
+## Board worker, feature round 3 (2026-12-09, 15:48 to 16:25 IST)
+
+Commits: `3663e96`, `b9b28c5`, `dec0a65`, `b8c190b`, `fa8b54c`, `271a708`, `e9d86f3`, `5b57339`, `9b60697`, `912dc4b`,
+`908bd1d`, `e4b913d`, `ae8699f`. All 11 assigned items done.
+
+### Features
+1. [15] Kanban backlog: board settings "Use a backlog" (Kanban boards, existing `kanbanBacklog`). The board then hides
+   the first column; the Backlog page shows "Selected for development" (the second column's items) and "Backlog"
+   (the first column's items); dragging a row into Selected moves it onto the board (`KanbanBacklog.svelte`,
+   `lib/board/kanban.ts`).
+2. [16] Kanban boards hide done items closed more than N days ago (new optional `Board.hideDoneAfterDays`, default 14,
+   0 keeps all); "Show older (n done)" toggles them back.
+3. [58] Parallel sprints: board setting `Board.parallelSprints` (the SPACE worker had no space setting for it). Start
+   sprint is allowed while one is active (backlog, mock and Worker guard); the board shows a "Sprint shown on the
+   board" picker (`?sprint=`). The Worker still refuses a start whose dates overlap an active GitHub iteration
+   (`planSprintStart`), so parallel sprints must not overlap in dates.
+4. [56] Sprint menu: Move sprint up / down for future sprints (`sprints[id].order` in config), and a "Completed
+   sprints" section with Reopen sprint (config state back to active, needs no other active sprint unless parallel)
+   and Delete sprint (`sprints[id].hidden`, GitHub iteration and items stay). New optional fields on
+   `PATCH /spaces/:sid/sprints/:spid`: `state: 'active'`, `order`, `hidden` (Worker in `handlers/sprints.ts`, mock in
+   `lib/mock/sprint-meta.ts`).
+5. [57] Scope change toast when work joins a running sprint (drag, move menu, multi-row drag, bulk move, divider).
+6. [10, board part] Board drags use `dragTargets()` (wraps `allowedTargets()` from `shared/src/workflow.ts`, so per
+   work type rules apply): blocked columns dim and refuse the drop; the Kanban backlog refuses too.
+7. [34, 79] List view: Hide done, Children under parents (indented), Group rows by status / assignee / type /
+   priority / sprint (all in the URL), drag a column header to reorder (saved order kept by `loadColumns`), inline
+   Create at the bottom, "Copy n rows" as tab-separated text.
+8. [80] Bulk bar: Change work type, Watch (More menu); bulk move to a sprint or the backlog existed already, it now
+   warns about scope changes.
+9. [77, 78] Search: List view / Detail view switch (detail = results plus a details pane, `?view=detail&sel=KEY`;
+   ItemPanel needs a space context, so the pane is our own). Filters page: copy a filter, share a search filter
+   with a space (`config.sharedFilters`, through `PATCH /spaces/:sid/config`, so space admins only), "Shared in your
+   spaces" list with copy and stop sharing.
+10. [47, 48, 44, 49] Collapse a column (saved per board in localStorage) and Collapse all / Expand all swimlanes;
+    board query (`Board.filter`, the board shows only matches); Cards section: extra fields (status, sprint, fix
+    version, components, reporter, updated) and colour by type / priority / assignee / queries (`card.colors`);
+    "Copy to another space" copies the board settings, mapping columns by status name.
+11. [32, 54, 55] Keys o (open full page), e (focus the story points field), n / p (first item of the next or previous
+    column, or sprint on the backlog). They run after the item view's own keys and skip any it handled (the item
+    view uses p for priority). Backlog divider above the backlog: drag down (or focus and use arrow keys + Enter) to
+    move the top items into the sprint above. A new backlog item lands under the selected row.
+
+### Tests
+- Unit: app 220 (new files kanban, sprint-order, list-view, shared-filters, board-cards, view-keys, plus dragTargets
+  in drag.test), shared 134, worker 238. Typecheck: my files clean; at 16:15 the only errors were other workers'
+  in-progress files (`VideoPlayer.svelte`).
+- e2e: new `board-round3.spec.ts` (16 tests), `list-round3.spec.ts` (2), `filters-round3.spec.ts` (2), each run and
+  passing. This session could not create `/tmp/boardapp-e2e.lock` (outside the project, approval refused), so I
+  checked `pgrep` and the lock directory (read only) before each run instead.
+- Full suite (16:19, `--workers=2`): 206 passed, 15 failed, 1 skipped. The ITEM / media worker started its own
+  runs during mine (ENOENT on trace files, "Failed to fetch dynamically imported module" after the snapshot was
+  rebuilt), which explains the a11y, zip, item-round3 and keyboard failures. Two were mine and are fixed:
+  RW-1 (a release over a blocked column dropped the card into the last allowed column it crossed; `finalize` now
+  refuses) and SC-1 (the drag source and target no longer fit in one viewport after the divider row; the test
+  uses the row menu now). Rerun alone after the fixes: `board-round3.spec.ts` 16 of 16 passed. The full suite was
+  not rerun clean before the deadline because other runs kept starting; please run it once under the lock.
+
+### For other areas
+- SHELL: add o, e, n, p to `ShortcutsDialog.svelte` rows.
+- SPACE: if a space-level "parallel sprints" toggle is wanted, read it into `Board.parallelSprints` or replace the
+  three reads (`board/+page.svelte`, `backlog/+page.svelte`, `handlers/sprints.ts` start and reopen).
+- Worker search: shared filters are only stored in config; nothing server side reads them.
+- ITEM: the item view's `p` (priority) wins over the board's `p` when a panel is open, by design.
