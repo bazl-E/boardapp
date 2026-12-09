@@ -15,9 +15,9 @@
 	import FilterBar from '$lib/filters/FilterBar.svelte';
 	import BulkBar from '$lib/backlog/BulkBar.svelte';
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
-	import { patchItem, setField, usersFor } from '$lib/item/actions';
+	import { moveItem, patchItem, setField, usersFor } from '$lib/item/actions';
 	import { COLUMNS, encodeSort, loadColumns, makeComparator, nextSort, parseSort, rangeIds, toggleColumn, type ColumnId } from '$lib/list/columns';
-	import { GROUP_BYS, groupRows, isDone, moveColumn, nestChildren, rowsAsText, type GroupBy } from '$lib/list/view';
+	import { GROUP_BYS, canRank, groupRows, isDone, moveColumn, nestChildren, rankMove, rowsAsText, type GroupBy } from '$lib/list/view';
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { getSpaceCtx, openCreate, ui } from '$lib/ui.svelte';
@@ -59,6 +59,29 @@
 			return out;
 		});
 	});
+
+	/* manual rank: drag a row, or Alt+Up/Down on a cell (plain list only: no sort, grouping or nesting) */
+	const rankable = $derived(ctx.canWrite && canRank(sort, groupBy, nest));
+	let dragRow = $state<number | null>(null);
+	let dropRow = $state<number | null>(null);
+	async function rankTo(from: number, to: number, focusCol?: number) {
+		const it = rows[from];
+		const m = rankMove(rows, from, to);
+		if (!it || !m || !ctx.sid) return;
+		const refocus = async () => {
+			if (focusCol == null) return;
+			await tick();
+			(document.querySelector(`[data-cell="${it.id}:${shown[focusCol]?.id}"]`) as HTMLElement | null)?.focus();
+		};
+		const done = moveItem(qc, ctx.sid, it, { statusId: it.statusId, ...m });
+		await refocus();
+		const r = await done;
+		// Keep the order the person chose: the list sorts by cached positions, and a rank answer may number
+		// positions on another scale (the Worker sends -1, the mock renumbers the whole space).
+		if (r) qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => old?.map((x) => (x.id === it.id ? { ...x, position: m.position } : x)));
+		await refocus();
+		if (r) toast(`${it.key} moved ${to < from ? 'up' : 'down'}`, 'success');
+	}
 
 	/* copy selected rows as text */
 	async function copyRows() {
@@ -228,6 +251,12 @@
 				el.focus();
 			}
 		};
+		if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+			if (!rankable) return;
+			e.preventDefault();
+			rankTo(r, e.key === 'ArrowDown' ? r + 1 : r - 1, c);
+			return;
+		}
 		if (e.key === 'ArrowDown') go(r + 1, c);
 		else if (e.key === 'ArrowUp') go(r - 1, c);
 		else if (e.key === 'ArrowRight') go(r, c + 1);
@@ -263,7 +292,7 @@
 	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 		<h1 class="text-xl max-sm:basis-full">List</h1>
-		<span class="ml-auto max-sm:hidden"></span>
+		<span class="ml-auto max-sm:hidden">{#if rankable}<span class="text-xs text-muted" data-testid="rank-hint">Drag rows or press Alt+Up/Down to rank</span>{/if}</span>
 		{#if selected.size}<button class="btn btn-subtle btn-sm" onclick={copyRows}><Copy size={14} /> Copy {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>{/if}
 		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={hideDone} onchange={(e) => setParam('done', e.currentTarget.checked ? 'hide' : null)} />Hide done</label>
 		<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={nest} onchange={(e) => setParam('nest', e.currentTarget.checked ? '1' : null)} />Children under parents</label>
@@ -335,8 +364,29 @@
 						{@const r = g.offset + gi}
 						{@const sel = selected.has(it.id)}
 						<tr
-							class="h-10 border-b border-line last:border-b-0 {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
+							class="h-10 border-b border-line last:border-b-0 {rankable ? 'cursor-grab' : ''} {dropRow === r && dragRow !== r ? (dragRow != null && dragRow < r ? 'drop-below' : 'drop-above') : ''} {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
 							aria-selected={sel}
+							data-testid="list-row"
+							data-key={it.key}
+							draggable={rankable}
+							ondragstart={(e) => {
+								if (!rankable) return;
+								dragRow = r;
+								e.dataTransfer?.setData('text/plain', it.key);
+							}}
+							ondragover={(e) => {
+								if (dragRow == null) return;
+								e.preventDefault();
+								dropRow = r;
+							}}
+							ondrop={(e) => {
+								if (dragRow == null) return;
+								e.preventDefault();
+								const from = dragRow;
+								dragRow = dropRow = null;
+								rankTo(from, r);
+							}}
+							ondragend={() => (dragRow = dropRow = null)}
 							title={ctx.flashes.get(it.id) ? `Updated by ${ctx.flashes.get(it.id)}` : undefined}
 						>
 							<td class="px-2">
@@ -464,3 +514,13 @@
 {#if panelItem && ctx.sid}
 	<ItemPanel sid={ctx.sid} item={panelItem} onclose={closePanel} />
 {/if}
+
+<style>
+	/* where a dragged row will land */
+	:global(tr.drop-above) {
+		box-shadow: inset 0 2px 0 var(--ba-focus);
+	}
+	:global(tr.drop-below) {
+		box-shadow: inset 0 -2px 0 var(--ba-focus);
+	}
+</style>

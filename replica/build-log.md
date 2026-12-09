@@ -1424,3 +1424,61 @@ through. Commits 6aac72f (features 1 and 2) and e79f3d5 (features 3 to 6).
   rest of the config. Fix for SP3-D1: give the template description field a distinct name or use `exact: true`.
 - MCP: `set_item_fields` and `rank_item` take an optional `transition` ({ resolution, comment, assignee }) for moves
   whose rule needs fields; worth a line in the tool descriptions.
+
+## Board and reports worker, round 4 (2026-12-09 to 2026-12-10)
+
+Brief order, all eight done: burndown and working days, configurable dashboards, report text polish, days-in-column
+dots, card covers, board from a saved filter, list view manual rank and bulk move to another space, Filters page on a
+phone. Work ran past the brief's 18:50 IST cut-off (last commit after midnight).
+
+### 1. Burndown and working days (8ddb6c9, shared ee282aa)
+- `shared/src/reports/workdays.ts` (working weekdays, non-working dates, days left, working duration) and
+  `burndown.ts` (remaining per working day, ideal line, scope added after the start marked on the next working day,
+  CSV). `factsFor` / `itemFacts` take the working days, so cycle time counts working time.
+- `SpaceConfig.workingDays` and `Board.daysInColumn`, `cardCovers`, `filterSource` were added to
+  `shared/src/domain.ts` (the config schema lives there, not in `config.ts`).
+- Reports: burndown card with sprint and unit selects. Board and backlog sprint headers say "N working days left".
+  Board settings: Working days section.
+
+### 2. Dashboards (6ce4c4c)
+- Reports tab, Dashboards view (`?view=dashboards`): add, remove, reorder, resize widgets (tiles, every chart,
+  burndown, a saved filter's results, two-dimensional count table), each with its own filters and dates. Shared
+  dashboards live in the space config; private ones in D1 (`worker/migrations/0006_dashboards.sql`, routes in
+  `shared/src/reports/dashboards.ts`, handler `worker/src/handlers/dashboards.ts`, no GitHub calls). Export: ZIP of
+  CSVs, one widget CSV, print.
+
+### 3. Report text
+- Axis and tick text is 12.5px on screen whatever the chart width (`axisFont`), long labels cut with an SVG title
+  tooltip, legends text-sm with truncation.
+
+### 4, 5, 6, 8. Board (467d7a7)
+- Days-in-column dots: the history route gained an `ids` mode (at most 50 ids, one GitHub call, no Project paging);
+  the board asks only for items on the visible board, at most 4 requests per pass, cached 30 minutes per space
+  (memory and sessionStorage). Board setting, off by default.
+- Card covers: first image attachment, loaded when the card scrolls into view, at most 3 at a time, through the
+  attachment proxy. Board setting, off by default.
+- Board settings pick a saved query filter as the board query (`filterSource` remembered); the Filters page has
+  "Create board from this filter" (query filters only), which opens board settings of the chosen admin space.
+- Filters page at 375px: the table wrapper is `relative`, so its sr-only headers no longer widen the page.
+
+### 7. List view
+- Manual rank on the plain list (no sort, grouping or nesting): drag rows or Alt+Up/Down on a cell, through
+  `POST /items/:iid/rank`; the list keeps the chosen position (the mock renumbers positions on rank).
+- Bulk move to another space: new `transfer` op in `BatchOp` (`shared/src/api.ts`), handled in the Worker's
+  `/batch` (`worker/src/handlers/items.ts`): checks write access to the source repo, loads each target space once,
+  only repos linked to the target space with write access; transfers the issue (skipped when the repo is the same),
+  adds it to the target Project, removes it from this one (`RemoveFromProject`, new in `gql-docs.ts`, checked by
+  graphql-schema.test.ts), hints both spaces. Cost 3 of the batch REST budget per op. BulkBar: More, "Move to another
+  space…", a dialog with space, writable repos and the list of items, then a confirm dialog naming them. Mock in
+  `app/src/lib/backlog/mock-move.ts` (wraps the mock's `/batch`).
+
+### Tests
+- Unit: shared 200, app 260 (plus `list-rank-move.test.ts`), worker 357 (new `batch-move.test.ts`, reports `ids`).
+  One transient worker contract failure came from another worker's route mid-edit; it passed on rerun.
+- e2e: reports-round4 (BD-1, BD-2), dashboards (DB-1, DB-2), board-round4 (BR4-1 to 3), list-round4 (LR-1 to 3).
+
+### For other areas
+- DEPLOY: apply `0006_dashboards.sql`.
+- ITEM: after an image upload, `forgetCover(iid)` from `$lib/board/covers` refreshes a card cover at once.
+- MCP: could add burndown and dashboard tools; `batch_update` now accepts the `transfer` op (write scope).
+- PLATFORM: the space settings pages could show the working days too (the field is `config.workingDays`).

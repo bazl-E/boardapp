@@ -102,7 +102,9 @@ export const BatchOp = z.discriminatedUnion('op', [
 	z.object({ op: z.literal('rank'), itemId: z.string(), afterItemId: z.string().nullable() }),
 	// REV-25: at most 10 names per list (each removed label is one GitHub call).
 	z.object({ op: z.literal('labels'), itemId: z.string(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) }),
-	z.object({ op: z.literal('assignees'), itemId: z.string(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) })
+	z.object({ op: z.literal('assignees'), itemId: z.string(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) }),
+	// Move to another space: transfer the issue to `repoId` (linked to space `toSid`) and add it to that space's Project.
+	z.object({ op: z.literal('transfer'), itemId: z.string(), toSid: z.string(), repoId: z.string() })
 ]);
 export type BatchOp = z.infer<typeof BatchOp>;
 

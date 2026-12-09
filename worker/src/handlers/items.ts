@@ -659,6 +659,13 @@ type BatchResult = { ok: boolean; item?: Item; error?: string };
 /** REST calls the label and assignee ops of one /batch may make (load, mutation and read-back use the rest of the 50). */
 export const BATCH_REST_BUDGET = 30;
 
+/** Can this session write issues in the repo and update the space's Project? (Bulk move checks both spaces.) */
+function canWriteIn(s: SpaceCtx, repoFullName: string): boolean {
+	if (!s.project.viewerCanUpdate) return false;
+	const r = s.project.repositories.nodes.find((x) => x.nameWithOwner.toLowerCase() === repoFullName.toLowerCase());
+	return !!r && ['WRITE', 'MAINTAIN', 'ADMIN'].includes(String(r.viewerPermission ?? ''));
+}
+
 implement('POST /batch', async (c, { body, session }) => {
 	const iids = new Set<string>();
 	for (const op of body.ops) {
@@ -672,6 +679,9 @@ implement('POST /batch', async (c, { body, session }) => {
 	const aliasOf = new Map<string, number>(); // alias -> op index
 	const rest: { i: number; cost: number; run: () => Promise<unknown> }[] = [];
 	const settle: (StatusWrite & { i: number })[] = [];
+	// Bulk move to another space: each target space is loaded once; moved issues are hinted in both spaces.
+	const targets = new Map<string, Promise<SpaceCtx>>();
+	const moved: { toSid: string; oldId: string; newId: string }[] = [];
 
 	body.ops.forEach((op, i) => {
 		try {
@@ -698,6 +708,30 @@ implement('POST /batch', async (c, { body, session }) => {
 				const after = op.afterItemId ? (isProjectItemId(op.afterItemId) ? op.afterItemId : requireProjectItem(s, requireIssue(s, op.afterItemId)).id) : null;
 				addPosition(mb, `o${i}`, s.project.id, pi.id, after);
 				aliasOf.set(`o${i}`, i);
+			} else if (op.op === 'transfer') {
+				if (op.toSid === body.sid) throw invalid('Pick another space to move to');
+				const pi = requireProjectItem(s, issue);
+				if (!canWriteIn(s, issue.repository.nameWithOwner)) throw new HttpError(403, 'forbidden', `You cannot move issues out of ${issue.repository.nameWithOwner}`);
+				rest.push({
+					i,
+					cost: 3,
+					run: async () => {
+						if (!targets.has(op.toSid)) targets.set(op.toSid, loadSpace(c, session, op.toSid));
+						const t = await targets.get(op.toSid)!;
+						const repo = t.repos.find((r) => r.repo_node_id === op.repoId);
+						if (!repo) throw invalid('The repository is not linked to that space');
+						if (!canWriteIn(t, repo.repo_full_name)) throw new HttpError(403, 'forbidden', `You cannot add items to ${t.row.key}`);
+						let newId = issue.id;
+						if (issue.repository.id !== op.repoId) {
+							const d = await s.github.graphql<{ transferIssue: { issue: { id: string } } }>(DOCS.Transfer, { id: issue.id, repo: op.repoId });
+							newId = d.transferIssue.issue.id;
+						}
+						await s.github.graphql(DOCS.AddToProject, { pid: t.project.id, cid: newId });
+						// Out of this space's Project, so it leaves this board. Best effort: the move itself worked.
+						await s.github.graphql(DOCS.RemoveFromProject, { pid: s.project.id, item: pi.id }).catch(() => undefined);
+						moved.push({ toSid: t.row.id, oldId: issue.id, newId });
+					}
+				});
 			} else {
 				const base = `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}`;
 				const kind = op.op;
@@ -752,7 +786,7 @@ implement('POST /batch', async (c, { body, session }) => {
 			results[r.i] = { ok: false, error: e instanceof GitHubError ? e.code : (e as Error).message };
 		}
 	}
-	const changed = body.ops.filter((_, i) => results[i]!.ok).map((op) => op.itemId);
+	const changed = body.ops.filter((op, i) => results[i]!.ok && op.op !== 'transfer').map((op) => op.itemId);
 	// Changed items, read back in one request so the browser can skip a list refetch. Best effort.
 	if (changed.length && retryAfter === undefined) {
 		try {
@@ -771,7 +805,8 @@ implement('POST /batch', async (c, { body, session }) => {
 			/* items stay out; the hint makes browsers refetch */
 		}
 	}
-	itemsHint(c, s.row.id, session, [...new Set(changed)]);
+	itemsHint(c, s.row.id, session, [...new Set([...changed, ...moved.map((m) => m.oldId)])]);
+	for (const sid of new Set(moved.map((m) => m.toSid))) itemsHint(c, sid, session, moved.filter((m) => m.toSid === sid).map((m) => m.newId));
 	notifyBatch(c, s, body.ops.filter((_, i) => results[i]!.ok));
 	return retryAfter !== undefined ? { results, retryAfter } : { results };
 });

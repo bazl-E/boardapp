@@ -110,3 +110,22 @@ export function moveColumn<T>(cols: T[], from: number, to: number): T[] {
 	next.splice(to, 0, x!);
 	return next;
 }
+
+/** Manual rank only makes sense on the plain list: no sort, no grouping, no nesting. */
+export function canRank(sort: unknown, groupBy: string, nest: boolean): boolean {
+	return !sort && groupBy === 'none' && !nest;
+}
+
+/**
+ * Where a row lands when it moves from `from` to `to` in the shown rows (drag, or Alt+Arrow).
+ * Returns the item it goes after (null: the top) and a position for the optimistic sort,
+ * or null when nothing moves.
+ */
+export function rankMove(rows: Item[], from: number, to: number): { afterItemId: string | null; position: number } | null {
+	if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) return null;
+	const rest = rows.filter((_, i) => i !== from);
+	const prev = rest[to - 1];
+	const next = rest[to];
+	const position = prev && next ? (prev.position + next.position) / 2 : prev ? prev.position + 1 : next ? next.position - 1 : 0;
+	return { afterItemId: prev?.id ?? null, position };
+}

@@ -1,4 +1,4 @@
-import type { BatchOp, Item } from '@boardapp/shared';
+import type { BatchOp, Item, Repo, SpaceDetail } from '@boardapp/shared';
 import { byPosition } from '../board';
 
 /**
@@ -116,4 +116,26 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
 		return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 	};
 	return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+/* ---------- move to another space (transfer through /batch) ---------- */
+
+const WRITE = new Set(['WRITE', 'MAINTAIN', 'ADMIN']);
+
+/** Repos of a space that items can move into: the space must be writable and so must the repo. */
+export function writableRepos(space: Pick<SpaceDetail, 'viewerPermission' | 'repos'> | undefined): Repo[] {
+	if (!space || space.viewerPermission === 'read') return [];
+	return space.repos.filter((r) => WRITE.has(String(r.viewerPermission ?? '')));
+}
+
+/** One transfer op per selected item. */
+export function moveOps(ids: string[], toSid: string, repoId: string): BatchOp[] {
+	return ids.map((itemId) => ({ op: 'transfer', itemId, toSid, repoId }));
+}
+
+/** The confirm text: which items move, where, and what they lose. At most `max` items are listed by key. */
+export function moveSummary(items: Pick<Item, 'key' | 'title'>[], toName: string, repo: string, max = 8): string {
+	const keys = items.slice(0, max).map((i) => i.key);
+	const list = items.length > max ? `${keys.join(', ')} and ${items.length - max} more` : keys.length > 1 ? `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}` : (keys[0] ?? '');
+	return `${list} ${items.length === 1 ? 'moves' : 'move'} to ${toName} (${repo}). They get new keys there and start in its first column, without sprint, priority or points.`;
 }

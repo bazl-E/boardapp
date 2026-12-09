@@ -1,19 +1,22 @@
 <!--
 	Bulk actions for selected items (backlog, list, search): move to sprint, status, priority, assign, send to
-	top or bottom, bulk edit labels or assignees with a review step, close as not planned, delete (admins).
+	top or bottom, bulk edit labels or assignees with a review step, move to another space, close as not planned,
+	delete (admins).
 	Field changes run through /batch with progress; close and delete run one item at a time.
 -->
 <script lang="ts">
-	import type { BatchOp, Item, SpaceDetail } from '@boardapp/shared';
+	import type { BatchOp, Item, Space, SpaceDetail } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { SvelteSet } from 'svelte/reactivity';
-	import { api } from '$lib/api';
+	import { api, mockServer } from '$lib/api';
 	import { runBatch, type BatchProgress } from '$lib/batch';
 	import { qk } from '$lib/queries';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
-	import { planBulkEdit, planOps, sendToOps, type BulkField, type BulkMode } from './bulk';
+	import { confirmDialog } from '$lib/ui/confirm';
+	import { moveOps, moveSummary, planBulkEdit, planOps, sendToOps, writableRepos, type BulkField, type BulkMode } from './bulk';
+	import { installMoveMock } from './mock-move';
 	import { scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
 	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
 
@@ -38,6 +41,7 @@
 		ondone?: () => void;
 	} = $props();
 	const qc = useQueryClient();
+	if (mockServer) installMoveMock(mockServer);
 	const sprints = $derived(sortOpenSprints(space.sprints, space.config.sprints));
 	// Work types for bulk change type (inventory 80): the space's levels, Epic and Subtask included.
 	const types = $derived(Object.keys(space.config.workTypes.levels));
@@ -124,6 +128,58 @@
 		await runOps(ops, field === 'labels' ? 'Labels' : 'Assignees', plan.length);
 	}
 	let moreOpen = $state(false);
+
+	/* move to another space: transfer ops, only into writable repos of writable spaces */
+	let moveOpen = $state(false);
+	let otherSpaces = $state<Space[]>([]);
+	let moveSid = $state('');
+	let moveRepo = $state('');
+	let target = $state<SpaceDetail | undefined>(undefined);
+	let loadingTarget = $state(false);
+	const targetRepos = $derived(writableRepos(target));
+	async function openMove() {
+		moveOpen = true;
+		moveSid = moveRepo = '';
+		target = undefined;
+		try {
+			const r = await qc.fetchQuery({ queryKey: qk.spaces, queryFn: () => api('GET /spaces'), staleTime: 0 });
+			otherSpaces = r.spaces.filter((x) => x.id !== sid);
+		} catch (e) {
+			toastError(e, 'Could not load your spaces');
+		}
+	}
+	async function pickSpace(id: string) {
+		moveSid = id;
+		moveRepo = '';
+		target = undefined;
+		if (!id) return;
+		loadingTarget = true;
+		try {
+			const d = await qc.fetchQuery({ queryKey: qk.space(id), queryFn: () => api('GET /spaces/:sid', { params: { sid: id } }), staleTime: 60_000 });
+			if (moveSid !== id) return;
+			target = d;
+			moveRepo = writableRepos(d)[0]?.id ?? '';
+		} catch (e) {
+			toastError(e, 'Could not open that space');
+		} finally {
+			loadingTarget = false;
+		}
+	}
+	async function doMove() {
+		const t = target;
+		const repo = targetRepos.find((r) => r.id === moveRepo);
+		if (!t || !repo) return;
+		const what = chosen.length ? chosen : [...selected].map((id) => ({ key: id, title: '' }));
+		const ok = await confirmDialog({
+			title: `Move ${what.length} ${what.length === 1 ? 'item' : 'items'} to ${t.name}?`,
+			message: moveSummary(what, t.name, repo.fullName),
+			confirmLabel: 'Move items'
+		});
+		if (!ok) return;
+		moveOpen = false;
+		await runOps(moveOps([...selected], t.id, repo.id), `Moved to ${t.key}`);
+		qc.invalidateQueries({ queryKey: qk.items(t.id) });
+	}
 </script>
 
 {#if selected.size > 0}
@@ -168,6 +224,7 @@
 				{#if moreOpen}
 					<div role="menu" class="absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; each('watch'); }}>Watch</button>
+						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openMove(); }}>Move to another space…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; confirmOpen = 'close'; }}>Close as not planned</button>
 						{#if canDelete}<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => { moreOpen = false; confirmOpen = 'delete'; }}>Delete</button>{/if}
 					</div>
@@ -245,4 +302,42 @@
 			</div>
 		</div>
 	{/if}
+</Modal>
+
+<Modal open={moveOpen} title={`Move ${selected.size} ${selected.size === 1 ? 'item' : 'items'} to another space`} onclose={() => (moveOpen = false)}>
+	<div class="flex flex-col gap-3" data-testid="move-space">
+		<label class="flex flex-col gap-1 text-sm">
+			Space
+			<select class="input" value={moveSid} onchange={(e) => pickSpace(e.currentTarget.value)}>
+				<option value="">Pick a space</option>
+				{#each otherSpaces as sp (sp.id)}<option value={sp.id}>{sp.name} ({sp.key})</option>{/each}
+			</select>
+		</label>
+		{#if !otherSpaces.length}
+			<p class="text-sm text-muted">You have no other spaces to move items to.</p>
+		{:else if loadingTarget}
+			<p class="text-sm text-muted" aria-live="polite">Checking that space…</p>
+		{:else if target && !targetRepos.length}
+			<p class="text-sm text-danger-text" role="alert">You cannot add items to {target.name}: you need write access to the space and one of its repositories.</p>
+		{:else if target}
+			<label class="flex flex-col gap-1 text-sm">
+				Repository
+				<select class="input" bind:value={moveRepo}>
+					{#each targetRepos as r (r.id)}<option value={r.id}>{r.fullName}</option>{/each}
+				</select>
+			</label>
+		{/if}
+		{#if chosen.length}
+			<p class="text-sm">These items move:</p>
+			<ul class="max-h-48 overflow-auto rounded-sm border border-line text-sm" aria-label="Items to move">
+				{#each chosen as it (it.id)}
+					<li class="flex min-w-0 gap-2 border-b border-line px-2 py-1 last:border-b-0"><span class="font-mono text-xs text-muted">{it.key}</span><span class="truncate">{it.title}</span></li>
+				{/each}
+			</ul>
+		{/if}
+		<div class="flex justify-end gap-2">
+			<button class="btn btn-subtle" onclick={() => (moveOpen = false)}>Cancel</button>
+			<button class="btn btn-primary" disabled={!target || !moveRepo} onclick={doMove}>Move {selected.size} {selected.size === 1 ? 'item' : 'items'}</button>
+		</div>
+	</div>
 </Modal>

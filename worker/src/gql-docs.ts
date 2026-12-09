@@ -150,6 +150,7 @@ ${ISSUE_F}${VALUES_F}`,
 }
 ${ISSUE_F}${VALUES_F}`,
 	AddToProject: `mutation AddToProject($pid: ID!, $cid: ID!) { addProjectV2ItemById(input: { projectId: $pid, contentId: $cid }) { item { id } } }`,
+	RemoveFromProject: `mutation RemoveFromProject($pid: ID!, $item: ID!) { deleteProjectV2Item(input: { projectId: $pid, itemId: $item }) { deletedItemId } }`,
 	ItemDetail: `query ItemDetail($id: ID!) { node(id: $id) { ... on Issue {
   body bodyHTML createdAt url viewerCanUpdate
   author { login avatarUrl }
