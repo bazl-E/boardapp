@@ -25,6 +25,9 @@
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
 	import CustomFieldsPanel from './CustomFieldsPanel.svelte';
+	import SplitDialog from './SplitDialog.svelte';
+	import ArchivedDialog from './ArchivedDialog.svelte';
+	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
 	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
@@ -152,6 +155,80 @@
 	}
 	let detailsOpen = $state(true);
 	let actionsOpen = $state(false);
+
+	/* Clone, split, convert, archive, rank (the "..." menu). */
+	let splitOpen = $state(false);
+	let archivedOpen = $state(false);
+	let parentPickOpen = $state(false);
+	const refreshList = () => qc.invalidateQueries({ queryKey: qk.items(sid) });
+	async function cloneIt() {
+		if (!it) return;
+		try {
+			const created = await copyItem(sid, { ...it, body: d?.body ?? '' }, `${it.title} (copy)`, ALL_PARTS);
+			refreshList();
+			qc.invalidateQueries({ queryKey: qk.item(it.id) });
+			toast(`Cloned as ${created.key}`, 'info', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
+		} catch (e) {
+			toastError(e, 'Could not clone');
+		}
+	}
+	async function afterSplit(created: Item) {
+		refreshList();
+		if (it) qc.invalidateQueries({ queryKey: qk.item(it.id) });
+		toast(`Split into ${created.key}`, 'info', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
+	}
+	async function makeTopLevel() {
+		if (!it?.parentId) return;
+		try {
+			await api('DELETE /items/:iid/children/:cid', { params: { iid: it.parentId, cid: it.id }, query: { sid } });
+			qc.setQueryData<ItemDetail>(qk.item(it.id), (old) => (old ? { ...old, parentId: null, parent: null } : old));
+			refreshList();
+			toast(`${it.key} is no longer a sub-task`);
+		} catch (e) {
+			toastError(e, 'Could not convert');
+		}
+	}
+	async function makeSubtaskOf(parent: Item) {
+		if (!it) return;
+		parentPickOpen = false;
+		try {
+			await api('POST /items/:iid/children', { params: { iid: parent.id }, body: { sid, childId: it.id } });
+			qc.invalidateQueries({ queryKey: qk.item(it.id) });
+			refreshList();
+			toast(`${it.key} is now a sub-task of ${parent.key}`);
+		} catch (e) {
+			toastError(e, 'Could not convert');
+		}
+	}
+	async function archiveIt() {
+		if (!it) return;
+		const target = it;
+		try {
+			await api('POST /items/:iid/archive', { params: { iid: target.id }, body: { sid } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== target.id));
+			toast(`${target.key} archived`, 'info', {
+				label: 'Undo',
+				run: async () => {
+					await api('DELETE /items/:iid/archive', { params: { iid: target.id }, query: { sid } });
+					refreshList();
+				}
+			});
+			onclose?.();
+		} catch (e) {
+			toastError(e, 'Could not archive');
+		}
+	}
+	async function rankEdge(where: 'top' | 'bottom') {
+		if (!it) return;
+		try {
+			const out = await api('POST /items/:iid/rank', { params: { iid: it.id }, body: { sid, afterItemId: rankTarget(all, it.id, where) } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, out));
+			refreshList();
+			toast(`${it.key} ranked to the ${where}`);
+		} catch (e) {
+			toastError(e, 'Could not rank');
+		}
+	}
 	let assigneeSelect: HTMLSelectElement | undefined = $state();
 
 	/* Jira's item shortcuts: i assign to me, a assign, m comment, . actions. */
@@ -578,6 +655,17 @@
 					<button role="menuitem" class="menu-item" onclick={() => { close(); toggleFlag(); }}>{isFlagged(it!) ? 'Remove the flag' : 'Add a flag'}</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); copyLink(); }}>Copy link</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); moveTo = moveTargets[0]?.id ?? ''; moveOpen = true; }}><MoveRight size={14} /> Move…</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); rankEdge('top'); }}>Rank to top</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); rankEdge('bottom'); }}>Rank to bottom</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); cloneIt(); }}>Clone</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); splitOpen = true; }}>Split…</button>
+					{#if it!.parentId}
+						<button role="menuitem" class="menu-item" onclick={() => { close(); makeTopLevel(); }}>Convert to item</button>
+					{:else}
+						<button role="menuitem" class="menu-item" onclick={() => { close(); parentPickOpen = true; }}>Convert to sub-task…</button>
+					{/if}
+					<button role="menuitem" class="menu-item" onclick={() => { close(); archiveIt(); }}>Archive</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); archivedOpen = true; }}>Show archived items…</button>
 					<button
 						role="menuitem"
 						class="menu-item text-danger-text"
@@ -957,6 +1045,13 @@
 			<button class="btn btn-primary" onclick={confirmFlag}>Add flag</button>
 			<button class="btn btn-subtle" onclick={() => (flagOpen = false)}>Cancel</button>
 		{/snippet}
+	</Modal>
+
+	<SplitDialog bind:open={splitOpen} {sid} {space} item={{ ...it, body: d?.body ?? '' }} ondone={afterSplit} />
+	<ArchivedDialog bind:open={archivedOpen} {sid} />
+	<Modal bind:open={parentPickOpen} title={`Make ${it.key} a sub-task`} width="max-w-lg">
+		<p class="mb-2 text-sm text-muted">Pick the parent item.</p>
+		<ItemSearch items={all} exclude={[it.id]} onselect={makeSubtaskOf} placeholder="Search for the parent by key or title" />
 	</Modal>
 
 	<Modal bind:open={moveOpen} title={`Move ${it.key}`} width="max-w-lg">

@@ -11,4 +11,5 @@ import './extras';
 import './attachments';
 import './development';
 import './items-custom';
+import './items-archive';
 import './space-admin';

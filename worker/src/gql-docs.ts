@@ -166,6 +166,9 @@ ${REF_F}`,
     ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
 } } }
 fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
+	/** Archive and restore a Project item (handlers/items-archive.ts). */
+	ArchiveItem: `mutation ArchiveItem($pid: ID!, $item: ID!) { archiveProjectV2Item(input: { projectId: $pid, itemId: $item }) { item { id } } }`,
+	UnarchiveItem: `mutation UnarchiveItem($pid: ID!, $item: ID!) { unarchiveProjectV2Item(input: { projectId: $pid, itemId: $item }) { item { id } } }`,
 	/** Custom field values (handlers/items-custom.ts). */
 	SetCustomValue: `mutation SetCustomValue($pid: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
   updateProjectV2ItemFieldValue(input: { projectId: $pid, itemId: $item, fieldId: $field, value: $value }) { clientMutationId } }`,

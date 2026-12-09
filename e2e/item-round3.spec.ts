@@ -36,6 +36,91 @@ test.describe('item view round 3', () => {
 		await expect.poll(async () => (await mockItem(page, 'APP-9')).custom).toEqual({ F_env: 'staging' });
 	});
 
+	test('IR-4 clone: a related copy with the same fields', async ({ page }) => {
+		await openPage(page, 9);
+		const src = await mockItem(page, 'APP-9');
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Clone' }).click();
+		await expect(page.getByText(/^Cloned as APP-\d+/)).toBeVisible();
+		const key = (await page.getByText(/^Cloned as APP-\d+/).textContent())!.match(/APP-\d+/)![0];
+		const copy = await mockItem(page, key);
+		expect(copy.title).toBe(`${src.title} (copy)`);
+		expect(copy.priorityId).toBe(src.priorityId);
+		expect(copy.labels.map((l: { name: string }) => l.name)).toEqual(src.labels.map((l: { name: string }) => l.name));
+		expect((await mockItem(page, 'APP-9')).related).toContain(copy.id);
+	});
+
+	test('IR-5 split into a new item in the backlog', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Split…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Split APP-9' });
+		await dlg.getByRole('textbox', { name: 'Summary of the new item' }).fill('Second half');
+		await dlg.getByRole('combobox', { name: 'Sprint for the new item' }).selectOption({ label: 'Backlog' });
+		await dlg.getByRole('button', { name: 'Split' }).click();
+		await expect(page.getByText(/^Split into APP-\d+/)).toBeVisible();
+		const key = (await page.getByText(/^Split into APP-\d+/).textContent())!.match(/APP-\d+/)![0];
+		const part = await mockItem(page, key);
+		expect(part.title).toBe('Second half');
+		expect(part.sprintId).toBeNull();
+		expect((await mockItem(page, 'APP-9')).related).toContain(part.id);
+	});
+
+	test('IR-6 convert to a sub-task and back', async ({ page }) => {
+		await openPage(page, 9);
+		const before = await mockItem(page, 'APP-9');
+		test.skip(!!before.parentId, 'seed item already has a parent');
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Convert to sub-task…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Make APP-9 a sub-task' });
+		await dlg.getByRole('textbox').fill('APP-1');
+		await dlg.getByRole('button', { name: /APP-1\b/ }).first().click();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).parentId).not.toBeNull();
+		await page.reload();
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Convert to item' }).click();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).parentId).toBeNull();
+	});
+
+	test('IR-7 archive hides the item; restore brings it back', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/backlog`);
+		await expect(page.getByText('APP-9', { exact: true }).first()).toBeVisible();
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Archive' }).click();
+		await expect(page.getByText('APP-9 archived')).toBeVisible();
+		await page.goto(`/s/${SPACE}/backlog`);
+		await expect(page.getByRole('heading', { name: /Backlog/ }).first()).toBeVisible();
+		await expect(page.getByText('APP-9', { exact: true })).toHaveCount(0);
+		await openPage(page, 8);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Show archived items…' }).click();
+		const dlg = page.getByRole('dialog', { name: 'Archived work items' });
+		await dlg.getByRole('button', { name: 'Restore APP-9' }).click();
+		await expect(dlg.getByText('Nothing is archived in this space.')).toBeVisible();
+		expect((await mockItem(page, 'APP-9')).archived).toBeFalsy();
+	});
+
+	test('IR-8 rank to top and bottom from the item menu', async ({ page }) => {
+		await openPage(page, 9);
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Rank to top' }).click();
+		await expect(page.getByText('APP-9 ranked to the top')).toBeVisible();
+		const top = await page.evaluate(() => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { items: { key: string; position: number }[] }> } }).__mock;
+			return [...m.spaces.get('sp_app')!.items].sort((a, b) => a.position - b.position)[0]!.key;
+		});
+		expect(top).toBe('APP-9');
+		await page.getByRole('button', { name: 'More actions' }).click();
+		await page.getByRole('menuitem', { name: 'Rank to bottom' }).click();
+		await expect(page.getByText('APP-9 ranked to the bottom')).toBeVisible();
+		const last = await page.evaluate(() => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { items: { key: string; position: number }[] }> } }).__mock;
+			return [...m.spaces.get('sp_app')!.items].sort((a, b) => a.position - b.position).at(-1)!.key;
+		});
+		expect(last).toBe('APP-9');
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

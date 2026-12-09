@@ -285,6 +285,10 @@ export const routes = {
 		body: z.object({ sid: z.string(), value: z.union([z.string().max(1024), z.number()]).nullable() }),
 		response: Item
 	}),
+	// Archive (hide from board and backlog, keep the issue) and restore a work item: archiveProjectV2Item / unarchiveProjectV2Item.
+	'POST /items/:iid/archive': r({ params: Iid, body: z.object({ sid: z.string() }), response: Ok }),
+	'DELETE /items/:iid/archive': r({ params: Iid, query: z.object({ sid: z.string() }), response: Ok }),
+	'GET /spaces/:sid/archived': r({ params: Sid, response: z.object({ items: z.array(Item) }) }),
 	// Creates a branch linked to the issue (GitHub createLinkedBranch) from the repository's default branch.
 	'POST /items/:iid/branch': r({
 		params: Iid,
