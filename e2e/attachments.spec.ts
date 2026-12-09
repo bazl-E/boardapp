@@ -1,6 +1,6 @@
 // Attachments and share links wired into the work item view (mock mode keeps files in memory as blob: URLs).
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBoard, SPACE } from './fixtures';
+import { test, expect, confirmDialog, gotoBoard, SPACE } from './fixtures';
 
 // A 1x1 PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -70,9 +70,17 @@ test.describe('attachments in the item view', () => {
 		const box = page.getByTestId('media-viewer');
 		await expect(box.getByRole('img', { name: 'screen.png' })).toBeVisible();
 		await box.getByRole('button', { name: 'Close' }).click();
-		page.once('dialog', (d) => d.accept());
 		await list.getByRole('button', { name: 'Open screen.png' }).hover();
 		await list.getByRole('button', { name: 'Delete screen.png' }).click();
+		const dlg = confirmDialog(page, 'Delete screen.png?');
+		await expect(dlg).toContainText('Links to it in the description or comments will stop working.');
+		// Cancel keeps it; Delete attachment removes it.
+		await dlg.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dlg).toBeHidden();
+		await expect(list.getByRole('button', { name: 'Open screen.png' })).toBeVisible();
+		await list.getByRole('button', { name: 'Open screen.png' }).hover();
+		await list.getByRole('button', { name: 'Delete screen.png' }).click();
+		await dlg.getByRole('button', { name: 'Delete attachment' }).click();
 		await expect(list).toContainText(/No attachments yet/);
 	});
 

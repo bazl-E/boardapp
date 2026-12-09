@@ -9,6 +9,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import LabelChip from '$lib/ui/LabelChip.svelte';
+	import { confirmDialog } from '$lib/ui/confirm';
 	import { Lock, Plus, Trash2 } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -65,7 +66,13 @@
 	}
 	async function remove(l: Label) {
 		const n = used(l.name);
-		if (!confirm(`Delete the label ${l.name} from every repository in this space?${n ? ` It is removed from ${n} loaded work item${n === 1 ? '' : 's'}.` : ''}`)) return;
+		const ok = await confirmDialog({
+			title: `Delete the label ${l.name}?`,
+			message: `It is deleted from every repository in this space.${n ? ` It is removed from ${n} loaded work item${n === 1 ? '' : 's'}.` : ''}`,
+			confirmLabel: 'Delete label',
+			tone: 'danger'
+		});
+		if (!ok) return;
 		await run([{ op: 'delete', name: l.name }], `Label ${l.name} deleted`);
 	}
 </script>

@@ -34,6 +34,7 @@
 	import { afterSprintChange } from '$lib/sprint/refresh';
 	import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
 	import Menu from '$lib/ui/Menu.svelte';
+	import { confirmDialog } from '$lib/ui/confirm';
 	import { positionBetween } from '$lib/item/actions';
 	import { optimisticItem } from '$lib/optimistic';
 	import { newRequestId, qk, replaceItem } from '$lib/queries';
@@ -268,7 +269,14 @@
 		}
 	}
 	async function deleteSprint(s: Sprint) {
-		if (!ctx.sid || !confirm(`Delete ${s.title}? Its items go back to the backlog.`)) return;
+		if (!ctx.sid) return;
+		const ok = await confirmDialog({
+			title: `Delete ${s.title}?`,
+			message: 'Its work items go back to the backlog.',
+			confirmLabel: 'Delete sprint',
+			tone: 'danger'
+		});
+		if (!ok) return;
 		try {
 			await api('DELETE /spaces/:sid/sprints/:spid', { params: { sid: ctx.sid, spid: s.id } });
 			await afterSprintChange(qc, ctx.sid, { removedId: s.id });
@@ -299,7 +307,13 @@
 		if (await sprintMeta(s, { state: 'active' }, `Could not reopen ${s.title}`)) toast(`${s.title} is active again`, 'success');
 	}
 	async function hideSprint(s: Sprint) {
-		if (!confirm(`Delete ${s.title} from the app? Its work items and the GitHub iteration stay.`)) return;
+		const ok = await confirmDialog({
+			title: `Delete ${s.title} from the app?`,
+			message: 'Its work items and the GitHub iteration stay.',
+			confirmLabel: 'Delete sprint',
+			tone: 'danger'
+		});
+		if (!ok) return;
 		if (await sprintMeta(s, { hidden: true }, `Could not delete ${s.title}`)) toast(`${s.title} deleted`);
 	}
 	const futureIds = $derived(sprints.filter((s) => s.state === 'future').map((s) => s.id));

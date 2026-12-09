@@ -1,5 +1,5 @@
 // Space settings (Priorities, Labels), the theme switch, a Kanban space, and editing / deleting a future sprint.
-import { test, expect, gotoBacklog, SPACE, SID } from './fixtures';
+import { test, expect, confirmDialog, gotoBacklog, SPACE, SID } from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function mockSpace(page: Page) {
@@ -69,7 +69,6 @@ test.describe('space settings: priorities', () => {
 
 test.describe('space settings: labels', () => {
 	test('LB-1 create, rename and recolour, delete', async ({ page }) => {
-		page.on('dialog', (d) => d.accept());
 		await page.goto(`/s/${SPACE}/settings/labels`);
 		await expect(page.getByRole('heading', { level: 1, name: 'Labels' })).toBeVisible();
 		await page.getByRole('textbox', { name: 'New label', exact: true }).fill('needs-design');
@@ -86,6 +85,7 @@ test.describe('space settings: labels', () => {
 		let s = await mockSpace(page);
 		expect(s.labels.find((l: { name: string }) => l.name === 'design-review')?.color).toBe('abcdef');
 		await list.getByRole('button', { name: 'Delete design-review' }).click();
+		await confirmDialog(page, 'Delete the label design-review?').getByRole('button', { name: 'Delete label' }).click();
 		await expect(page.getByText('Label design-review deleted')).toBeVisible();
 		s = await mockSpace(page);
 		expect(s.labels.some((l: { name: string }) => l.name === 'design-review')).toBe(false);
@@ -137,7 +137,6 @@ test.describe('Kanban space and future sprints', () => {
 	});
 
 	test('SP-1 edit and delete a future sprint from the sprint menu', async ({ page }) => {
-		page.on('dialog', (d) => d.accept());
 		await gotoBacklog(page);
 		await page.getByRole('button', { name: 'APP Sprint 2 actions' }).click();
 		await page.getByRole('menuitem', { name: 'Edit sprint' }).click();
@@ -150,7 +149,50 @@ test.describe('Kanban space and future sprints', () => {
 		await expect.poll(async () => (await mockSpace(page)).sprints.map((s: { title: string }) => s.title)).toContain('APP Sprint 2b');
 		await page.getByRole('button', { name: 'APP Sprint 2b actions' }).click();
 		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await confirmDialog(page, 'Delete APP Sprint 2b?').getByRole('button', { name: 'Delete sprint' }).click();
 		await expect(page.getByRole('button', { name: 'APP Sprint 2b actions' })).toHaveCount(0);
 		await expect.poll(async () => (await mockSpace(page)).sprints.map((s: { title: string }) => s.title)).not.toContain('APP Sprint 2b');
+	});
+
+	test('SP-2 delete an empty future sprint: the in-app dialog asks first, Cancel keeps it, Delete removes it', async ({ page }) => {
+		await gotoBacklog(page);
+		await page.getByRole('button', { name: 'Backlog actions' }).click();
+		await page.getByRole('menuitem', { name: 'Create sprint' }).click();
+		const actions = page.getByRole('button', { name: 'APP Sprint 4 actions' });
+		await expect(actions).toBeVisible();
+
+		// Cancel (the focused, safe button) keeps the sprint.
+		await actions.click();
+		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		const dlg = confirmDialog(page, 'Delete APP Sprint 4?');
+		await expect(dlg).toContainText('Its work items go back to the backlog.');
+		await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused();
+		await dlg.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dlg).toBeHidden();
+		await expect(actions).toBeVisible();
+		expect((await mockSpace(page)).sprints.map((s: { title: string }) => s.title)).toContain('APP Sprint 4');
+
+		// Escape cancels too.
+		await actions.click();
+		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await expect(dlg).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dlg).toBeHidden();
+		await expect(actions).toBeVisible();
+
+		// So does a click on the backdrop.
+		await actions.click();
+		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await expect(dlg).toBeVisible();
+		await page.mouse.click(8, 8);
+		await expect(dlg).toBeHidden();
+		await expect(actions).toBeVisible();
+
+		// Delete sprint removes it.
+		await actions.click();
+		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await dlg.getByRole('button', { name: 'Delete sprint' }).click();
+		await expect(actions).toHaveCount(0);
+		await expect.poll(async () => (await mockSpace(page)).sprints.map((s: { title: string }) => s.title)).not.toContain('APP Sprint 4');
 	});
 });

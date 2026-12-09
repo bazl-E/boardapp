@@ -1,7 +1,7 @@
 // Item view features: flag with a comment, comment reactions, "relates to" links, move to another repository,
 // due date, delete (admin).
 import type { Page } from '@playwright/test';
-import { test, expect, mockItem, SPACE, SID } from './fixtures';
+import { test, expect, confirmDialog, mockItem, SPACE, SID } from './fixtures';
 
 async function openPage(page: Page, n: number) {
 	await page.goto(`/s/${SPACE}/item/${n}`);
@@ -128,8 +128,8 @@ test.describe('item view features', () => {
 	test('IV-7 delete a work item (admin)', async ({ page }) => {
 		await openPage(page, 12);
 		await page.getByRole('button', { name: 'More actions' }).click();
-		page.once('dialog', (d) => d.accept());
 		await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+		await confirmDialog(page, 'Delete APP-12?').getByRole('button', { name: 'Delete item' }).click();
 		await expect(page.getByText('APP-12 deleted')).toBeVisible();
 		await expect.poll(() => mockItem(page, 'APP-12')).toBeNull();
 	});

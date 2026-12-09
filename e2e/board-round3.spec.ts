@@ -1,5 +1,5 @@
 // Feature round 3, board area: Kanban backlog (15), hide old done (16), parallel sprints (58).
-import { test, expect, card, column, drag, mockConfig, mockItem, seedWith, SPACE } from './fixtures';
+import { test, expect, card, column, confirmDialog, drag, mockConfig, mockItem, seedWith, SPACE } from './fixtures';
 
 const KANBAN = `const b = m.spaces.get('sp_app').config.boards[0]; b.type = 'kanban';`;
 
@@ -282,8 +282,8 @@ test.describe('Sprint order, reopen and delete (56)', () => {
 		await page.getByRole('button', { name: /Completed sprints/ }).click();
 		await page.getByRole('button', { name: 'APP Sprint 0 actions' }).click();
 		await expect(page.getByRole('menuitem', { name: 'Reopen sprint' })).toBeDisabled();
-		page.once('dialog', (d) => d.accept());
 		await page.getByRole('menuitem', { name: 'Delete sprint' }).click();
+		await confirmDialog(page, 'Delete APP Sprint 0 from the app?').getByRole('button', { name: 'Delete sprint' }).click();
 		await expect(page.getByRole('button', { name: /Completed sprints/ })).toHaveCount(0);
 		expect((await mockConfig(page)).config.sprints.it_0.hidden).toBe(true);
 	});

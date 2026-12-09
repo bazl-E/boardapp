@@ -5,6 +5,7 @@
 	import { qk } from '$lib/queries';
 	import { errorText, toast } from '$lib/toast.svelte';
 	import Root from '$lib/shell/Root.svelte';
+	import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
 
 	let { children } = $props();
 
@@ -34,3 +35,4 @@
 <QueryClientProvider client={queryClient}>
 	<Root>{@render children()}</Root>
 </QueryClientProvider>
+<ConfirmDialog />

@@ -23,6 +23,7 @@
 	import ShareMenu from '$lib/share/ShareMenu.svelte';
 	import { browsePath, browseUrl, copyText } from '$lib/share/links';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { confirmDialog } from '$lib/ui/confirm';
 	import { goto } from '$app/navigation';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
@@ -566,7 +567,13 @@
 		}
 	}
 	async function deleteComment(c: Comment) {
-		if (!confirm('Delete this comment? This cannot be undone.')) return;
+		const ok = await confirmDialog({
+			title: 'Delete this comment?',
+			message: 'This cannot be undone.',
+			confirmLabel: 'Delete comment',
+			tone: 'danger'
+		});
+		if (!ok) return;
 		try {
 			await api('DELETE /comments/:cid', { params: { cid: c.id }, query: { sid, itemId: iid } });
 			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => old && { ...old, items: old.items.filter((x) => x.id !== c.id) });
@@ -750,7 +757,13 @@
 						class="menu-item text-danger-text"
 						onclick={async () => {
 							close();
-							if (!confirm(`Delete ${it!.key}? This deletes the GitHub issue too.`)) return;
+							const ok = await confirmDialog({
+								title: `Delete ${it!.key}?`,
+								message: 'This deletes the GitHub issue too.',
+								confirmLabel: 'Delete item',
+								tone: 'danger'
+							});
+							if (!ok) return;
 							try {
 								await api('DELETE /items/:iid', { params: { iid: it!.id }, query: { sid } });
 								qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== it!.id));

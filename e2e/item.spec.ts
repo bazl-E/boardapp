@@ -1,6 +1,6 @@
 // F06 (comment part), F09, F10: the work item side panel and full page.
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBoard, card, panel, mockItem, SPACE } from './fixtures';
+import { test, expect, confirmDialog, gotoBoard, card, panel, mockItem, SPACE } from './fixtures';
 
 async function openItem(page: Page, key: string) {
 	await gotoBoard(page);
@@ -132,8 +132,15 @@ test.describe('F06/F09/F10 work item panel', () => {
 		const theirs = p.getByRole('listitem').filter({ hasText: 'I can reproduce this' });
 		await expect(theirs.getByRole('button', { name: 'Edit' })).toHaveCount(0);
 
-		page.once('dialog', (d) => d.accept());
-		await p.getByRole('listitem').filter({ hasText: 'Fixed in build 42' }).getByRole('button', { name: 'Delete' }).click();
+		const edited = p.getByRole('listitem').filter({ hasText: 'Fixed in build 42' });
+		await edited.getByRole('button', { name: 'Delete' }).click();
+		const dlg = confirmDialog(page, 'Delete this comment?');
+		// Cancel keeps the comment; Delete comment removes it.
+		await dlg.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dlg).toBeHidden();
+		await expect(p.getByText('Fixed in build 42')).toBeVisible();
+		await edited.getByRole('button', { name: 'Delete' }).click();
+		await dlg.getByRole('button', { name: 'Delete comment' }).click();
 		await expect(p.getByText('Fixed in build 42')).toBeHidden();
 	});
 

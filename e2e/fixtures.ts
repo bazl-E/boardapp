@@ -16,6 +16,12 @@ export const test = base.extend<Fixtures>({
 				if (m.type() === 'error') errors.push(`console: ${m.text()}`);
 			});
 			page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+			// Native confirm/alert/prompt are blocked in some embedded browsers; the app must use its own dialog.
+			page.on('dialog', (d) => {
+				if (d.type() === 'beforeunload') return;
+				errors.push(`native ${d.type()}(): ${d.message()}`);
+				void d.dismiss();
+			});
 			page.on('response', (r) => {
 				if (r.status() >= 500) errors.push(`${r.status()} on ${r.url()}`);
 			});
@@ -26,6 +32,11 @@ export const test = base.extend<Fixtures>({
 	]
 });
 export { expect };
+
+/** The app's own confirmation dialog (ConfirmDialog.svelte), found by its title. */
+export function confirmDialog(page: Page, title: string | RegExp): Locator {
+	return page.getByRole('alertdialog', { name: title });
+}
 
 export async function gotoBoard(page: Page, query = '') {
 	await page.goto(`/s/${SPACE}/board${query}`);

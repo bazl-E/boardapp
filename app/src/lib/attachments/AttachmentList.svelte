@@ -16,6 +16,7 @@
 	import MediaViewer from '$lib/media/MediaViewer.svelte';
 	import { closeMedia, mediaOf, openMedia, viewer } from '$lib/media/viewer.svelte';
 	import { toast } from '$lib/toast.svelte';
+	import { confirmDialog } from '$lib/ui/confirm';
 	import { attachmentsKey, formatBytes, uploadFiles } from './upload';
 
 	let {
@@ -94,7 +95,13 @@
 
 	let deleting = $state<string | null>(null);
 	async function remove(a: Attachment) {
-		if (!confirm(`Delete ${a.name}? Links to it in the description or comments will stop working.`)) return;
+		const ok = await confirmDialog({
+			title: `Delete ${a.name}?`,
+			message: 'Links to it in the description or comments will stop working.',
+			confirmLabel: 'Delete attachment',
+			tone: 'danger'
+		});
+		if (!ok) return;
 		deleting = a.id;
 		try {
 			await api('DELETE /items/:iid/attachments/:id', { params: { iid: itemId, id: a.id } });

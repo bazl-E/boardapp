@@ -9,6 +9,7 @@
 	import type { Attachment } from '@boardapp/shared/attachments';
 	import { Download, X } from '@lucide/svelte';
 	import { toast } from '$lib/toast.svelte';
+	import { confirmDialog } from '$lib/ui/confirm';
 	import { buildZip, checkZipSize, saveBlob, zipFileName } from './index';
 
 	let { attachments, itemKey = undefined }: { attachments: Attachment[]; itemKey?: string } = $props();
@@ -24,7 +25,7 @@
 			toast(size.message, 'error');
 			return;
 		}
-		if (size.kind === 'warn' && !confirm(size.message)) return;
+		if (size.kind === 'warn' && !(await confirmDialog({ title: 'Download a large zip?', message: size.message, confirmLabel: 'Download' }))) return;
 		controller = new AbortController();
 		progress = { index: 0, total: files.length };
 		try {
