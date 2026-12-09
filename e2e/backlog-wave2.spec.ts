@@ -2,7 +2,7 @@
 // labels, bulk edit with review, close as not planned and delete, inline edit, epic and version panels,
 // item count estimation, insights (workload), right-click menu.
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBacklog, row, seedWith, SPACE } from './fixtures';
+import { test, expect, gotoBacklog, row, seedWith, SPACE, drag, mockItem } from './fixtures';
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Bulk actions' });
@@ -158,5 +158,29 @@ test.describe('backlog wave 2', () => {
 		await page.getByRole('button', { name: 'Backlog actions' }).click();
 		await page.getByRole('menuitem', { name: 'Create sprint' }).click();
 		await expect(page.getByTestId('empty-sprint').first()).toBeVisible();
+	});
+
+	test('BW-11 drag several selected rows into a sprint at once', async ({ page }) => {
+		await gotoBacklog(page);
+		const [a, b] = await keysIn(page, 'Backlog');
+		await row(page, a!).click({ modifiers: ['ControlOrMeta'] });
+		await row(page, b!).click({ modifiers: ['ControlOrMeta'] });
+		const target = row(region(page, 'APP Sprint 2'), (await keysIn(page, 'APP Sprint 2'))[0]!);
+		await drag(page, row(page, a!), target, 'bottom');
+		await expect(page.getByText('Moved 2 items')).toBeVisible();
+		await expect(row(region(page, 'APP Sprint 2'), a!)).toBeVisible();
+		await expect(row(region(page, 'APP Sprint 2'), b!)).toBeVisible();
+	});
+
+	test('BW-12 drop a row on an epic in the epic panel to set its parent', async ({ page }) => {
+		await gotoBacklog(page);
+		await page.getByRole('button', { name: 'View settings' }).click();
+		await page.getByRole('checkbox', { name: 'Epic panel' }).check();
+		await page.keyboard.press('Escape');
+		const [a] = await keysIn(page, 'Backlog');
+		const epic = page.getByRole('region', { name: 'Epics' }).getByRole('button', { name: /Sign-in and accounts/ });
+		await drag(page, row(page, a!), epic);
+		await expect(page.getByText('Added to Sign-in and accounts')).toBeVisible();
+		expect((await mockItem(page, a!)).parentId).toBeTruthy();
 	});
 });

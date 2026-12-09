@@ -1,6 +1,6 @@
 <!-- S06: backlog. Sprint containers, the backlog, drag to plan and rank, multi-select with a bulk bar. -->
 <script lang="ts">
-	import type { Item, Sprint } from '@boardapp/shared';
+	import type { BatchOp, Item, Sprint } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
@@ -143,6 +143,7 @@
 	}
 	function finalize(cid: string, e: CustomEvent<DndEvent<DItem>>) {
 		const list = e.detail.items;
+		const target = hoverBox;
 		lists = { ...lists, [cid]: list };
 		setTimeout(() => {
 			dragging = false;
@@ -151,6 +152,15 @@
 			hoverBox = null;
 		}, 0);
 		const id = e.detail.info.id;
+		// Dropped on an epic in the epic panel: set the parent (of every selected row when the row is selected).
+		if (target?.startsWith('epic:')) {
+			if (!dropDone.has(id)) {
+				dropDone.add(id);
+				setTimeout(() => dropDone.delete(id), 500);
+				void setParentOf(selected.has(id) ? [...selected] : [id], target.slice(5));
+			}
+			return;
+		}
 		if (!list.some((x) => x.id === id)) return;
 		const item = (ctx.items ?? []).find((x) => x.id === id);
 		if (!item || !ctx.sid) return;
@@ -159,6 +169,11 @@
 		const after = afterItemIdFor(list, id);
 		const before = compute()[cid] ?? [];
 		const wasAfter = before.some((x) => x.id === id) ? afterItemIdFor(before, id) : undefined;
+		// Several selected rows: the others follow the dragged one, in their current order (inventory 4).
+		if (selected.has(id) && selected.size > 1) {
+			void moveSelected(id, sprintId, after);
+			return;
+		}
 		if (sprintId === item.sprintId && wasAfter === after) return;
 		const position = positionBetween(list[idx - 1], list[idx + 1]);
 		const sid = ctx.sid;
@@ -177,6 +192,49 @@
 			},
 			{ onError: (err) => toastError(err, `Could not move ${item.key}`) }
 		);
+	}
+
+	const dropDone = new Set<string>();
+	async function moveSelected(lead: string, sprintId: string | null, after: string | null) {
+		const sid = ctx.sid;
+		if (!sid) return;
+		const order = flat.map((x) => x.id).filter((x) => selected.has(x) && x !== lead);
+		const ids = [lead, ...order];
+		const byId = new Map((ctx.items ?? []).map((x) => [x.id, x]));
+		const ops: BatchOp[] = [];
+		let prev = after;
+		for (const x of ids) {
+			if ((byId.get(x)?.sprintId ?? null) !== sprintId) ops.push({ op: 'field', itemId: x, write: { field: 'sprint', value: sprintId } });
+			ops.push({ op: 'rank', itemId: x, afterItemId: prev });
+			prev = x;
+		}
+		try {
+			const r = await runBatch(sid, ops, () => {});
+			toast(r.failed ? `Moved ${ids.length - r.failed} of ${ids.length} items` : `Moved ${ids.length} items`, r.failed ? 'error' : 'success');
+			selected.clear();
+		} catch (err) {
+			toastError(err, 'Could not move the items');
+		} finally {
+			await qc.invalidateQueries({ queryKey: qk.items(sid) });
+		}
+	}
+	async function setParentOf(ids: string[], epicId: string) {
+		const sid = ctx.sid;
+		if (!sid) return;
+		const epic = epics.get(epicId);
+		let failed = 0;
+		for (const id of ids) {
+			const it = (ctx.items ?? []).find((x) => x.id === id);
+			if (!it || it.parentId === epicId) continue;
+			try {
+				if (it.parentId) await api('DELETE /items/:iid/children/:cid', { params: { iid: it.parentId, cid: id }, query: { sid } });
+				await api('POST /items/:iid/children', { params: { iid: epicId }, body: { sid, childId: id } });
+				qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.map((x) => (x.id === id ? { ...x, parentId: epicId } : x)));
+			} catch {
+				failed++;
+			}
+		}
+		toast(failed ? `${failed} could not be added to ${epic?.key ?? 'the epic'}` : `Added to ${epic?.title ?? 'the epic'}`, failed ? 'error' : 'success');
 	}
 
 	/* sprints */
@@ -455,7 +513,7 @@
 						{#each epicList as e (e.id)}
 							{@const kids = scope.filter((i) => i.parentId === e.id)}
 							{@const done = kids.filter((i) => i.state === 'CLOSED').length}
-							<button class="menu-item w-full flex-col items-start gap-0.5 {filter.parents?.includes(e.id) ? 'bg-selected text-link' : ''}" aria-pressed={filter.parents?.includes(e.id) ?? false} onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}>
+							<button data-drop-key={`epic:${e.id}`} class="menu-item w-full flex-col items-start gap-0.5 {filter.parents?.includes(e.id) ? 'bg-selected text-link' : ''} {dragging && hoverBox === `epic:${e.id}` ? 'row-over' : ''}" aria-pressed={filter.parents?.includes(e.id) ?? false} onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}>
 								<span class="w-full truncate text-left">{e.title}</span>
 								<span class="h-1 w-full overflow-hidden rounded-pill bg-btn-secondary"><span class="block h-full bg-success" style="width:{kids.length ? (done / kids.length) * 100 : 0}%"></span></span>
 								<span class="text-xs text-muted">{e.key} · {done} of {kids.length} done</span>
