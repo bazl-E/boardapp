@@ -25,6 +25,7 @@ import {
 	type SpaceCtx
 } from '../space';
 import { scanPages } from './items-scan';
+import { importRepoIssues } from '../import';
 import { notifyAssignees, notifyBatch, notifyComment, notifyCreated, notifyDescription, notifyField } from '../notify-hooks';
 
 // 1,000 items per request: under the 50-subrequest limit, and keeps JSON parsing within the free plan's CPU budget.
@@ -35,7 +36,15 @@ const MAX_PAGES_PER_REQUEST = 10;
 implement('GET /spaces/:sid/items', async (c, { params, query, session }) => {
 	const s = await loadSpace(c, session, params.sid);
 	const { items, cursor } = await scanPages(s, MAX_PAGES_PER_REQUEST, query.cursor);
-	return { items: items.map((it) => toItem(s.config, s.keyRepos, it.issue, it.values, it.position)), cursor };
+	const list = items.map((it) => toItem(s.config, s.keyRepos, it.issue, it.values, it.position));
+	// First page only: add repo issues missing from the Project (import.ts). New items are appended
+	// when this page is the whole listing; otherwise they arrive on a later page (and by the hint).
+	if (!query.cursor) {
+		const next = items.length ? items[items.length - 1]!.position + 1 : 0;
+		const imported = await importRepoIssues(c, session, s, items.map((it) => it.issue.id), cursor ? -1 : next);
+		if (!cursor) list.push(...imported.items);
+	}
+	return { items: list, cursor };
 });
 
 /* ---------- field writes with the done rule ---------- */
