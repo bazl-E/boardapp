@@ -41,9 +41,12 @@
 <svelte:head><title>{item ? `${item.key} ${item.title}` : 'Work item'} · boardapp</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-	<nav class="px-5 pt-3 text-sm text-muted" aria-label="Breadcrumb">
-		<a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/backlog`} class="hover:underline">{ctx.space?.name}</a>
-	</nav>
+	{#if !item}
+		<!-- Once the item loads, ItemView shows Jira's breadcrumb (space / parent / key). -->
+		<nav class="px-5 pt-3 text-sm text-muted" aria-label="Breadcrumb">
+			<a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/backlog`} class="hover:underline">{ctx.space?.name}</a>
+		</nav>
+	{/if}
 	{#if loading || (!ctx.sid && !item)}
 		<div class="flex flex-col gap-3 p-6"><div class="skeleton h-8 w-1/2"></div><div class="skeleton h-40"></div></div>
 	{:else if !item || !ctx.sid}

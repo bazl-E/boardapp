@@ -408,3 +408,37 @@ Only `app/`, `e2e/`, `replica/review.md` (one "App status" line per fixed findin
 ### Checks (at `ec63724`)
 `pnpm --filter app typecheck` 0 errors; `pnpm --filter app test` 86 passed (12 files);
 `npx playwright test --workers=2` 90 passed.
+
+## Parity worker (Jira flows and layout, 2026-12-09)
+
+Goal: flows and screen layout that a daily Jira user expects, keeping our own look. Notes per flow in
+`replica/parity.md`. Web fetching was blocked in this session, so the help pages were not re-read; parity
+follows recon.md's screen inventory and working knowledge of Jira Cloud (flagged in parity.md for a spot-check).
+
+- `55dbcab` Create dialog: full form in Jira's order (Space, Work type, Status, Summary, Description, then
+  Assignee with Assign to me, Labels, Parent, Sprint, Story points, Reporter, Priority, Due date, Components,
+  Fix versions), asterisks on required fields. Bug shows Environment (saved as a section of the description)
+  and starts the description with our steps template (dropped if untouched). Sub-task requires a Parent; Epic
+  hides it. Components are `component:` labels; the fix version is set with a follow-up `PATCH /items/:iid`.
+- `0b67b9a` Work item view: breadcrumb (space, parent, key), action row (Add sub-task, Link work item, Flag),
+  status button with the other statuses plus Resolve at the top right, collapsible Details in Jira's order with
+  Components and Fix versions, Created and Updated under it, Activity with All / Comments / History (comment
+  box on top, newest first), "..." actions menu; `i`, `a`, `m`, `.` shortcuts.
+- `cf8a70b` Board and backlog: uppercase column names, Create always in the first column (on hover in the
+  others), "N days remaining", Complete sprint as the primary button, epic lozenge on cards and rows,
+  to do / in progress / done point totals on sprint headers, `j` / `k` to walk items (`app/src/lib/item/jk.ts`).
+- Navigation: sidebar grouped as Planning (Backlog, Board, List), Development (Releases, Components), then
+  Space settings; Filters menu in the top bar; shortcuts dialog lists the new keys. The full item page drops
+  its second breadcrumb once the item loads.
+
+### Tests
+- Playwright: `create.spec.ts` updated (Summary, no More fields) plus F08-H6 (Bug: Environment, field order,
+  components, fix version, Assign to me) and F08-H7 (Sub-task needs a parent, Epic hides Parent);
+  `item.spec.ts` uses the History tab; new `keyboard.spec.ts` (j/k on board and backlog, Esc, i, m, ., the
+  item layout and Details order, All / Comments / History).
+- `backlog.spec.ts` F05-H1 now expects the Start sprint dialog to default to today (changed by `084901b`).
+
+### Still differs from Jira (on purpose)
+- No attachments, pinned fields, work log or votes (no GitHub equivalent or out of scope).
+- Environment lives in the description; link types are blocks / is blocked by (relates to read only).
+- No "Your work" or dashboards in the top bar.

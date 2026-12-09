@@ -100,8 +100,11 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await expect(d.getByLabel('Sprint name')).toHaveValue('APP Sprint 2');
 		await d.getByLabel('Sprint name').fill('Billing sprint');
 		await d.getByLabel(/^Duration/).selectOption({ label: '1 week' });
-		await expect(d.getByLabel('Start date')).toHaveValue('2026-12-15');
-		await expect(d.getByLabel('End date')).toHaveValue('2026-12-21');
+		// Like Jira, a sprint starts today by default (084901b); a 1-week sprint ends 6 days later.
+		const t = new Date();
+		const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+		await expect(d.getByLabel('Start date')).toHaveValue(iso(t));
+		await expect(d.getByLabel('End date')).toHaveValue(iso(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 6)));
 		await expect(d.getByLabel('End date')).toBeDisabled();
 		await d.getByLabel(/^Duration/).selectOption({ label: 'Custom' });
 		await d.getByLabel('End date').fill('2026-12-30');
