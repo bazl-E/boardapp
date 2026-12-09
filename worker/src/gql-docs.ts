@@ -107,6 +107,18 @@ ${ISSUE_F}${VALUES_F}`,
     ... on LabeledEvent { createdAt actor { login } label { name } }
     ... on UnlabeledEvent { createdAt actor { login } label { name } }
     ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login } previousStatus status } } } } } }`,
+	/** Reports (handlers/reports.ts): the Project's issue ids, 100 per page, nothing else. */
+	ReportItemIds: `query ReportItemIds($pid: ID!, $after: String) { node(id: $pid) { ... on ProjectV2 { items(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { isArchived content { __typename ... on Issue { id } } } } } } }`,
+	/** Reports: status, close, reopen and assignment timeline of up to 50 issues. */
+	ReportHistory: `query ReportHistory($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id createdAt closedAt
+  timelineItems(first: 100, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT]) { totalCount nodes { __typename
+    ... on ProjectV2ItemStatusChangedEvent { createdAt previousStatus status project { id } }
+    ... on ClosedEvent { createdAt }
+    ... on ReopenedEvent { createdAt }
+    ... on AssignedEvent { createdAt assignee { ... on User { login } } }
+    ... on UnassignedEvent { createdAt assignee { ... on User { login } } } } } } } }`,
 	/** PR automation in poll mode (automation.ts): states of the PRs that close each issue. */
 	LinkedPrStates: `query LinkedPrStates($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number state merged isDraft } } } } }`,
 	DeleteField: `mutation DeleteField($input: DeleteProjectV2FieldInput!) { deleteProjectV2Field(input: $input) { projectV2Field { ... on ProjectV2FieldCommon { id } } } }`,
