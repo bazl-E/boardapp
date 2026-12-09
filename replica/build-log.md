@@ -1282,6 +1282,9 @@ some embedded browsers block (it returns false at once), so the action cancelled
 ### Tests
 - `pnpm --filter app typecheck`: 0 errors (3 warnings, none in these files). `pnpm --filter app test`: 36 files,
   226 tests passed.
+- e2e (settings-iv, attachments, item, board-round3, item-features): 52 passed, including the new SP-2.
+- Code commit `4d3c37c`. This section first landed inside the UI polish worker's commit `4e03ec0` (it was
+  appended to the shared file before they staged it).
 
 ## Small fixes worker (2026-12-09, 16:56 to 17:10 IST)
 
