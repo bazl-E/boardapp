@@ -10,7 +10,8 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
-	import { activeSprint, afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
+	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
+	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '$lib/board/kanban';
 	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '$lib/board/swimlanes';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -37,14 +38,27 @@
 	const qc = useQueryClient();
 	const space = $derived(ctx.space!);
 	const board = $derived(space.config.boards[0]!);
-	const columns = $derived(board.columns);
-	const sprint = $derived(activeSprint(space));
+	// Kanban backlog (inventory 15): the first column moves to the backlog page.
+	const split = $derived(kanbanSplit(board));
+	const columns = $derived(split.boardColumns);
 	const scrum = $derived(board.type === 'scrum');
+	// Parallel sprints (inventory 58): several active sprints, the URL's `sprint=` picks one.
+	const sprintPick = $derived(pickSprint(space.sprints, scrum && !!board.parallelSprints, page.url.searchParams.get('sprint')));
+	const sprint = $derived(sprintPick.current);
+	function pickSprintId(id: string) {
+		const sp = new URLSearchParams(page.url.search);
+		sp.set('sprint', id);
+		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+	}
 	const me = $derived(ui.me?.user.login);
 	const filter = $derived(decodeFilter(page.url.searchParams));
 
 	// Board scope: no epics; scrum boards show the active sprint only.
-	const scope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && (!scrum || (sprint && i.sprintId === sprint.id))));
+	const fullScope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && (!scrum || (sprint && i.sprintId === sprint.id))));
+	// Kanban: done items closed more than N days ago are hidden until "Show older" (inventory 16).
+	let showOlder = $state(false);
+	const doneSplit = $derived(splitOldDone(fullScope, space.statuses, showOlder ? 0 : hideDoneDays(board)));
+	const scope = $derived(doneSplit.shown);
 	const visible = $derived(applyFilter(scope, filter, space, me));
 	const counts = $derived(groupByColumn(scope, columns).map((c) => c.length));
 	// Story point totals per column, over the same scope as the counts (null when no card in the column has points).
@@ -310,6 +324,13 @@
 		<div class="min-w-0">
 			<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
 			<h1 class="truncate text-xl">{scrum ? (sprint?.title ?? board.name) : board.name}</h1>
+			{#if sprintPick.active.length > 1}
+				<label class="mt-1 flex items-center gap-2 text-sm text-muted">Sprint
+					<select class="input h-8 w-auto" aria-label="Sprint shown on the board" value={sprint?.id} onchange={(e) => pickSprintId(e.currentTarget.value)}>
+						{#each sprintPick.active as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
+					</select>
+				</label>
+			{/if}
 			{#if sprint?.goal}<p class="text-sm text-muted">Goal: {sprint.goal}</p>{/if}
 		</div>
 		{#if scrum && sprint}
@@ -339,6 +360,11 @@
 				{/snippet}
 			</FilterBar>
 		</div>
+		{#if doneSplit.hidden.length || showOlder}
+			<button class="btn btn-subtle btn-sm self-center text-link" aria-pressed={showOlder} onclick={() => (showOlder = !showOlder)}>
+				{showOlder ? `Hide done items older than ${hideDoneDays(board)} days` : `Show older (${doneSplit.hidden.length} done)`}
+			</button>
+		{/if}
 	</div>
 
 	{#if ctx.itemsLoading}

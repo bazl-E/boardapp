@@ -1,0 +1,81 @@
+// Feature round 3, board area: Kanban backlog (15), hide old done (16), parallel sprints (58).
+import { test, expect, card, column, drag, mockConfig, mockItem, seedWith, SPACE } from './fixtures';
+
+const KANBAN = `const b = m.spaces.get('sp_app').config.boards[0]; b.type = 'kanban';`;
+
+test.describe('Kanban backlog (15)', () => {
+	test('KB-1 the first column moves to the backlog page; dragging into Selected for development puts it on the board', async ({ page }) => {
+		await seedWith(page, `${KANBAN} b.kanbanBacklog = true;`);
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(column(page, 'In Progress')).toBeVisible();
+		await expect(column(page, 'To Do')).toHaveCount(0);
+		await expect(card(page, 'APP-9')).toHaveCount(0);
+
+		await page.getByRole('link', { name: 'Backlog' }).first().click();
+		const backlog = page.getByRole('list', { name: 'Backlog' });
+		const selected = page.getByRole('list', { name: 'Selected for development' });
+		await expect(backlog.getByRole('link', { name: /APP-9\b/ })).toBeVisible();
+		await expect(selected.getByRole('link', { name: /APP-8\b/ })).toBeVisible();
+		await drag(page, backlog.getByRole('link', { name: /APP-9\b/ }), selected, 'top');
+		await expect.poll(async () => (await mockItem(page, 'APP-9'))?.statusId).toBe('st_prog');
+		await expect(selected.getByRole('link', { name: /APP-9\b/ })).toBeVisible();
+
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(card(column(page, 'In Progress'), 'APP-9')).toBeVisible();
+	});
+
+	test('KB-2 board settings turn the Kanban backlog on and set the done cutoff', async ({ page }) => {
+		await seedWith(page, KANBAN);
+		await page.goto(`/s/${SPACE}/settings/board`);
+		await page.getByRole('checkbox', { name: /Use a backlog/ }).check();
+		await page.getByRole('spinbutton', { name: 'Days before done items leave the board' }).fill('7');
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('Board settings saved')).toBeVisible();
+		const { config } = await mockConfig(page);
+		expect(config.boards[0].kanbanBacklog).toBe(true);
+		expect(config.boards[0].hideDoneAfterDays).toBe(7);
+	});
+});
+
+test.describe('Hide old done items (16)', () => {
+	test('HD-1 done items closed more than 14 days ago are hidden until Show older', async ({ page }) => {
+		await seedWith(
+			page,
+			`${KANBAN} const it = m.spaces.get('sp_app').items; const old = new Date(Date.now() - 30 * 86400000).toISOString(); const fresh = new Date(Date.now() - 2 * 86400000).toISOString();
+			it.find((x) => x.key === 'APP-4').closedAt = old; it.find((x) => x.key === 'APP-25').closedAt = fresh;`
+		);
+		await page.goto(`/s/${SPACE}/board`);
+		const done = column(page, 'Done');
+		await expect(card(done, 'APP-25')).toBeVisible();
+		await expect(card(done, 'APP-4')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Show older (1 done)' }).click();
+		await expect(card(done, 'APP-4')).toBeVisible();
+		await page.getByRole('button', { name: /Hide done items older than 14 days/ }).click();
+		await expect(card(done, 'APP-4')).toHaveCount(0);
+	});
+});
+
+test.describe('Parallel sprints (58)', () => {
+	test('PS-1 with parallel sprints on, the board picks between active sprints', async ({ page }) => {
+		await seedWith(
+			page,
+			`const s = m.spaces.get('sp_app'); s.config.boards[0].parallelSprints = true; s.sprints.find((x) => x.id === 'it_2').state = 'active'; m.syncSprintConfig && m.syncSprintConfig(s);`
+		);
+		await page.goto(`/s/${SPACE}/board`);
+		const picker = page.getByRole('combobox', { name: 'Sprint shown on the board' });
+		await expect(picker).toBeVisible();
+		await expect(card(page, 'APP-8')).toBeVisible();
+		await picker.selectOption('it_2');
+		await expect(card(page, 'APP-16')).toBeVisible();
+		await expect(card(page, 'APP-8')).toHaveCount(0);
+		await expect(page).toHaveURL(/sprint=it_2/);
+	});
+
+	test('PS-2 board settings turn parallel sprints on', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/settings/board`);
+		await page.getByRole('checkbox', { name: /Allow parallel sprints/ }).check();
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('Board settings saved')).toBeVisible();
+		expect((await mockConfig(page)).config.boards[0].parallelSprints).toBe(true);
+	});
+});

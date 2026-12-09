@@ -738,7 +738,7 @@ export class MockServer {
 		'POST /spaces/:sid/sprints/:spid/start': ({ params, body }) => {
 			const s = this.st(params.sid!);
 			this.write(s);
-			if (s.sprints.some((x) => x.state === 'active')) throw new MockError(409, 'conflict', 'Another sprint is already active. Complete it first.');
+			if (!s.config.boards[0]?.parallelSprints && s.sprints.some((x) => x.state === 'active')) throw new MockError(409, 'conflict', 'Another sprint is already active. Complete it first.');
 			const sp = s.sprints.find((x) => x.id === params.spid);
 			if (!sp) throw new MockError(404, 'not_found', 'Sprint not found');
 			Object.assign(sp, { title: body.name, startDate: body.start, duration: this.days(body.start, body.end), goal: body.goal ?? null, state: 'active' });

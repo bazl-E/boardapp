@@ -212,7 +212,9 @@ implement('POST /spaces/:sid/sprints/:spid/start', async (c, { params, body, ses
 	const s = await loadSpace(c, session, params.sid);
 	const cur = sprintOf(s, params.spid);
 	if (cur.state !== 'future') throw conflict(`This sprint is ${cur.state}`);
-	const active = sprints(s).find((x) => x.state === 'active' && x.id !== params.spid);
+	// Parallel sprints (board setting, inventory 58) let several sprints be active; GitHub iterations still may not overlap an active one.
+	const parallel = !!s.config.boards[0]?.parallelSprints;
+	const active = parallel ? undefined : sprints(s).find((x) => x.state === 'active' && x.id !== params.spid);
 	if (active) throw conflict(`Sprint "${active.title}" is still active; complete it first`, { activeSprintId: active.id });
 	const duration = durationBetween(body.start, body.end);
 	if (duration < 1) throw invalid('The end date must be on or after the start date');

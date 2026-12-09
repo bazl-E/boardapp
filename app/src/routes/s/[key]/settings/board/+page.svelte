@@ -26,6 +26,9 @@
 	let filters = $state<Board['customFilters']>([]);
 	let laneBy = $state<Board['swimlanes']['by']>('none');
 	let laneQueries = $state<{ id: string; name: string; query: string }[]>([]);
+	let kanbanBacklog = $state(false);
+	let hideDays = $state<number>(14);
+	let parallel = $state(false);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedRev = -1;
@@ -39,6 +42,9 @@
 		filters = b.customFilters.map((f) => ({ ...f }));
 		laneBy = b.swimlanes.by;
 		laneQueries = (b.swimlanes.queries ?? []).map((q) => ({ id: `lq${++n}`, name: q.name, query: q.query }));
+		kanbanBacklog = b.kanbanBacklog;
+		hideDays = b.hideDoneAfterDays ?? 14;
+		parallel = !!b.parallelSprints;
 		dirty = false;
 		loadedRev = space.config.rev;
 	}
@@ -119,7 +125,10 @@
 			...board,
 			columns: cols.map((c) => ({ name: c.name.trim(), statuses: c.chips.map((x) => x.id), min: c.min, max: c.max })),
 			customFilters: filters.map((f) => ({ ...f, name: f.name.trim(), query: f.query.trim() })),
-			swimlanes: { by: laneBy, queries: laneQueries.map((q) => ({ name: q.name.trim(), query: q.query.trim() })) }
+			swimlanes: { by: laneBy, queries: laneQueries.map((q) => ({ name: q.name.trim(), query: q.query.trim() })) },
+			kanbanBacklog,
+			hideDoneAfterDays: Math.max(0, Math.floor(Number(hideDays) || 0)),
+			parallelSprints: parallel
 		};
 		try {
 			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)] } } });
@@ -349,6 +358,19 @@
 				<li class="text-sm text-muted">No quick filters yet.</li>
 			{/each}
 		</ul>
+	</section>
+
+	<section class="mt-8 max-w-2xl" aria-labelledby="board-opts-h">
+		<h2 id="board-opts-h" class="mb-2 text-md">{space.config.boards[0]?.type === 'kanban' ? 'Kanban options' : 'Sprint options'}</h2>
+		{#if space.config.boards[0]?.type === 'kanban'}
+			<label class="mb-2 flex items-start gap-2 text-sm"><input type="checkbox" bind:checked={kanbanBacklog} disabled={!admin} onchange={changed} />
+				<span>Use a backlog<span class="block text-muted">The first column moves to a Backlog page, with a "Selected for development" list to pick work for the board.</span></span></label>
+			<label class="flex flex-wrap items-center gap-2 text-sm">Hide done items older than
+				<input class="input h-8 w-20" type="number" min="0" aria-label="Days before done items leave the board" bind:value={hideDays} disabled={!admin} oninput={changed} /> days (0 keeps them all)</label>
+		{:else}
+			<label class="flex items-start gap-2 text-sm"><input type="checkbox" bind:checked={parallel} disabled={!admin} onchange={changed} />
+				<span>Allow parallel sprints<span class="block text-muted">Several sprints can be active at once. The board shows a sprint picker.</span></span></label>
+		{/if}
 	</section>
 
 	<section class="mt-8" aria-labelledby="lanes-h">

@@ -16,6 +16,8 @@
 	import { applyFilter } from '$lib/filters/apply';
 	import FilterBar from '$lib/filters/FilterBar.svelte';
 	import Row from '$lib/backlog/Row.svelte';
+	import KanbanBacklog from '$lib/backlog/KanbanBacklog.svelte';
+	import { kanbanSplit } from '$lib/board/kanban';
 	import BulkBar from '$lib/backlog/BulkBar.svelte';
 	import ContextMenu, { type CtxItem } from '$lib/board/ContextMenu.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
@@ -40,6 +42,7 @@
 	const qc = useQueryClient();
 	const space = $derived(ctx.space!);
 	const me = $derived(ui.me?.user.login);
+	const kb = $derived(kanbanSplit(space.config.boards[0]!));
 	const filter = $derived(decodeFilter(page.url.searchParams));
 	const scope = $derived((ctx.items ?? []).filter((i) => i.type !== 'Epic' && i.type !== 'Subtask'));
 	const visible = $derived(applyFilter(scope, filter, space, me));
@@ -49,7 +52,8 @@
 			.filter((s) => s.state !== 'closed')
 			.sort((a, b) => (a.state === 'active' ? -1 : b.state === 'active' ? 1 : a.startDate.localeCompare(b.startDate)))
 	);
-	const hasActive = $derived(sprints.some((s) => s.state === 'active'));
+	// With parallel sprints (inventory 58) another sprint can start while one is active.
+	const hasActive = $derived(!space.config.boards[0]?.parallelSprints && sprints.some((s) => s.state === 'active'));
 	const containers = $derived([...sprints.map((s) => ({ id: s.id, sprint: s as Sprint | undefined })), { id: 'backlog', sprint: undefined as Sprint | undefined }]);
 
 	type DItem = Item & { isDndShadowItem?: boolean };
@@ -495,7 +499,9 @@
 		</section>
 	{/if}
 
-	{#if ctx.itemsLoading}
+	{#if kb.on && kb.backlog && kb.selected && ctx.sid && !ctx.itemsLoading}
+		<KanbanBacklog sid={ctx.sid} {space} items={visible} backlog={kb.backlog} selected={kb.selected} canWrite={ctx.canWrite} spaceKey={ctx.key} />
+	{:else if ctx.itemsLoading}
 		<div class="flex flex-col gap-2" aria-busy="true">{#each [1, 2, 3, 4, 5] as i (i)}<div class="skeleton h-10"></div>{/each}</div>
 	{:else if ctx.itemsError}
 		<div class="rounded-md border border-line p-6">
