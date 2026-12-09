@@ -9,6 +9,7 @@
 	import Menu from '$lib/ui/Menu.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import NotificationBell from '$lib/notifications/Bell.svelte';
+	import { loadTheme, saveTheme, type Theme } from '$lib/theme';
 	import { ChevronDown, LayoutGrid, Menu as MenuIcon, Plus, Search } from '@lucide/svelte';
 
 	const qc = useQueryClient();
@@ -24,6 +25,17 @@
 	function submitSearch(e: SubmitEvent) {
 		e.preventDefault();
 		goto(`/search?q=${encodeURIComponent(q.trim())}`);
+	}
+
+	let theme = $state<Theme>(loadTheme());
+	const THEMES: [Theme, string][] = [
+		['light', 'Light'],
+		['dark', 'Dark'],
+		['system', 'Match the system']
+	];
+	function setTheme(t: Theme) {
+		theme = t;
+		saveTheme(t);
 	}
 
 	async function signOut() {
@@ -101,6 +113,15 @@
 			</div>
 			<a role="menuitem" class="menu-item" href="/settings/notifications" onclick={close}>Notification settings</a>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); ui.shortcutsOpen = true; }}>Keyboard shortcuts</button>
+			<div class="border-t border-line px-3 pt-2 pb-1 text-xs font-semibold text-muted" id="theme-group-label">Theme</div>
+			<div role="group" aria-labelledby="theme-group-label">
+				{#each THEMES as [t, name] (t)}
+					<button role="menuitemradio" aria-checked={theme === t} class="menu-item" onclick={() => setTheme(t)}>
+						<span class="inline-block w-4" aria-hidden="true">{theme === t ? '✓' : ''}</span>{name}
+					</button>
+				{/each}
+			</div>
+			<div class="border-t border-line"></div>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); signOut(); }}>Sign out</button>
 		{/snippet}
 	</Menu>

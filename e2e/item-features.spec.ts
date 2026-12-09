@@ -96,8 +96,11 @@ test.describe('item view features', () => {
 		await due.fill('2027-01-15');
 		await due.dispatchEvent('change');
 		await expect.poll(async () => (await mockItem(page, 'APP-7')).dueDate).toBe('2027-01-15');
-		await due.fill('');
-		await due.dispatchEvent('change');
+		await expect(due).toHaveValue('2027-01-15');
+		await due.evaluate((el: HTMLInputElement) => {
+			el.value = '';
+			el.dispatchEvent(new Event('change', { bubbles: true }));
+		});
 		await expect.poll(async () => (await mockItem(page, 'APP-7')).dueDate).toBeNull();
 	});
 

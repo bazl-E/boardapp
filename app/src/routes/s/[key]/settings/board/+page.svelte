@@ -197,7 +197,10 @@
 <svelte:head><title>Board settings · {space.name} · boardapp</title></svelte:head>
 
 <div class="min-h-0 flex-1 overflow-auto px-6 pt-3 pb-16 max-sm:px-3">
-	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+	<div class="flex flex-wrap items-center gap-x-4 text-sm text-muted">
+		<nav aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <a href={`/s/${ctx.key}/board`} class="hover:underline">{space.name}</a></nav>
+		<nav class="ml-auto flex gap-3" aria-label="Space settings"><span class="font-semibold text-fg" aria-current="page">Board</span><a href={`/s/${ctx.key}/settings/priorities`} class="text-link hover:underline">Priorities</a><a href={`/s/${ctx.key}/settings/labels`} class="text-link hover:underline">Labels</a></nav>
+	</div>
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<h1 class="text-xl">Board settings</h1>
 		{#if admin}
