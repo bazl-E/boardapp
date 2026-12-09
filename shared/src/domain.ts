@@ -186,7 +186,16 @@ export const SpaceConfig = z.object({
 	sharedFilters: z.array(z.object({ id: z.string(), name: z.string(), query: z.string(), owner: z.string().optional() })),
 	automation: z.object({ prOpened: z.string().nullable(), prMerged: z.string().nullable() }),
 	/** Priority option id that new items without a priority get (Priorities screen, "Set default"). Optional: older configs have none. */
-	defaultPriority: z.string().nullable().optional()
+	defaultPriority: z.string().nullable().optional(),
+	/** Space details screen (optional, older configs have none). */
+	description: z.string().max(500).optional(),
+	color: z.string().max(20).optional(),
+	/** Agile feature toggles; a missing key means on. Off hides the matching tab. */
+	features: z.object({ backlog: z.boolean(), sprints: z.boolean(), estimation: z.boolean(), releases: z.boolean(), components: z.boolean() }).partial().optional(),
+	/** Space tab order and hidden tabs, by tab id (backlog, board, list, releases, components). */
+	tabs: z.object({ order: z.array(z.string()), hidden: z.array(z.string()) }).optional(),
+	/** Smart commits from push webhooks (`KEY-12 #comment text`, `#done`). */
+	smartCommits: z.boolean().optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 
