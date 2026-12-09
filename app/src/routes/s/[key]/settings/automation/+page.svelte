@@ -7,6 +7,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import { Lock } from '@lucide/svelte';
+	import AutomationRules from '$lib/settings/AutomationRules.svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -79,7 +80,7 @@
 	<SettingsTabs spaceKey={ctx.key} />
 	<div class="settings-head" class:pinned={dirty}>
 		<h1>Automation</h1>
-		<p class="settings-desc">Rules that move work items when pull requests and commits happen on GitHub.</p>
+		<p class="settings-desc">Rules that change work items when things happen in the app or on GitHub.</p>
 		{#if admin}
 			<span class="settings-actions">
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
@@ -167,4 +168,5 @@
 			{#each space.statuses as s (s.id)}<li><code>{ctx.key}-12 #{slug(s.name)}</code> moves to {s.name}</li>{/each}
 		</ul>
 	</section>
+	<AutomationRules {space} {admin} />
 </div>

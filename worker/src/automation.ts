@@ -22,6 +22,7 @@ import { categoryOf, loadSpace, projectItemOf, statuses, toItem, type SpaceCtx }
 import { DOCS } from './gql-docs';
 import { settleStatus, writeField } from './handlers/items';
 import { transitionError } from './workflowGuard';
+import { loadRules, runRules } from './automation-rules';
 
 /* ---------- pure parsing ---------- */
 
@@ -260,12 +261,19 @@ export async function applyPullRequest(c: Context<AppEnv>, spaceId: string, p: P
 	let s = await loadAsActor(c, spaceId, event, actor);
 	if (!s) return [];
 	const target = kind === 'merged' ? s.config.automation.prMerged : s.config.automation.prOpened;
-	if (!target) return [];
+	// Automation rules for "pull request opened/merged" (automation-rules.ts), as the consenting person too.
+	const rules = (await loadRules(c.env, spaceId)).filter((r) => r.enabled && r.trigger.event === (kind === 'merged' ? 'pr_merged' : 'pr_opened'));
+	if (!target && !rules.length) return [];
 	const ids = present(await resolveRefs(s, refs, PR_REFS));
 	if (!ids.length) return [];
 	s = await loadAsActor(c, spaceId, event, actor, ids);
 	if (!s) return [];
 	const moved: string[] = [];
+	if (rules.length) {
+		const evs = ids.map((itemId) => ({ kind: kind === 'merged' ? ('pr_merged' as const) : ('pr_opened' as const), itemId, actor: actor.consent.login, chain: [] }));
+		await runRules(c, actor.session, spaceId, evs, `${actor.consent.login} (GitHub events)`, s);
+	}
+	if (!target) return moved;
 	for (const id of ids) {
 		const issue = s.issues[id];
 		if (issue && !canWriteRepo(s, issue.repository.nameWithOwner)) {

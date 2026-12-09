@@ -3,6 +3,8 @@
 import type { DevMailMessage, EmailSettings, FilterSubscription } from '@boardapp/shared/email';
 import { applyTemplate, BUILT_IN_TEMPLATES, MAX_TEMPLATES, templateFromSpace, type SpaceTemplate } from '@boardapp/shared/templates';
 import type { OrgWorkType } from '@boardapp/shared/orgTypes';
+import { dryRun, type AutomationRule } from '@boardapp/shared/automationRules';
+import type { Item, SpaceDetail } from '@boardapp/shared/domain';
 import { MockError, type MockServer } from './server';
 import { ME } from './seed';
 
@@ -229,6 +231,27 @@ export function installPlatformMock(server: MockServer): void {
 		for (const k of ['name', 'color', 'description', 'isEnabled'] as const) if (body[k] !== undefined) (t as Record<string, unknown>)[k] = body[k];
 		save();
 		return structuredClone(t);
+	};
+
+	// Automation rules: stored per space; the dry run uses the shared planner on the mock's items.
+	type RulesState = { rules: AutomationRule[]; updatedBy: string | null; updatedAt: string | null };
+	const rulesState = (sid: string): RulesState => {
+		server.st(sid);
+		const all = ((st.extra.automationRules as Record<string, RulesState> | undefined) ??= {});
+		return (all[sid] ??= { rules: [], updatedBy: null, updatedAt: null });
+	};
+	r['GET /spaces/:sid/automation-rules'] = ({ params }) => structuredClone(rulesState(params.sid!));
+	r['PUT /spaces/:sid/automation-rules'] = ({ params, body }) => {
+		if (server.st(params.sid!).permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change automation rules');
+		const cur = rulesState(params.sid!);
+		Object.assign(cur, { rules: body.rules, updatedBy: ME.login, updatedAt: new Date().toISOString() });
+		save();
+		return structuredClone(cur);
+	};
+	r['POST /spaces/:sid/automation-rules/dry-run'] = ({ params, body }) => {
+		const detail = r['GET /spaces/:sid']!({ params: { sid: params.sid! }, query: {}, body: {} }) as SpaceDetail;
+		const items = (r['GET /spaces/:sid/items']!({ params: { sid: params.sid! }, query: {}, body: {} }) as { items: Item[] }).items;
+		return dryRun(body.rule, items, detail, { space: detail, me: ME.login }, ME.login);
 	};
 
 	const m = server as MockServer & { platform?: PlatformState; platformSave?: () => void; platformSendDue?: () => number };

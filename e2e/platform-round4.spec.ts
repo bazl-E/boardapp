@@ -116,6 +116,42 @@ test.describe('query functions', () => {
 	});
 });
 
+test.describe('automation rules', () => {
+	test('PA-1 build a rule, dry run it, save it, turn it off, and delete it', async ({ page }) => {
+		await page.goto('/s/APP/settings/automation');
+		await page.getByRole('button', { name: 'New rule' }).click();
+		const dlg = page.getByRole('dialog', { name: 'New rule' });
+		await dlg.getByRole('textbox', { name: 'Name' }).fill('Triage new work');
+		await dlg.getByRole('combobox', { name: 'When' }).selectOption('status_changed');
+		await dlg.getByRole('combobox', { name: 'To status' }).selectOption({ label: 'to In Review' });
+		await dlg.getByRole('textbox', { name: /If the work item matches/ }).fill('status = Nowhere');
+		await expect(dlg.getByRole('list', { name: 'Problems with this rule' })).toContainText("Unknown status 'Nowhere'");
+		await expect(dlg.getByRole('button', { name: 'Save rule' })).toBeDisabled();
+		await dlg.getByRole('textbox', { name: /If the work item matches/ }).fill('statusCategory = "To Do"');
+		await dlg.getByRole('combobox', { name: 'Action 1', exact: true }).selectOption('add_label');
+		await dlg.getByRole('textbox', { name: 'Action 1 label' }).fill('triage');
+		await dlg.getByRole('button', { name: 'Add action' }).click();
+		await dlg.getByRole('combobox', { name: 'Action 2', exact: true }).selectOption('transition');
+		await dlg.getByRole('combobox', { name: 'Action 2 status' }).selectOption({ label: 'In Progress' });
+		await dlg.getByRole('button', { name: 'Dry run' }).click();
+		const dry = dlg.getByRole('status', { name: 'Dry run result' });
+		await expect(dry).toContainText(/Dry run: [1-9]\d* of \d+ work items would change/);
+		await expect(dry).toContainText('add the label triage, move to In Progress');
+		await dlg.getByRole('button', { name: 'Save rule' }).click();
+		await expect(dlg).toBeHidden();
+		const list = page.getByRole('list', { name: 'Automation rules' });
+		await expect(list).toContainText('When status changes to in review, if statusCategory = "To Do": add the label triage, move to In Progress');
+
+		await page.getByRole('checkbox', { name: 'Rule Triage new work on' }).uncheck();
+		await expect(page.getByText('Triage new work turned off')).toBeVisible();
+		await page.reload();
+		await expect(page.getByRole('checkbox', { name: 'Rule Triage new work on' })).not.toBeChecked();
+		await page.getByRole('button', { name: 'Delete rule Triage new work' }).click();
+		await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Delete' }).click();
+		await expect(page.getByText('No rules yet.')).toBeVisible();
+	});
+});
+
 test.describe('organization work types', () => {
 	test('PW-1 an org admin adds, edits and turns on a native work type from the Fields page', async ({ page }) => {
 		await page.goto('/s/APP/settings/fields');

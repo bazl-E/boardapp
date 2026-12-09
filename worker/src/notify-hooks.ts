@@ -6,6 +6,7 @@ import { DOCS } from './gql-docs';
 import { GitHub } from './github';
 import { assigneeEvents, commentEvents, createdEvent, fieldEvent, mentionEvent, newMentions, notifyLater, sprintEvent, type ItemFacts, type NotifyEvent } from './notify';
 import { priorities, sprints, statuses, toKeyRepos, type RepoRow, type SpaceCtx, type SpaceRow } from './space';
+import { rulesLater, type RuleEventInput } from './automation-rules';
 
 /**
  * Glue between the route handlers and notify.ts. Every hook runs after the response
@@ -57,6 +58,8 @@ export function fieldLabel(s: SpaceCtx, w: FieldWrite): string | null {
 }
 
 export function notifyField(c: Context<AppEnv>, s: SpaceCtx, iid: string, w: FieldWrite): void {
+	// Automation rules: "status changed" and "field changed", in the acting person's session.
+	rulesLater(c, s.session, s.row.id, [w.field === 'status' ? { kind: 'status_changed', itemId: iid, statusId: w.value } : { kind: 'field_changed', itemId: iid, field: w.field }]);
 	if (w.field !== 'status' && w.field !== 'priority' && w.field !== 'sprint') return;
 	const label = fieldLabel(s, w);
 	notifyItem(c, s.session, s, iid, (f) => [fieldEvent(f, s.session.user.login, w.field, label)]);
@@ -67,6 +70,8 @@ export function notifyAssignees(c: Context<AppEnv>, session: Session, s: SpaceLi
 	const a = after.map((x) => x.toLowerCase()).sort().join(',');
 	if (a === b) return;
 	notifyItem(c, session, s, iid, (f) => assigneeEvents(f, session.user.login, before, after, f.title));
+	const had = new Set(before.map((x) => x.toLowerCase()));
+	if (after.some((x) => !had.has(x.toLowerCase()))) rulesLater(c, session, s.row.id, [{ kind: 'assigned', itemId: iid }]);
 }
 
 export function notifyDescription(c: Context<AppEnv>, session: Session, s: SpaceLike, iid: string, prevBody: string | null, nextBody: string | null): void {
@@ -76,6 +81,7 @@ export function notifyDescription(c: Context<AppEnv>, session: Session, s: Space
 
 export function notifyComment(c: Context<AppEnv>, session: Session, s: SpaceLike, iid: string, body: string): void {
 	notifyItem(c, session, s, iid, (f) => commentEvents(f, session.user.login, body));
+	rulesLater(c, session, s.row.id, [{ kind: 'commented', itemId: iid }]);
 }
 
 /** A new item: its assignees hear "assigned", people the description names hear "mentioned", watchers of the parent hear "created". */
@@ -89,6 +95,7 @@ export function notifyCreated(c: Context<AppEnv>, session: Session, s: SpaceLike
 		out.push({ ...createdEvent(f, actor) });
 		return out;
 	});
+	rulesLater(c, session, s.row.id, [{ kind: 'created', itemId: iid }, ...(assignees.length ? [{ kind: 'assigned' as const, itemId: iid }] : [])]);
 }
 
 export function notifySprint(c: Context<AppEnv>, s: SpaceLike, actor: string, sprintId: string, title: string, kind: 'sprint_started' | 'sprint_completed', people: () => Promise<string[]> | string[]): void {
@@ -124,4 +131,17 @@ export function notifyBatch(c: Context<AppEnv>, s: SpaceCtx, ops: BatchOp[]): vo
 		}
 	}
 	if (events.some(Boolean)) notifyLater(c, events);
+	// Automation rules for the batch (one load of the space; MAX_ITEMS issues at most).
+	rulesLater(
+		c,
+		s.session,
+		s.row.id,
+		ops.flatMap((op): RuleEventInput[] =>
+			op.op === 'field'
+				? [op.write.field === 'status' ? { kind: 'status_changed' as const, itemId: op.itemId, statusId: op.write.value as string | null } : { kind: 'field_changed' as const, itemId: op.itemId, field: op.write.field }]
+				: op.op === 'assignees' && op.add.length
+					? [{ kind: 'assigned' as const, itemId: op.itemId }]
+					: []
+		)
+	);
 }

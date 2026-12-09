@@ -29,6 +29,7 @@ import { emailRouteShapes } from './email';
 import { notifyRuleRouteShapes } from './notifyRules';
 import { templateRouteShapes } from './templates';
 import { orgTypeRouteShapes } from './orgTypes';
+import { automationRuleRouteShapes } from './automationRules';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -436,7 +437,8 @@ export const routes = {
 	...emailRouteShapes,
 	...notifyRuleRouteShapes,
 	...templateRouteShapes,
-	...orgTypeRouteShapes
+	...orgTypeRouteShapes,
+	...automationRuleRouteShapes
 } as const;
 
 export type Routes = typeof routes;

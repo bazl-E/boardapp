@@ -22,3 +22,4 @@ import './email';
 import './space-rules';
 import './templates';
 import './org-types';
+import './automation-rules';
