@@ -17,7 +17,10 @@ export type QueryFieldName =
 	| 'summary'
 	| 'created'
 	| 'updated'
+	| 'resolved'
 	| 'due'
+	| 'description'
+	| 'comment'
 	| 'resolution'
 	| 'flagged'
 	| 'watcher'
@@ -57,6 +60,9 @@ export const FIELDS: FieldDef[] = [
 	{ name: 'summary', aliases: ['title'], kind: 'text', description: 'Title only', orderable: true },
 	{ name: 'created', aliases: ['createddate'], kind: 'date', description: 'Created date', orderable: true },
 	{ name: 'updated', aliases: ['updateddate'], kind: 'date', description: 'Last updated', orderable: true },
+	{ name: 'resolved', aliases: ['resolveddate', 'closed', 'closeddate'], kind: 'date', description: 'Date it was closed', orderable: true },
+	{ name: 'description', aliases: ['body'], kind: 'text', description: 'Description only (search)', orderable: false },
+	{ name: 'comment', aliases: ['comments'], kind: 'text', description: 'Comment text (search)', orderable: false },
 	{ name: 'due', aliases: ['duedate'], kind: 'date', description: 'Due date', orderable: true },
 	{ name: 'resolution', aliases: [], kind: 'eq', description: "Done, Won't do or Duplicate", orderable: true },
 	{ name: 'flagged', aliases: ['flag'], kind: 'bool', description: 'true or false', orderable: true },
@@ -120,7 +126,11 @@ export const FUNCTIONS: FunctionDef[] = [
 	{ name: 'startOfDay', kinds: ['date'], args: 1, description: 'Today at 00:00 (offset like -1d)' },
 	{ name: 'endOfDay', kinds: ['date'], args: 1, description: 'Today at 23:59' },
 	{ name: 'startOfWeek', kinds: ['date'], args: 1, description: 'Monday of this week (offset like -1w)' },
-	{ name: 'endOfWeek', kinds: ['date'], args: 1, description: 'Sunday of this week' }
+	{ name: 'endOfWeek', kinds: ['date'], args: 1, description: 'Sunday of this week' },
+	{ name: 'startOfMonth', kinds: ['date'], args: 1, description: 'First day of this month (offset like -1)' },
+	{ name: 'endOfMonth', kinds: ['date'], args: 1, description: 'Last day of this month (offset like -1)' },
+	{ name: 'startOfYear', kinds: ['date'], args: 1, description: 'January 1 of this year (offset like -1)' },
+	{ name: 'endOfYear', kinds: ['date'], args: 1, description: 'December 31 of this year (offset like -1)' }
 ];
 
 export function findFunction(name: string): FunctionDef | undefined {

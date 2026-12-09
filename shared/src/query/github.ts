@@ -96,6 +96,13 @@ function mapOne(e: Expr, opts: GitHubSearchOptions, now: Date): string[] | null 
 		if (!words) return null;
 		return [f === 'summary' ? `${q(words)} in:title` : q(words)];
 	}
+	if (f === 'description' || f === 'comment') {
+		const t = plain(value);
+		if (!t || op === '!~') return null;
+		const words = t.replace(/\*/g, ' ').trim();
+		if (!words) return null;
+		return [`${q(words)} in:${f === 'comment' ? 'comments' : 'body'}`];
+	}
 	if (qual[f] && (op === '=' || op === '!=')) {
 		const v = f === 'assignee' || f === 'reporter' ? user(value) : plain(value);
 		return v ? [`${neg}${qual[f]}:${q(v)}`] : null;
@@ -121,12 +128,13 @@ function mapOne(e: Expr, opts: GitHubSearchOptions, now: Date): string[] | null 
 		if (v === 'duplicate') return ['is:closed', 'reason:duplicate'];
 		return null;
 	}
-	if ((f === 'created' || f === 'updated') && op !== '~' && op !== '!~' && op !== '!=') {
+	if ((f === 'created' || f === 'updated' || f === 'resolved') && op !== '~' && op !== '!~' && op !== '!=') {
+		const gq = f === 'resolved' ? 'closed' : f;
 		try {
 			const d = resolveDate(value, now);
 			const dateText = d.day ?? new Date(d.ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-			if (op === '=') return d.day ? [`${f}:${d.day}`] : null;
-			return [`${f}:${op}${dateText}`];
+			if (op === '=') return d.day ? [`${gq}:${d.day}`] : null;
+			return [`${gq}:${op}${dateText}`];
 		} catch {
 			return null;
 		}

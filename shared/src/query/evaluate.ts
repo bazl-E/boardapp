@@ -15,6 +15,10 @@ export interface QueryContext {
 	watchers?: (itemId: string) => string[] | Set<string>;
 	/** Extra searchable text for `text ~` (description, comments). */
 	texts?: (item: Item) => string;
+	/** Description text for `description ~` (search only; without it the field matches nothing). */
+	descriptions?: (item: Item) => string;
+	/** All comment bodies of an item for `comment ~` (search only). */
+	comments?: (item: Item) => string;
 	/** Space key of an item; defaults to the part of its key before the first '-'. */
 	spaceKeyOf?: (item: Item) => string;
 	/** Team members for membersOf(). */
@@ -55,6 +59,26 @@ function startOfUtcWeek(ms: number): number {
 	return d - ((dow + 6) % 7) * DAY;
 }
 
+/**
+ * Calendar offset for the month and year functions: `-1` (default unit), `+2M`, `-1y`, `3w`, `-2d`, `4h`.
+ * Capital M is months, lowercase m is minutes (as in Jira). Returns null for anything else.
+ */
+export function calendarOffset(text: string, defUnit: 'M' | 'y'): { months: number; ms: number } | null {
+	const m = /^([-+]?\d+)([yMwdhm])?$/.exec(text.trim());
+	if (!m) return null;
+	const n = Number(m[1]);
+	const u = m[2] ?? defUnit;
+	if (u === 'y') return { months: 12 * n, ms: 0 };
+	if (u === 'M') return { months: n, ms: 0 };
+	return { months: 0, ms: n * UNIT[u]! };
+}
+
+/** First moment (UTC) of the month containing `ms`, moved by `months`. */
+function startOfUtcMonth(ms: number, months: number): number {
+	const d = new Date(ms);
+	return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1);
+}
+
 function relMs(text: string, defUnit: string): number {
 	const m = /^([-+]?\d+)([mhdw])?$/i.exec(text.trim());
 	if (!m) return NaN;
@@ -89,6 +113,19 @@ export function resolveDate(v: ValueNode, now: Date): DateValue {
 				return { ms: startOfUtcWeek(t) + off('w') };
 			case 'endOfWeek':
 				return { ms: startOfUtcWeek(t) + 7 * DAY - 1 + off('w') };
+			case 'startOfMonth':
+			case 'endOfMonth':
+			case 'startOfYear':
+			case 'endOfYear': {
+				const year = v.name.endsWith('Year');
+				const o = arg ? (arg.kind === 'value' ? calendarOffset(arg.text, year ? 'y' : 'M') : null) : { months: 0, ms: 0 };
+				if (!o) throw new QueryError(`Expected an offset like -1, +2M or -1y`, arg!.start, arg!.end);
+				// Months first, then the start or end of the period, then any day, week or hour offset.
+				const base = year ? Date.UTC(new Date(t).getUTCFullYear(), 0, 1) : startOfUtcMonth(t, 0);
+				const shifted = startOfUtcMonth(base, o.months);
+				const end = v.name.startsWith('end') ? startOfUtcMonth(shifted, year ? 12 : 1) - 1 : shifted;
+				return { ms: end + o.ms };
+			}
 		}
 		throw new QueryError(`${v.name}() is not a date`, v.start, v.end);
 	}
@@ -122,7 +159,8 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	const itemById = (id: string): Item | undefined =>
 		ctx.itemsById instanceof Map ? ctx.itemsById.get(id) : ctx.itemsById ? ctx.itemsById[id] : undefined;
 	const spaceKey = ctx.spaceKeyOf ?? ((it: Item) => it.key.split('-')[0] ?? '');
-	const extra = (it: Item) => it as Item & { createdAt?: string; author?: { login: string } | null };
+	const extra = (it: Item) =>
+		it as Item & { createdAt?: string; closedAt?: string | null; author?: { login: string } | null; watching?: boolean };
 
 	/** Lowercased values of an item for equality fields. */
 	function tokens(f: QueryFieldName, it: Item): string[] {
@@ -160,7 +198,9 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				return a ? [lc(a.login)] : [];
 			}
 			case 'watcher':
-				return ctx.watchers ? [...ctx.watchers(it.id)].map(lc) : [];
+				if (ctx.watchers) return [...ctx.watchers(it.id)].map(lc);
+				// List items carry `watching` for the signed-in user only.
+				return extra(it).watching && me ? [me] : [];
 			case 'labels':
 				return it.labels.map((l) => lc(l.name));
 			case 'component':
@@ -182,7 +222,17 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	}
 
 	function dateOf(f: QueryFieldName, it: Item): number | null {
-		const s = f === 'updated' ? it.updatedAt : f === 'due' ? it.dueDate : extra(it).createdAt;
+		const s =
+			f === 'updated'
+				? it.updatedAt
+				: f === 'due'
+					? it.dueDate
+					: f === 'resolved'
+						? // Closed date; items without closedAt (list rows) use their last update when closed.
+							it.state === 'CLOSED'
+							? (extra(it).closedAt ?? it.updatedAt)
+							: null
+						: extra(it).createdAt;
 		if (!s) return null;
 		const ms = Date.parse(s.length === 10 ? s + 'T00:00:00Z' : s);
 		return Number.isNaN(ms) ? null : ms;
@@ -328,7 +378,13 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 						.split(/\s+/)
 						.filter(Boolean);
 					const hay = (it: Item) =>
-						field.name === 'summary' ? lc(it.title) : lc(`${it.title} ${it.key} ${ctx.texts ? ctx.texts(it) : ''}`);
+						field.name === 'summary'
+							? lc(it.title)
+							: field.name === 'description'
+								? lc(ctx.descriptions ? ctx.descriptions(it) : '')
+								: field.name === 'comment'
+									? lc(ctx.comments ? ctx.comments(it) : '')
+									: lc(`${it.title} ${it.key} ${ctx.texts ? ctx.texts(it) : ''}`);
 					const p: Pred = (it) => {
 						const h = hay(it);
 						return terms.every((t) => h.includes(t));
@@ -370,6 +426,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				return it.statusId ? (statusIndex.get(it.statusId) ?? null) : null;
 			case 'created':
 			case 'updated':
+			case 'resolved':
 			case 'due':
 				return dateOf(f, it);
 			case 'storyPoints':
