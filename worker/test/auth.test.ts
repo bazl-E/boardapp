@@ -137,4 +137,36 @@ describe('auth', () => {
 		const row = await env.DB.prepare('select token_expires_at from sessions where user_id = ?1').bind(userId).first<{ token_expires_at: string }>();
 		expect(Date.parse(row!.token_expires_at)).toBeGreaterThan(Date.now() + 3600_000);
 	});
+
+	it('REV-05: parallel requests share one refresh; the losers pick up the new token instead of signing out', async () => {
+		const { cookie, userId } = await signIn('dora', 'gho_old');
+		const { encryptString } = await import('../src/crypto');
+		await env.DB.prepare('update sessions set refresh_ciphertext = ?1, token_expires_at = ?2 where user_id = ?3')
+			.bind(await encryptString('ghr_once', env.SESSION_KEY), new Date(Date.now() - 60_000).toISOString(), userId)
+			.run();
+		const gh = mockGitHub()
+			// Single use: the first exchange wins, every later one is refused.
+			.on('POST', /^github\.com\/login\/oauth\/access_token/, { access_token: 'gho_fresh', refresh_token: 'ghr_next', expires_in: 28800, scope: '' }, { error: 'bad_refresh_token' })
+			.on('GET', '/user/orgs', []);
+		const tokens: string[] = [];
+		const inner = gh.fetch;
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(input as RequestInfo, init);
+			if (req.url.includes('/user/orgs')) tokens.push(req.headers.get('authorization') ?? '');
+			return inner(input, init);
+		});
+		const res = await Promise.all([1, 2, 3].map(() => call('/api/me', { cookie })));
+		expect(res.map((r) => r.status)).toEqual([200, 200, 200]);
+		expect(tokens.every((t) => t.endsWith('gho_fresh'))).toBe(true);
+	});
+
+	it('REV-05: a refresh GitHub really refuses still signs the user out', async () => {
+		const { cookie, userId } = await signIn('ed', 'gho_old');
+		const { encryptString } = await import('../src/crypto');
+		await env.DB.prepare('update sessions set refresh_ciphertext = ?1, token_expires_at = ?2 where user_id = ?3')
+			.bind(await encryptString('ghr_dead', env.SESSION_KEY), new Date(Date.now() - 60_000).toISOString(), userId)
+			.run();
+		mockGitHub().on('POST', /^github\.com\/login\/oauth\/access_token/, { error: 'bad_refresh_token' });
+		expect((await call('/api/me', { cookie })).status).toBe(401);
+	}, 10_000);
 });

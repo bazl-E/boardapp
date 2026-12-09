@@ -81,6 +81,26 @@ export async function refreshAccessToken(env: Env, refreshToken: string): Promis
 	}
 }
 
+/** Waits used when a parallel request is refreshing the same session (total about 2.5 s). */
+export const REFRESH_WAITS_MS = [150, 300, 500, 700, 850];
+
+/** Re-read the session row until its access token differs from `oldCiphertext`; the new token, or null. */
+async function waitForRefreshedToken(env: Env, id: string, oldCiphertext: string): Promise<string | null> {
+	for (const ms of REFRESH_WAITS_MS) {
+		await new Promise((r) => setTimeout(r, ms));
+		const r = await env.DB.prepare('select token_ciphertext from sessions where id = ?1 and revoked_at is null').bind(id).first<{ token_ciphertext: string }>();
+		if (!r) return null;
+		if (r.token_ciphertext !== oldCiphertext) {
+			try {
+				return await decryptString(r.token_ciphertext, env.SESSION_KEY);
+			} catch {
+				return null;
+			}
+		}
+	}
+	return null;
+}
+
 /** Load the session for a cookie secret, or null. Does not throw on bad or expired sessions. */
 export async function loadSession(env: Env, secret: string): Promise<Session | null> {
 	const id = await sha256Hex(secret);
@@ -103,16 +123,25 @@ export async function loadSession(env: Env, secret: string): Promise<Session | n
 	}
 	if (refreshToken && row.token_expires_at && Date.parse(row.token_expires_at) - Date.now() < REFRESH_MARGIN_MS) {
 		const fresh = await refreshAccessToken(env, refreshToken);
-		if (!fresh) return null; // refresh refused: sign in again
-		token = fresh.accessToken;
-		await env.DB.prepare('update sessions set token_ciphertext = ?1, refresh_ciphertext = ?2, token_expires_at = ?3 where id = ?4')
-			.bind(
-				await encryptString(fresh.accessToken, env.SESSION_KEY),
-				fresh.refreshToken ? await encryptString(fresh.refreshToken, env.SESSION_KEY) : row.refresh_ciphertext,
-				fresh.expiresAt,
-				row.id
-			)
-			.run();
+		if (fresh) {
+			token = fresh.accessToken;
+			// Only the request whose refresh token is still the stored one writes (REV-05).
+			await env.DB.prepare('update sessions set token_ciphertext = ?1, refresh_ciphertext = ?2, token_expires_at = ?3 where id = ?4 and token_ciphertext = ?5')
+				.bind(
+					await encryptString(fresh.accessToken, env.SESSION_KEY),
+					fresh.refreshToken ? await encryptString(fresh.refreshToken, env.SESSION_KEY) : row.refresh_ciphertext,
+					fresh.expiresAt,
+					row.id,
+					row.token_ciphertext
+				)
+				.run();
+		} else {
+			// Refresh tokens are single use: parallel requests race, and all but one are refused.
+			// The winner stores the new token in a moment, so wait for it before signing the user out.
+			const won = await waitForRefreshedToken(env, row.id, row.token_ciphertext);
+			if (!won) return null; // refresh really refused: sign in again
+			token = won;
+		}
 	}
 	return {
 		id: row.id,
