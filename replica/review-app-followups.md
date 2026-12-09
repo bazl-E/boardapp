@@ -83,3 +83,7 @@ The live socket now needs `Origin` to be the app's origin; browsers send it on t
 ## REV-24: at most 10 repos when creating a space
 
 `POST /spaces` refuses more than 10 `repoIds` (400). The create dialog should stop selection at 10 with a short note ("Up to 10 repositories; add more later in settings").
+
+## REV-17: notification links in multi-repo spaces
+
+`GET /notifications` items now carry `route` (`7`, or `api-7` in a multi-repo space), and push URLs already use it. In `app/src/lib/notifications/link.ts` (lines 10 to 11) build the link as `/s/${spaceKey}/item/${route ?? number}` instead of taking the trailing digits of `issueKey`. `GET /spaces/:sid/items/by-number/:n` without `repo` now resolves against the space's `defaultRepo`.

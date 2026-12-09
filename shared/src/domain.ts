@@ -315,7 +315,8 @@ export const Notification = z.object({
 	readAt: IsoDateTime.nullable(),
 	createdAt: IsoDateTime,
 	spaceKey: z.string().nullable().optional(), // for links: /s/<spaceKey>/item/<number>
-	number: z.number().int().nullable().optional() // issue number; absent for sprint events
+	number: z.number().int().nullable().optional(), // issue number; absent for sprint events
+	route: z.string().nullable().optional() // item route segment (`7` or `api-7` in multi-repo spaces): /s/<spaceKey>/item/<route> (REV-17)
 });
 export type Notification = z.infer<typeof Notification>;
 

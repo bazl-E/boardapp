@@ -63,6 +63,15 @@ describe('user data (D1)', () => {
 		expect(n).toEqual({ n: 1, k: 'k2' });
 	});
 
+	it('REV-17: notifications carry the route segment of multi-repo keys', async () => {
+		const { cookie, userId } = await signIn();
+		await env.DB.prepare("insert into notifications (id, user_id, issue_node_id, issue_key, kind, actor_login, summary, created_at) values (?1, ?2, 'I_9', 'APP-api-7', 'commented', 'bob', 'x', ?3)")
+			.bind(crypto.randomUUID(), userId, new Date().toISOString())
+			.run();
+		const d = (await (await call('/api/notifications', { cookie })).json()) as { items: { route: string | null; number: number }[] };
+		expect(d.items[0]).toMatchObject({ route: 'api-7', number: 7 });
+	});
+
 	it('REV-01: watching an issue the caller cannot read on GitHub (or not in the space) is a 404', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);

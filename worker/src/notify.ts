@@ -1,4 +1,5 @@
 import type { NotificationKind, NotificationPrefs } from '@boardapp/shared/domain';
+import { routeFromKey } from '@boardapp/shared/keys';
 import type { Context } from 'hono';
 import { decryptString } from './crypto';
 import type { AppEnv, Env } from './env';
@@ -164,9 +165,11 @@ export async function userCanReadIssue(env: Env, userId: string, issueId: string
 	}
 }
 
-export function itemUrl(ev: Pick<NotifyEvent, 'spaceKey' | 'number'>): string {
+/** Link for a push: keeps the repo segment of multi-repo keys (`APP-api-7` opens `item/api-7`, REV-17). */
+export function itemUrl(ev: Pick<NotifyEvent, 'spaceKey' | 'number'> & { issueKey?: string }): string {
 	if (!ev.spaceKey) return '/';
-	return ev.number ? `/s/${ev.spaceKey}/item/${ev.number}` : `/s/${ev.spaceKey}/board`;
+	if (!ev.number) return `/s/${ev.spaceKey}/board`;
+	return `/s/${ev.spaceKey}/item/${(ev.issueKey && routeFromKey(ev.issueKey)) || ev.number}`;
 }
 
 /** Write notification rows (folding repeats) and send push. Safe to call without awaiting through waitUntil. */

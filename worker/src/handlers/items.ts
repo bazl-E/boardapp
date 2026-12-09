@@ -240,9 +240,11 @@ implement('GET /items/:iid', (c, { params, query, session }) => itemDetail(c, se
 implement('GET /spaces/:sid/items/by-number/:n', async (c, { params, query, session }) => {
 	const { repos } = await getSpaceRow(c, params.sid);
 	const want = query.repo?.toLowerCase();
+	// Without a repo segment the number belongs to the space's default repo (REV-17), not the first linked one.
+	const defaultRepo = !want && repos.length > 1 ? (await loadSpace(c, session, params.sid)).config.defaultRepo : null;
 	const repo = want
 		? repos.find((r) => r.repo_node_id.toLowerCase() === want || r.repo_full_name.toLowerCase() === want || repoParts(r.repo_full_name).name.toLowerCase() === want)
-		: repos[0];
+		: (repos.find((r) => r.repo_node_id === defaultRepo) ?? repos[0]);
 	if (!repo) throw notFound('No such repository in this space');
 	const { owner, name } = repoParts(repo.repo_full_name);
 	const d = await gh(session).graphql<{ repository: { issue: { id: string } | null } | null }>(DOCS.IssueIdByNumber, { owner, name, n: params.n }, { allowPartial: true });

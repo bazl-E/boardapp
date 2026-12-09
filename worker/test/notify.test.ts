@@ -64,6 +64,16 @@ describe('recipient selection', () => {
 	});
 });
 
+describe('REV-17: links keep the repo segment', () => {
+	it('push URLs and stored keys map to item/<repo>-<n> in multi-repo spaces', async () => {
+		const { itemUrl } = await import('../src/notify');
+		const { routeFromKey } = await import('@boardapp/shared/keys');
+		expect(itemUrl({ spaceKey: 'APP', number: 7, issueKey: 'APP-api-7' })).toBe('/s/APP/item/api-7');
+		expect(itemUrl({ spaceKey: 'APP', number: 7, issueKey: 'APP-7' })).toBe('/s/APP/item/7');
+		expect(routeFromKey('APP-my-repo-12')).toBe('my-repo-12');
+	});
+});
+
 describe('prefs', () => {
 	const ev: Pick<NotifyEvent, 'kind' | 'spaceId' | 'assignees' | 'author'> = { kind: 'status_changed', spaceId: 's1', assignees: ['bob'], author: 'carol' };
 	it('event list and muted spaces', () => {

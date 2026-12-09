@@ -1,5 +1,6 @@
 import type { NotificationKind, NotificationPrefs, SavedFilter } from '@boardapp/shared/domain';
 import { deleteCookie } from 'hono/cookie';
+import { routeFromKey } from '@boardapp/shared/keys';
 import { HttpError, notFound } from '../errors';
 import { implement } from '../routes';
 import { cookieName, isLocalHttp } from '../session';
@@ -136,7 +137,8 @@ implement('GET /notifications', async (c, { query, session }) => {
 			readAt: r.read_at,
 			createdAt: r.created_at,
 			spaceKey: r.space_key,
-			number: r.kind === 'sprint_started' || r.kind === 'sprint_completed' ? null : Number(/(\d+)$/.exec(r.issue_key)?.[1] ?? 0) || null
+			number: r.kind === 'sprint_started' || r.kind === 'sprint_completed' ? null : Number(/(\d+)$/.exec(r.issue_key)?.[1] ?? 0) || null,
+			route: r.kind === 'sprint_started' || r.kind === 'sprint_completed' ? null : routeFromKey(r.issue_key)
 		})),
 		cursor: rows.results.length > 50 && last ? `${last.created_at}|${last.id}` : null,
 		unread: unread?.n ?? 0

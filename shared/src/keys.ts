@@ -57,3 +57,9 @@ export function resolveKey(
 export function itemRouteSegment(repoName: string | null, number: number, multiRepo: boolean): string {
 	return multiRepo && repoName ? `${repoName}-${number}` : String(number);
 }
+
+/** Route segment for a stored item key (`APP-7` gives `7`, `APP-api-7` gives `api-7`), or null. */
+export function routeFromKey(key: string): string | null {
+	const k = parseKey(key);
+	return k ? itemRouteSegment(k.repoName, k.number, !!k.repoName) : null;
+}
