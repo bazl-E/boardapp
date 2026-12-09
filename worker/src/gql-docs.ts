@@ -107,6 +107,12 @@ ${ISSUE_F}${VALUES_F}`,
     ... on LabeledEvent { createdAt actor { login } label { name } }
     ... on UnlabeledEvent { createdAt actor { login } label { name } }
     ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login } previousStatus status } } } } } }`,
+	/** Search: links (blocked by, blocking) and +1 votes of a page of hits, only when the query uses `linked` or `votes`. */
+	SearchLinks: `query SearchLinks($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id
+  reactionGroups { content reactors { totalCount } }
+  blockedBy(first: 50) { nodes { ...RefF } }
+  blocking(first: 50) { nodes { ...RefF } } } } }
+${REF_F}`,
 	/** Reports (handlers/reports.ts): the Project's issue ids, 100 per page, nothing else. */
 	ReportItemIds: `query ReportItemIds($pid: ID!, $after: String) { node(id: $pid) { ... on ProjectV2 { items(first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }

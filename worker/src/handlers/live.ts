@@ -9,7 +9,7 @@ import type { AppEnv, Session } from '../env';
 import { implement } from '../routes';
 import { sendHint } from '../space-room';
 import { applyPrRulesOnPoll, applyPullRequest, applySmartCommits } from '../automation';
-import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
+import { getSpaceRow, toItem, toKeyRepos, toRef, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
 import { defaultConfig } from '@boardapp/shared/config';
 import type { Item } from '@boardapp/shared/domain';
 import { compileAst, parseQuery, QueryError, toGitHubSearch, walk, type HistoryEvent, type QueryAst } from '@boardapp/shared/query/index';
@@ -160,6 +160,31 @@ export function usesHistory(ast: QueryAst): boolean {
 	return found;
 }
 
+/** Whether a query needs the hits' links (`linked`) or votes (`votes`, also in ORDER BY). */
+export function usesLinksOrVotes(ast: QueryAst): { links: boolean; votes: boolean } {
+	const out = { links: false, votes: false };
+	const see = (name: string) => {
+		if (name === 'linked') out.links = true;
+		if (name === 'votes') out.votes = true;
+	};
+	if (ast.where) walk(ast.where, (e) => void ('field' in e && see(e.field.name)));
+	for (const o of ast.orderBy) see(o.field.name);
+	return out;
+}
+
+type LinkRef = Parameters<typeof toRef>[2];
+/** Linked keys (blocked by and blocking, keyed with the hit's space) and +1 count of one issue. */
+export function linksAndVotes(
+	node: { reactionGroups?: { content: string; reactors: { totalCount: number } }[]; blockedBy?: { nodes: LinkRef[] }; blocking?: { nodes: LinkRef[] } },
+	keyOf: (r: LinkRef) => string
+): { links: string[]; votes: number } {
+	const refs = [...(node.blockedBy?.nodes ?? []), ...(node.blocking?.nodes ?? [])].filter(Boolean);
+	return {
+		links: [...new Set(refs.flatMap((r) => [keyOf(r), r.id]))],
+		votes: node.reactionGroups?.find((g) => g.content === 'THUMBS_UP')?.reactors.totalCount ?? 0
+	};
+}
+
 /** Timeline events as query history: status names, logins and label names. */
 export function historyFromTimeline(nodes: TimelineNode[]): HistoryEvent[] {
 	const out: HistoryEvent[] = [];
@@ -282,6 +307,8 @@ implement('GET /search', async (c, { query, session }) => {
 	const results: { spaceId: string; spaceKey: string; item: Item }[] = [];
 	/** Same item with option and iteration names in place of ids, so the evaluator can match names without a space. */
 	const named: Item[] = [];
+	/** Space key settings per hit, to key its linked issues. */
+	const keyCtx = new Map<string, { cfg: ReturnType<typeof defaultConfig>; keyRepos: ReturnType<typeof toKeyRepos> }>();
 	for (const n of d.search.nodes) {
 		if (n.__typename !== 'Issue') continue;
 		for (const pi of n.projectItems.nodes) {
@@ -293,7 +320,9 @@ implement('GET /search', async (c, { query, session }) => {
 				const name = v.field?.name?.toLowerCase();
 				for (const [k, fname] of Object.entries(FIELD_NAMES)) if (name === fname && v.field?.id) cfg.fields[k as keyof typeof FIELD_NAMES] = v.field.id;
 			}
-			const item = toItem(cfg, toKeyRepos(sp.repos), n, pi);
+			const keyRepos = toKeyRepos(sp.repos);
+			const item = toItem(cfg, keyRepos, n, pi);
+			if (!keyCtx.has(item.id)) keyCtx.set(item.id, { cfg, keyRepos });
 			results.push({ spaceId: sp.row.id, spaceKey: sp.row.key, item });
 			type NamedValue = { optionId?: string; name?: string; iterationId?: string; title?: string };
 			const nameOf = (id: string | null): NamedValue | null =>
@@ -325,12 +354,25 @@ implement('GET /search', async (c, { query, session }) => {
 		const h = await gh(session).graphql<{ nodes: ({ id?: string; timelineItems?: { nodes: TimelineNode[] } } | null)[] }>(DOCS.SearchHistory, { ids: issueIds }, { allowPartial: true });
 		historyById = new Map((h.nodes ?? []).filter((n) => n?.id).map((n) => [n!.id!, historyFromTimeline(n!.timelineItems?.nodes ?? [])]));
 	}
+	// `linked` and `votes`: one extra GraphQL call for the page's hits, only when the query names them.
+	let linkInfo: Map<string, { links: string[]; votes: number }> | null = null;
+	const lv = 'ast' in parsed ? usesLinksOrVotes(parsed.ast) : { links: false, votes: false };
+	if ((lv.links || lv.votes) && issueIds.length) {
+		const h = await gh(session).graphql<{ nodes: ({ id?: string } & Parameters<typeof linksAndVotes>[0] | null)[] }>(DOCS.SearchLinks, { ids: issueIds }, { allowPartial: true });
+		linkInfo = new Map();
+		for (const n of h.nodes ?? []) {
+			if (!n?.id) continue;
+			const k = keyCtx.get(n.id);
+			linkInfo.set(n.id, linksAndVotes(n, (r) => (k ? toRef(k.cfg, k.keyRepos, r).key : `${r.repository.nameWithOwner}#${r.number}`)));
+		}
+	}
 	let out = results;
 	if (split && 'ast' in parsed) {
 		try {
 			const cq = compileAst(parsed.ast, {
 				me: session.user.login,
 				...(historyById ? { history: (id: string) => historyById!.get(id) ?? [] } : {}),
+				...(linkInfo ? { links: (id: string) => linkInfo!.get(id)?.links ?? [], votes: (id: string) => linkInfo!.get(id)?.votes ?? 0 } : {}),
 				descriptions: (it) => textById.get(it.id)?.body ?? '',
 				comments: (it) => textById.get(it.id)?.comments ?? ''
 			});
