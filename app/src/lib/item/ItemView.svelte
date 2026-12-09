@@ -707,15 +707,15 @@
 {:else}
 	<div class="flex items-center gap-2 border-b border-line px-5 py-2">
 		<nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1 text-sm">
-			<a href={`/s/${ctx.key}/backlog`} class="truncate text-muted hover:underline">{space.name}</a>
+			<a href={`/s/${ctx.key}/backlog`} class="min-w-8 truncate text-muted hover:underline" title={space.name}>{space.name}</a>
 			<ChevronRight size={14} class="shrink-0 text-muted" />
 			{#if d?.parent}
 				<TypeIcon type={d.parent.type} label={false} />
-				<a href={`/s/${ctx.key}/item/${d.parent.number}`} class="font-mono text-muted hover:underline" title={d.parent.title}>{d.parent.key}</a>
+				<a href={`/s/${ctx.key}/item/${d.parent.number}`} class="shrink-0 font-mono whitespace-nowrap text-muted hover:underline" title={d.parent.title}>{d.parent.key}</a>
 				<ChevronRight size={14} class="shrink-0 text-muted" />
 			{/if}
 			<TypeIcon type={it.type} size={16} />
-			<span class="font-mono text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
+			<span class="shrink-0 font-mono whitespace-nowrap text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
 		</nav>
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
 		<ShareMenu itemKey={it.key} title={it.title} repoName={it.repoName} number={it.number} githubUrl={d?.url} triggerClass="icon-btn size-7" align="left" onshare={canEdit ? () => (shareOpen = true) : undefined} />
@@ -826,17 +826,21 @@
 							<button class="btn btn-primary btn-sm" onclick={saveBody} disabled={savingBody}>{savingBody ? 'Saving…' : 'Save'}</button>
 							<button class="btn btn-subtle btn-sm" onclick={() => (editingBody = false)}>Cancel</button>
 						</div>
+					{:else if d && !canEdit}
+						<!-- Read-only: a div, since a disabled button swallows clicks and its media could not open the viewer. -->
+						<div class="prose-body block w-full rounded-sm p-1 text-left" data-testid="description-readonly" use:mediaClicks={() => attList}>
+							{#if d.bodyHTML}{@html renderBody(d.bodyHTML, attList, findRef)}{:else}<span class="text-muted">No description</span>{/if}
+						</div>
 					{:else if d}
 						<button
-							class="prose-body block w-full rounded-sm p-1 text-left {canEdit ? 'hover:bg-hover' : 'cursor-default'}"
+							class="prose-body block w-full rounded-sm p-1 text-left hover:bg-hover"
 							use:mediaClicks={() => attList}
-							disabled={!canEdit}
 							onclick={() => {
 								bodyDraft = stripWebLinks(d.body);
 								editingBody = true;
 							}}
 						>
-							{#if d.bodyHTML}{@html renderBody(d.bodyHTML, attList, findRef)}{:else}<span class="text-muted">{canEdit ? 'Add a description…' : 'No description'}</span>{/if}
+							{#if d.bodyHTML}{@html renderBody(d.bodyHTML, attList, findRef)}{:else}<span class="text-muted">Add a description…</span>{/if}
 						</button>
 					{:else}
 						<div class="skeleton h-16"></div>
@@ -1003,7 +1007,7 @@
 							<label for={`f-points-${it.id}`} class="field-label pt-1.5 text-muted">Story points</label>
 							<input
 								id={`f-points-${it.id}`}
-								class="input h-7 max-w-24 text-sm"
+								class="input h-7 text-sm tabular-nums"
 								type="number"
 								min="0"
 								step="0.5"
@@ -1030,7 +1034,7 @@
 							</span>
 
 							<label for={`f-due-${it.id}`} class="field-label pt-1.5 text-muted">Due date</label>
-							<input id={`f-due-${it.id}`} class="input h-7 max-w-40 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
+							<input id={`f-due-${it.id}`} class="input h-7 text-sm" type="date" disabled={!canEdit} value={it.dueDate ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'due', value: (e.currentTarget as HTMLInputElement).value || null })} />
 
 							<label for={`f-components-${it.id}`} class="field-label pt-1.5 text-muted">Components</label>
 							{#if (componentsQ.data?.components.length ?? 0) > 0}
@@ -1062,7 +1066,7 @@
 									</span>
 								{/each}
 								{#if canEdit}
-									<select class="input h-7 w-auto text-sm" aria-label="Add an affects version" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) setAffects([...affects, v]); e.currentTarget.value = ''; }}>
+									<select class="input h-7 min-w-24 flex-1 text-sm" aria-label="Add an affects version" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) setAffects([...affects, v]); e.currentTarget.value = ''; }}>
 										<option value="">{affects.length ? 'Add…' : 'None'}</option>
 										{#each versionOptions.filter((v) => !affects.includes(v)) as v (v)}<option value={v}>{v}</option>{/each}
 									</select>
