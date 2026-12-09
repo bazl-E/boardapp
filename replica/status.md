@@ -165,3 +165,17 @@ Yours, not in the original (not scored)
 - API rate limits with a friendly 429 message
 - Token-shaped text redacted from API errors and MCP results
 ```
+
+## Update after round 4 (2026-12-10, commit 17a04a0)
+
+Parity **99.6 / 100** (191 features counted, 15 skipped because GitHub cannot support them).
+
+| priority | done |
+| --- | --- |
+| must | 48 of 48 |
+| should | 71 of 71 |
+| could | 83 of 86 (3 partial) |
+
+Still partial (could-haves): a few history-based query functions (`watchedWorkItems`, `votedWorkItems`, `workItemHistory`; the `watcher`, `votes` and `updatedBy()` forms cover the same searches), the `hierarchyLevel` and link-type fields in cross-space search, and a direct keyboard key for adding a link.
+
+Verified by the main session on a clean checkout of 17a04a0: typecheck 0 errors; unit tests 214 shared, 268 app, 381 worker; Playwright 262 passed, 0 failed, 125 visual screenshot tests skipped by default; `pnpm audit --prod`: no known vulnerabilities. SvelteKit 3.5.2, Vite 8, TypeScript 6.
