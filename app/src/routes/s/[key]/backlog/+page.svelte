@@ -27,6 +27,7 @@
 	import { toast } from '$lib/toast.svelte';
 	import ItemPanel from '$lib/item/ItemPanel.svelte';
 	import { stepItem } from '$lib/item/jk';
+	import { focusEstimate, stepList, viewKey, type ViewKey } from '$lib/board/keys';
 	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
 	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
 	import { afterSprintChange } from '$lib/sprint/refresh';
@@ -321,9 +322,75 @@
 				}
 			});
 			qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, item));
+			// Inventory 55: with a row selected in this list, the new item lands right under it.
+			const under = selected.size === 1 ? [...selected][0] : panelItem?.id;
+			if (under && (lists[cid] ?? []).some((x) => x.id === under)) {
+				const ranked = await api('POST /items/:iid/rank', { params: { iid: item.id }, body: { sid: ctx.sid, afterItemId: under } });
+				qc.setQueryData<Item[]>(qk.items(ctx.sid), (old) => replaceItem(old, ranked));
+				await qc.invalidateQueries({ queryKey: qk.items(ctx.sid) });
+			}
 		} catch (e) {
 			toastError(e, 'Could not create the item');
 			newTitle = title;
+		}
+	}
+
+	/* Inventory 54: drag the divider above the backlog down to move its top items into the sprint above. */
+	const lastSprint = $derived(sprints.at(-1));
+	let dividerN = $state(0);
+	let dividerDrag = $state(false);
+	function dividerCount(y: number): number {
+		const rows = [...document.querySelectorAll<HTMLElement>('[data-drop-key="backlog"] [data-row-id]')];
+		return rows.filter((r) => {
+			const b = r.getBoundingClientRect();
+			return b.top + b.height / 2 < y;
+		}).length;
+	}
+	function dividerDown(e: PointerEvent) {
+		if (!ctx.canWrite || !lastSprint) return;
+		e.preventDefault();
+		dividerDrag = true;
+		dividerN = 0;
+		const move = (ev: PointerEvent) => (dividerN = dividerCount(ev.clientY));
+		const up = () => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			dividerDrag = false;
+			void applyDivider();
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+	}
+	function dividerKey(e: KeyboardEvent) {
+		const max = (lists.backlog ?? []).length;
+		if (e.key === 'ArrowDown') (e.preventDefault(), (dividerN = Math.min(max, dividerN + 1)));
+		else if (e.key === 'ArrowUp') (e.preventDefault(), (dividerN = Math.max(0, dividerN - 1)));
+		else if (e.key === 'Enter') (e.preventDefault(), void applyDivider());
+		else if (e.key === 'Escape') dividerN = 0;
+	}
+	async function applyDivider() {
+		const n = dividerN;
+		dividerN = 0;
+		const sp = lastSprint;
+		const sid = ctx.sid;
+		if (!n || !sp || !sid) return;
+		const top = (lists.backlog ?? []).filter((x) => !x.isDndShadowItem).slice(0, n);
+		const inSprint = (lists[sp.id] ?? []).filter((x) => !x.isDndShadowItem);
+		let prev: string | null = inSprint.at(-1)?.id ?? null;
+		const ops: BatchOp[] = [];
+		for (const it of top) {
+			ops.push({ op: 'field', itemId: it.id, write: { field: 'sprint', value: sp.id } });
+			ops.push({ op: 'rank', itemId: it.id, afterItemId: prev });
+			prev = it.id;
+		}
+		warnScope(top.map((x) => x.id), sp.id);
+		try {
+			const r = await runBatch(sid, ops, () => {});
+			toast(r.failed ? `Moved ${top.length - r.failed} of ${top.length} items` : `Moved ${top.length} ${top.length === 1 ? 'item' : 'items'} into ${sp.title}`, r.failed ? 'error' : 'success');
+		} catch (err) {
+			toastError(err, 'Could not move the items');
+		} finally {
+			await qc.invalidateQueries({ queryKey: qk.items(sid) });
 		}
 	}
 
@@ -438,13 +505,34 @@
 		];
 	}
 
+	function openIt(it: Item) {
+		const sp = new URLSearchParams(page.url.search);
+		sp.set('item', String(it.number));
+		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+	}
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selected.size && !panelItem) selected.clear();
 		const next = stepItem(e, flat, panelItem);
-		if (next) {
-			const sp = new URLSearchParams(page.url.search);
-			sp.set('item', String(next.number));
-			goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		if (next) return openIt(next);
+		// o, e, n, p (inventory 32): open, edit the estimate, first item of the next or previous sprint.
+		const k = viewKey(e);
+		if (!k) return;
+		// The open item view has its own letter keys (p = priority): let it go first and skip keys it handled.
+		setTimeout(() => !e.defaultPrevented && runViewKey(e, k));
+	}
+	function runViewKey(e: KeyboardEvent, k: ViewKey) {
+		if (k === 'o' && panelItem) {
+			e.preventDefault();
+			goto(`/s/${ctx.key}/item/${panelItem.number}`);
+		} else if (k === 'e' && panelItem && ctx.canWrite) {
+			e.preventDefault();
+			focusEstimate(panelItem.id);
+		} else if (k === 'n' || k === 'p') {
+			const it = stepList(containers.map((c) => (lists[c.id] ?? []).filter((x) => !x.isDndShadowItem)), panelItem?.id, k === 'n' ? 1 : -1);
+			if (it) {
+				e.preventDefault();
+				openIt(it);
+			}
 		}
 	}
 </script>
@@ -584,6 +672,24 @@
 				{@const open = !collapsed.has(c.id)}
 				{@const ids = (lists[c.id] ?? []).filter((x) => !x.isDndShadowItem)}
 				{@const allOn = ids.length > 0 && ids.every((x) => selected.has(x.id))}
+				{#if c.id === 'backlog' && lastSprint && ctx.canWrite && (lists.backlog ?? []).length}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<div
+						class="group -my-1 flex cursor-row-resize touch-none items-center gap-2 py-1 text-xs text-muted select-none"
+						role="separator"
+						aria-orientation="horizontal"
+						aria-label={`Divider: drag down or use the arrow keys to move backlog items into ${lastSprint.title}`}
+						aria-valuenow={dividerN}
+						tabindex="0"
+						data-backlog-divider
+						onpointerdown={dividerDown}
+						onkeydown={dividerKey}
+					>
+						<span class="h-0.5 flex-1 rounded-pill {dividerDrag || dividerN ? 'bg-accent' : 'bg-line group-hover:bg-accent'}"></span>
+						<span aria-live="polite">{dividerN ? `Move ${dividerN} ${dividerN === 1 ? 'item' : 'items'} into ${lastSprint.title}` : 'Drag to plan'}</span>
+						<span class="h-0.5 flex-1 rounded-pill {dividerDrag || dividerN ? 'bg-accent' : 'bg-line group-hover:bg-accent'}"></span>
+					</div>
+				{/if}
 				<section class="rounded-md bg-sunken p-2" aria-labelledby={`h-${c.id}`}>
 					<header class="flex flex-wrap items-center gap-2 px-1 pb-2">
 						<input type="checkbox" class="ml-1" aria-label={`Select all in ${c.sprint ? c.sprint.title : 'Backlog'}`} checked={allOn} indeterminate={!allOn && ids.some((x) => selected.has(x.id))} disabled={!ids.length} onchange={() => selectAll(c.id, !allOn)} />

@@ -13,6 +13,7 @@
 	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
 	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '$lib/board/kanban';
 	import { cardColor, cardExtras } from '$lib/board/cards';
+	import { focusEstimate, stepList, viewKey, type ViewKey } from '$lib/board/keys';
 	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '$lib/board/swimlanes';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -266,7 +267,27 @@
 		const order: Item[] = [];
 		for (let ci = 0; ci < columns.length; ci++) for (const lane of cols) for (const x of lane[ci] ?? []) if (!x.isDndShadowItem) order.push(x);
 		const it = stepItem(e, order, selected);
-		if (it) openN(it);
+		if (it) return openN(it);
+		const k = viewKey(e);
+		if (!k) return;
+		// The open item view has its own letter keys (p = priority): let it go first and skip keys it handled.
+		setTimeout(() => !e.defaultPrevented && runViewKey(e, k));
+	}
+	function runViewKey(e: KeyboardEvent, k: ViewKey) {
+		if (k === 'o' && selected) {
+			e.preventDefault();
+			goto(`/s/${ctx.key}/item/${selected.number}`);
+		} else if (k === 'e' && selected && ctx.canWrite) {
+			e.preventDefault();
+			focusEstimate(selected.id);
+		} else if (k === 'n' || k === 'p') {
+			const lists = columns.map((_, ci) => cols.flatMap((lane) => (lane[ci] ?? []).filter((x) => !x.isDndShadowItem)));
+			const next = stepList(lists, selected?.id, k === 'n' ? 1 : -1);
+			if (next) {
+				e.preventDefault();
+				openN(next);
+			}
+		}
 	}
 	function closePanel() {
 		const sp = new URLSearchParams(page.url.search);

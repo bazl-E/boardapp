@@ -167,6 +167,78 @@ test.describe('Collapse, board query, cards, copy settings (47, 48, 44, 49)', ()
 	});
 });
 
+test.describe('Keys, backlog divider, new item under the selection (32, 54, 55)', () => {
+	test('KY-1 n, p, e and o on the board', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(card(page, 'APP-9')).toBeVisible();
+		await page.getByRole('heading', { level: 1 }).first().click();
+		await page.keyboard.press('n');
+		await expect(page).toHaveURL(/item=\d+/);
+		const first = new URL(page.url()).searchParams.get('item');
+		await page.keyboard.press('Escape');
+		await page.goto(`/s/${SPACE}/board?item=${first}`);
+		await page.getByRole('heading', { level: 1 }).first().click();
+		await page.keyboard.press('n');
+		await expect(page).not.toHaveURL(new RegExp(`item=${first}(&|$)`));
+		const second = new URL(page.url()).searchParams.get('item');
+		await page.getByRole('heading', { level: 1 }).first().click();
+		await page.keyboard.press('e');
+		await expect(page.locator(`[id^="f-points-"]`).first()).toBeFocused();
+		await page.getByRole('heading', { level: 1 }).first().click();
+		await page.keyboard.press('o');
+		await expect(page).toHaveURL(new RegExp(`/s/${SPACE}/item/${second}`));
+	});
+
+	test('KY-2 drag the backlog divider to move the top items into the sprint above', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/backlog`);
+		const backlog = page.getByRole('region', { name: 'Backlog' });
+		const rows = backlog.locator('[data-row-id]');
+		await expect(rows.nth(2)).toBeVisible();
+		await rows.nth(2).scrollIntoViewIfNeeded();
+		const firstTwo = await rows.evaluateAll((els) => els.slice(0, 2).map((e) => e.getAttribute('data-row-id')));
+		const divider = page.getByRole('separator', { name: /Divider: drag down/ });
+		const d = (await divider.boundingBox())!;
+		const second = (await rows.nth(1).boundingBox())!;
+		await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(d.x + d.width / 2, second.y + second.height - 2, { steps: 10 });
+		await expect(divider).toContainText('Move 2 items into APP Sprint 2');
+		await page.mouse.up();
+		await expect(page.getByText('Moved 2 items into APP Sprint 2')).toBeVisible();
+		const st = await page.evaluate((ids) => {
+			const m = (window as unknown as { __mock: { spaces: Map<string, { items: { id: string; sprintId: string | null }[] }> } }).__mock;
+			return m.spaces.get('sp_app')!.items.filter((i) => ids.includes(i.id)).map((i) => i.sprintId);
+		}, firstTwo as string[]);
+		expect(st).toEqual(['it_2', 'it_2']);
+
+		// Keyboard: arrow down once, Enter.
+		await divider.focus();
+		await page.keyboard.press('ArrowDown');
+		await expect(divider).toContainText('Move 1 item into APP Sprint 2');
+		await page.keyboard.press('Enter');
+		await expect(page.getByText('Moved 1 item into APP Sprint 2')).toBeVisible();
+	});
+
+	test('KY-3 a new backlog item lands under the selected row', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/backlog`);
+		const backlog = page.getByRole('region', { name: 'Backlog' });
+		const keys = () => backlog.locator('[data-row-id] a').evaluateAll((els) => els.map((e) => (e.textContent ?? '').match(/APP-\d+/)?.[0]).filter(Boolean));
+		await expect(backlog.locator('[data-row-id]').first()).toBeVisible();
+		const before = await keys();
+		const anchorKey = before[0]!;
+		await backlog.getByRole('link', { name: new RegExp(`${anchorKey}\\b`) }).click({ modifiers: ['ControlOrMeta'] });
+		await backlog.getByRole('button', { name: 'Create', exact: true }).click();
+		await page.getByRole('textbox', { name: 'New item title' }).fill('Lands under the selection');
+		await page.keyboard.press('Enter');
+		await expect(backlog.getByText('Lands under the selection')).toBeVisible();
+		await expect.poll(async () => {
+			const titles = await backlog.locator('[data-row-id]').allTextContents();
+			const i = titles.findIndex((t) => t.includes(anchorKey));
+			return titles[i + 1]?.includes('Lands under the selection') ?? false;
+		}).toBe(true);
+	});
+});
+
 test.describe('Bulk move, type and watch (80)', () => {
 	test('BK-1 bulk move into the active sprint warns, bulk change type and bulk watch', async ({ page }) => {
 		await page.goto(`/s/${SPACE}/backlog`);
