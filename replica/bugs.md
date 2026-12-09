@@ -111,13 +111,19 @@ All four were found while writing `e2e/features.spec.ts` and fixed in 913dda0; t
 - BUG-06 (S2, S16 list): `rows` sorted the result of `applyFilter` in place. With no filter that is the cached
   `ctx.items` array, so the `$derived` kept the same reference and the table never re-rendered after a header
   click (a `?sort=` in the URL on load did work). It also reordered the query cache. Now sorts a copy.
+  Status: Fixed in 913dda0. Checked at 55dbcab: `list/+page.svelte:39` sorts `[...applyFilter(...)]`, LV-H2 has no
+  `test.fail()` marker, and the full Playwright suite passed (90) at ec63724, after which the list view, filters and
+  `e2e/features.spec.ts` are unchanged.
 - BUG-07 (S3, S24 bell): opening the menu starts a refetch; when it returned after the local "mark read" it put
   the old count back, and nothing refetched until the 60 s interval. `Bell.svelte` now cancels the in-flight
   fetch before the optimistic update and refetches after the POST (same for Mark all as read).
+  Status: Fixed in 913dda0; NB-H1 passes without a marker (Playwright 90 passed at ec63724).
 - BUG-08 (S3, S05 board): the search box re-copied the URL text on every URL change. Clearing the box and then
   changing Lanes within the 200 ms debounce restored the old text, and the pending write then kept it. The box
   now follows the URL only when the URL's text changes and skips the echo of its own write.
+  Status: Fixed in 913dda0; SL-H1 passes without a marker (Playwright 90 passed at ec63724).
 - BUG-09 (S4, mock seed): notification N_3 had number 3 (the Billing epic) with APP-4's title; now number 4.
+  Status: Fixed in 913dda0; NB-H1 passes without a marker (Playwright 90 passed at ec63724).
 
 ## To check (not reproduced as a bug)
 
