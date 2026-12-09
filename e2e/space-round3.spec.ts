@@ -124,3 +124,38 @@ test.describe('SP3 workflow', () => {
 		expect(config.workflow.byType.Bug.mode).toBe('restricted');
 	});
 });
+
+test.describe('SP3 shell', () => {
+	test('SP3-S1 the command palette jumps to an item key and runs Create', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await page.keyboard.press('ControlOrMeta+k');
+		const pal = page.getByRole('dialog', { name: 'Command palette' });
+		await expect(pal).toBeVisible();
+		await pal.getByRole('combobox', { name: 'Command' }).fill(`${SPACE}-3`);
+		await expect(pal.getByRole('option').first()).toHaveText(`Open ${SPACE}-3`);
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(new RegExp(`${SPACE}-3|/item/`));
+
+		await page.keyboard.press('ControlOrMeta+k');
+		await pal.getByRole('combobox', { name: 'Command' }).fill('create work');
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('dialog', { name: /Create/ })).toBeVisible();
+	});
+
+	test('SP3-S2 turning single-key shortcuts off stops them', async ({ page }) => {
+		await page.goto(`/s/${SPACE}/board`);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await page.keyboard.press('?');
+		const dlg = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+		await dlg.getByRole('checkbox', { name: 'Single-key shortcuts on' }).uncheck();
+		await page.keyboard.press('Escape');
+		await expect(dlg).toBeHidden();
+		await page.locator('body').click({ position: { x: 5, y: 5 } });
+		await page.keyboard.press('c');
+		await expect(page.getByRole('dialog', { name: /Create/ })).toHaveCount(0);
+		// Ctrl or Cmd+K still opens the palette.
+		await page.keyboard.press('ControlOrMeta+k');
+		await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+	});
+});

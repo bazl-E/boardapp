@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Modal from '$lib/ui/Modal.svelte';
 	import { ui } from '$lib/ui.svelte';
+	import { setShortcutsEnabled, shortcuts } from './shortcuts.svelte';
 
 	const rows: [string, string][] = [
 		['c', 'Create a work item'],
@@ -12,6 +13,7 @@
 		['m', 'Comment on the open item'],
 		['.', 'Actions for the open item'],
 		['?', 'Show this list'],
+		['Ctrl K', 'Command palette (Cmd K on a Mac)'],
 		['Esc', 'Close the panel or dialog']
 	];
 </script>
@@ -25,4 +27,9 @@
 			</li>
 		{/each}
 	</ul>
+	<label class="mt-4 flex items-center gap-2 border-t border-line pt-3 text-sm">
+		<input type="checkbox" checked={shortcuts.enabled} onchange={(e) => setShortcutsEnabled(e.currentTarget.checked)} />
+		Single-key shortcuts on
+	</label>
+	<p class="mt-1 text-xs text-muted">Turn them off if they clash with your screen reader or keyboard tools. Ctrl or Cmd shortcuts keep working.</p>
 </Modal>

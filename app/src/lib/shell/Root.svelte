@@ -10,6 +10,10 @@
 	import Toaster from './Toaster.svelte';
 	import CreateDialog from '$lib/item/CreateDialog.svelte';
 	import ShortcutsDialog from './ShortcutsDialog.svelte';
+	import CommandPalette from './CommandPalette.svelte';
+	import { installChunkReload } from './chunkReload';
+	import { isSingleKeyShortcut, shortcuts } from './shortcuts.svelte';
+	import { toast } from '$lib/toast.svelte';
 	import { WifiOff } from '@lucide/svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -33,7 +37,26 @@
 		if (signedOut && !isSignIn) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replaceState: true });
 	});
 
+	// A lazy chunk of an older build failed to load: reload once (guarded against loops).
+	$effect(() => installChunkReload(() => toast('Part of the app failed to load. Reload the page to get the latest version.', 'error')));
+
+	// Ctrl or Cmd+K opens the command palette (also when single-key shortcuts are off).
+	let paletteOpen = $state(false);
+	// With shortcuts off, single-key presses outside text fields never reach any page handler.
+	$effect(() => {
+		const block = (e: KeyboardEvent) => {
+			if (!shortcuts.enabled && isSingleKeyShortcut(e)) e.stopImmediatePropagation();
+		};
+		window.addEventListener('keydown', block, { capture: true });
+		return () => window.removeEventListener('keydown', block, { capture: true });
+	});
+
 	function onKey(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k' && !isSignIn && me.data) {
+			e.preventDefault();
+			paletteOpen = !paletteOpen;
+			return;
+		}
 		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || isSignIn || !me.data) return;
 		if (document.querySelector('[role="dialog"]')) return;
 		if (e.key === 'c') {
@@ -73,6 +96,7 @@
 	</div>
 	<CreateDialog />
 	<ShortcutsDialog />
+	<CommandPalette bind:open={paletteOpen} />
 {/if}
 
 <Toaster />
