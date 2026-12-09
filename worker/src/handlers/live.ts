@@ -3,6 +3,9 @@ import type { LiveHint } from '@boardapp/shared/domain';
 import { gh, mapLimit } from '../ctx';
 import { verifyHmacSha256 } from '../crypto';
 import { HttpError, notFound } from '../errors';
+import { GitHubError } from '../github';
+import type { Context } from 'hono';
+import type { AppEnv, Session } from '../env';
 import { implement } from '../routes';
 import { sendHint } from '../space-room';
 import { getSpaceRow, toItem, toKeyRepos, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
@@ -105,28 +108,80 @@ export function parseSearch(q: string): { ast: QueryAst } | { text: string } {
 }
 const FIELD_NAMES = { status: 'status', priority: 'priority', sprint: 'sprint', points: 'story points', due: 'due date' } as const;
 
-implement('GET /search', async (c, { query, session }) => {
-	let rows = (await c.env.DB.prepare('select id, project_node_id, owner_login, owner_type, project_number, key, sync_mode from spaces order by created_at limit 100').all<SpaceRow>()).results;
-	if (query.spaces) {
-		const want = new Set(query.spaces.split(',').map((x) => x.trim()));
-		rows = rows.filter((r) => want.has(r.id));
+/** Repos per GitHub search (qualifier limit). */
+const REPOS_PER_SEARCH = 20;
+
+/** Search cursor: `<repo group>:<GitHub cursor>`. */
+export function decodeSearchCursor(c: string | undefined): { group: number; after: string | null } {
+	if (!c) return { group: 0, after: null };
+	const m = /^(\d+):(.*)$/.exec(c);
+	if (!m) return { group: 0, after: c };
+	return { group: Number(m[1]), after: m[2] || null };
+}
+
+/**
+ * Spaces and repos the caller can read (REV-03): the Projects are checked with the caller's token
+ * (as GET /spaces does) and so are the linked repos, so the query never names a repo the caller
+ * cannot see, and nobody else's spaces leak into it.
+ */
+async function readableScope(c: Context<AppEnv>, session: Session, only?: Set<string>) {
+	let rows = (await c.env.DB.prepare('select id, project_node_id, owner_login, owner_type, project_number, key, sync_mode from spaces order by created_at limit 300').all<SpaceRow>()).results;
+	if (only) rows = rows.filter((r) => only.has(r.id));
+	const github = gh(session);
+	const readable: SpaceRow[] = [];
+	for (let i = 0; i < rows.length; i += 100) {
+		const chunk = rows.slice(i, i + 100);
+		const d = await github.graphql<{ nodes: ({ id?: string } | null)[] }>(DOCS.Projects, { ids: chunk.map((r) => r.project_node_id) }, { allowPartial: true });
+		chunk.forEach((r, j) => d.nodes?.[j]?.id && readable.push(r));
 	}
-	if (!rows.length) return { results: [], cursor: null, partial: false };
-	const repoRows = await mapLimit(rows, 6, (r) =>
+	const repoRows = await mapLimit(readable, 6, (r) =>
 		c.env.DB.prepare('select repo_node_id, repo_full_name, webhook_id from space_repos where space_id = ?1').bind(r.id).all<RepoRow>().then((x) => x.results)
 	);
+	const byId = new Map<string, string>();
+	for (const r of repoRows.flat()) byId.set(r.repo_node_id, r.repo_full_name);
+	const ids = [...byId.keys()];
+	const repoNames: string[] = [];
+	for (let i = 0; i < ids.length; i += 100) {
+		const chunk = ids.slice(i, i + 100);
+		const d = await github.graphql<{ nodes: ({ id?: string; nameWithOwner?: string } | null)[] }>(DOCS.ReposById, { ids: chunk }, { allowPartial: true });
+		chunk.forEach((id, j) => {
+			const n = d.nodes?.[j];
+			if (n?.id) repoNames.push(n.nameWithOwner ?? byId.get(id)!);
+		});
+	}
+	return { rows: readable, repoRows, repoNames: [...new Set(repoNames)].sort() };
+}
+
+implement('GET /search', async (c, { query, session }) => {
+	const only = query.spaces ? new Set(query.spaces.split(',').map((x) => x.trim())) : undefined;
+	const { rows, repoRows, repoNames } = await readableScope(c, session, only);
+	if (!rows.length || !repoNames.length) return { results: [], cursor: null, partial: false };
 	const byProject = new Map(rows.map((r, i) => [r.project_node_id, { row: r, repos: repoRows[i]! }]));
-	const repoNames = [...new Set(repoRows.flat().map((r) => r.repo_full_name))];
-	const partial = repoNames.length > 20;
 	// Query syntax: push what GitHub search can express, filter the rest after fetching.
 	const parsed = parseSearch(query.q);
-	const repoQ = repoNames.slice(0, 20);
-	const split = 'ast' in parsed ? toGitHubSearch(parsed.ast, { repos: repoQ }) : null;
-	const q = split ? split.q : `${'text' in parsed ? parsed.text : query.q} is:issue ${repoQ.map((n) => `repo:${n}`).join(' ')}`;
-	const d = await gh(session).graphql<{ search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (GhIssue & { __typename: string; projectItems: { nodes: SearchValues[] } })[] } }>(
-		SEARCH_Q,
-		{ q, after: query.cursor ?? null }
-	);
+	const groups: string[][] = [];
+	for (let i = 0; i < repoNames.length; i += REPOS_PER_SEARCH) groups.push(repoNames.slice(i, i + REPOS_PER_SEARCH));
+	let { group, after } = decodeSearchCursor(query.cursor);
+	let partial = false;
+	type SearchData = { search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (GhIssue & { __typename: string; projectItems: { nodes: SearchValues[] } })[] } };
+	let d: SearchData | null = null;
+	let split: ReturnType<typeof toGitHubSearch> | null = null;
+	// One repo group per request; a group GitHub refuses is skipped (partial) instead of failing the search.
+	for (; group < groups.length; group++, after = null) {
+		const repoQ = groups[group]!;
+		split = 'ast' in parsed ? toGitHubSearch(parsed.ast, { repos: repoQ }) : null;
+		const q = split ? split.q : `${'text' in parsed ? parsed.text : query.q} is:issue ${repoQ.map((n) => `repo:${n}`).join(' ')}`;
+		try {
+			d = await gh(session).graphql<SearchData>(SEARCH_Q, { q, after });
+			break;
+		} catch (e) {
+			if (e instanceof GitHubError && (e.status === 401 || e.status === 429 || e.code === 'rate_limited')) throw e;
+			if (!(e instanceof GitHubError)) throw e;
+			partial = true;
+		}
+	}
+	if (!d) return { results: [], cursor: null, partial };
+	const nextCursor = d.search.pageInfo.hasNextPage && d.search.pageInfo.endCursor ? `${group}:${d.search.pageInfo.endCursor}` : group + 1 < groups.length ? `${group + 1}:` : null;
 	const results: { spaceId: string; spaceKey: string; item: Item }[] = [];
 	/** Same item with option and iteration names in place of ids, so the evaluator can match names without a space. */
 	const named: Item[] = [];
@@ -166,5 +221,5 @@ implement('GET /search', async (c, { query, session }) => {
 			throw e;
 		}
 	}
-	return { results: out, cursor: d.search.pageInfo.hasNextPage ? d.search.pageInfo.endCursor : null, partial };
+	return { results: out, cursor: nextCursor, partial };
 });
