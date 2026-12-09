@@ -167,6 +167,31 @@ test.describe('item view round 3', () => {
 		await expect(page.getByRole('complementary', { name: 'More fields' }).getByLabel('Start date')).toHaveCount(0);
 	});
 
+	test('IR-12 web links: add and remove; the description keeps them', async ({ page }) => {
+		await openPage(page, 9);
+		const sec = page.getByRole('region', { name: 'Web links' });
+		await sec.getByRole('button', { name: 'Add a web link' }).click();
+		await sec.getByRole('textbox', { name: 'Web link URL' }).fill('https://example.com/spec');
+		await sec.getByRole('textbox', { name: 'Web link text' }).fill('Design spec');
+		await sec.getByRole('button', { name: 'Add link' }).click();
+		await expect(sec.getByRole('link', { name: 'Design spec' })).toHaveAttribute('href', 'https://example.com/spec');
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).body).toContain('- [Design spec](https://example.com/spec)');
+		await sec.getByRole('button', { name: 'Remove web link Design spec' }).click();
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).body).not.toContain('boardapp:links');
+	});
+
+	test('IR-13 smart links: a bare item link in a comment renders as a chip', async ({ page }) => {
+		await openPage(page, 9);
+		const target = await mockItem(page, 'APP-7');
+		// GitHub autolinks bare URLs; the mock's Markdown does not, so the link text is the URL itself.
+		const url = `https://github.com/${target.repoName}/issues/${target.number}`;
+		await page.getByRole('textbox', { name: 'New comment' }).fill(`See [${url}](${url})`);
+		await page.getByRole('button', { name: 'Comment', exact: true }).click();
+		const chip = page.locator('.smart-link').filter({ hasText: 'APP-7' });
+		await expect(chip).toBeVisible();
+		await expect(chip).toContainText(target.title);
+	});
+
 	test('IR-1 create a branch from a work item and copy its name', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await openPage(page, 9);

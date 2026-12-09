@@ -169,6 +169,11 @@
   .prose-body :where(a) { color: var(--ba-accent-text); text-decoration: underline; }
   .prose-body :where(code) { background: var(--ba-code-bg); padding: 0 3px; border-radius: 3px; font-family: var(--ba-font-mono); font-size: 0.85em; }
   .prose-body :where(h3, h4, h5) { font-weight: 600; }
+  /* Smart links (item view): bare links to issues, pull requests and our items render as chips. */
+  .smart-link { display: inline-flex; align-items: baseline; gap: 0.25rem; padding: 0 0.375rem; border: 1px solid var(--ba-border); border-radius: 4px; text-decoration: none; color: var(--ba-text); }
+  .smart-link .smart-key { font-family: var(--ba-font-mono); font-size: 0.85em; color: var(--ba-accent-text); }
+  .smart-link .smart-state { font-size: 0.75em; font-weight: 600; text-transform: uppercase; color: var(--ba-text-muted); }
+  .smart-link[data-state='done'] .smart-key { text-decoration: line-through; }
 }
 
 @keyframes live-flash { from { background-color: var(--ba-live-flash); } to { background-color: var(--ba-surface-raised); } }
