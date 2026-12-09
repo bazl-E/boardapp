@@ -110,7 +110,7 @@ export const routes = {
 			name: z.string().min(1),
 			key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/),
 			owner: z.string(),
-			repoIds: z.array(z.string()).min(1),
+			repoIds: z.array(z.string()).min(1).max(10), // REV-24: one link call per repo, and ProjectF reads 20
 			template: z.enum(['scrum', 'kanban']),
 			spaceId: z.string().optional() // resume a half-finished create
 		}),
@@ -126,7 +126,12 @@ export const routes = {
 		body: z.object({ options: z.array(StatusInput).min(1), moves: z.record(z.string(), z.string()).default({}), cursor: z.string().optional() }),
 		response: z.object({ statuses: z.array(StatusOption), pendingMoves: z.number().int().default(0), cursor: z.string().nullable().optional() })
 	}),
-	'PUT /spaces/:sid/priorities': r({ params: Sid, body: z.object({ options: z.array(PriorityInput).min(1) }), response: z.object({ priorities: z.array(Priority) }) }),
+	// deletes: ids of priorities to remove (REV-08). An existing priority that is neither in `options` nor in `deletes` is a 409.
+	'PUT /spaces/:sid/priorities': r({
+		params: Sid,
+		body: z.object({ options: z.array(PriorityInput).min(1), deletes: z.array(z.string()).default([]) }),
+		response: z.object({ priorities: z.array(Priority) })
+	}),
 	'GET /spaces/:sid/labels': r({ params: Sid, response: z.object({ labels: z.array(Label) }) }),
 	'PUT /spaces/:sid/labels': r({
 		params: Sid,

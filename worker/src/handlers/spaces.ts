@@ -194,6 +194,9 @@ implement('POST /spaces', async (c, { body, session }) => {
 	let row: SpaceRow;
 	let url: string | undefined;
 	if (body.spaceId) {
+		// Resume only your own space (REV-09).
+		const owner = await c.env.DB.prepare('select created_by from spaces where id = ?1').bind(body.spaceId).first<{ created_by: string | null }>();
+		if (!owner || owner.created_by !== session.user.id) throw notFound('Space not found');
 		row = (await getSpaceRow(c, body.spaceId)).row;
 		steps.push({ step: 'createProject', status: 'skipped' });
 	} else {
@@ -223,8 +226,9 @@ implement('POST /spaces', async (c, { body, session }) => {
 		const toLink = repos.filter((r) => !linked.has(r.id));
 		for (const r of toLink) await github.graphql(Q.link, { pid: project.id, rid: r.id });
 		steps.push({ step: 'linkRepos', status: toLink.length ? 'done' : 'skipped', detail: toLink.map((r) => r.nameWithOwner).join(', ') || undefined });
-		// 3-7. fields
-		const fields = await ensureFields(github, project, steps, { replaceStatus: true });
+		// 3-7. fields. Once the config block exists the space is live: its Status options are the
+		// team's own and are never replaced with the defaults again (REV-09).
+		const fields = await ensureFields(github, project, steps, { replaceStatus: !body.spaceId || !hasConfigBlock(project.readme) });
 		// 8. config block
 		if (hasConfigBlock(project.readme)) steps.push({ step: 'config', status: 'skipped' });
 		else {
@@ -434,8 +438,13 @@ implement('PUT /spaces/:sid/priorities', async (c, { params, body, session }) =>
 	if (!field) throw new HttpError(409, 'config_invalid', 'The Priority field in the config is missing on GitHub');
 	const cur = selectOptions(field);
 	const keep = new Set(body.options.map((o) => o.id).filter(Boolean));
-	// Priorities left out are deleted explicitly (their items lose the value, as on GitHub).
-	const deletes = cur.filter((o) => !keep.has(o.id)).map((o) => o.id);
+	// Only priorities the request names in `deletes` are removed (REV-08); one it does not mention
+	// at all (added on github.com since the page loaded) is a conflict, never a silent delete.
+	const named = new Set(body.deletes);
+	const unknown = cur.filter((o) => !keep.has(o.id) && !named.has(o.id));
+	if (unknown.length)
+		throw conflict(`Priorities changed on GitHub since you opened this page (${unknown.map((o) => o.name).join(', ')}); reload and try again`, { priorities: cur });
+	const deletes = cur.filter((o) => named.has(o.id) && !keep.has(o.id)).map((o) => o.id);
 	let options;
 	try {
 		options = buildSelectOptions(
@@ -558,19 +567,8 @@ implement('GET /spaces/:sid/work-types', async (c, { params, session }) => {
 		}));
 		return { workTypes, mode: 'native' as const };
 	}
-	// Label fallback: type:<name> labels in every linked repo, created when missing.
-	for (const r of s.repos) {
-		const have = new Set((await repoLabels(s.github, r.repo_full_name)).map((l) => l.name.toLowerCase()));
-		for (const t of TYPE_LABELS) {
-			const ln = `type:${t.name.toLowerCase()}`;
-			if (have.has(ln)) continue;
-			try {
-				await s.github.rest('POST', `/repos/${r.repo_full_name}/labels`, { name: ln, color: t.color });
-			} catch (e) {
-				if (!(e instanceof GitHubError && e.status === 422)) throw e;
-			}
-		}
-	}
+	// Label fallback: type:<name> labels. This GET never writes to GitHub (REV-10): readers get the
+	// list too, and GitHub creates a missing label the first time an issue is given it by name.
 	const workTypes: WorkType[] = TYPE_LABELS.map((t) => ({
 		id: `label:type:${t.name.toLowerCase()}`,
 		name: t.name,

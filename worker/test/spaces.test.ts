@@ -267,6 +267,74 @@ describe('spaces', () => {
 		expect(DOCS.Items).not.toContain('fieldValues(first: 20)');
 	});
 
+	it('REV-08: PUT /priorities deletes only named options; an option the request does not know is a 409', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		// "Blocker" was added on github.com after the settings page loaded.
+		(p.fields.nodes[1] as { options: { id: string; name: string; color: string; description: string }[] }).options.push({ id: 'pr_block', name: 'Blocker', color: 'RED', description: '' });
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('UpdateField', (c) => {
+				const opts = ((c as GqlCall).variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions;
+				return { updateProjectV2Field: { projectV2Field: { id: 'F_prio', name: 'Priority', dataType: 'SINGLE_SELECT', options: opts.map((o, i) => ({ ...o, id: o.id ?? `n${i}` })) } } };
+			});
+		const stale = [
+			{ id: 'pr_high', name: 'High', color: 'ORANGE', description: '' },
+			{ id: 'pr_low', name: 'Lower', color: 'BLUE', description: '' }
+		];
+		const res = await call(`/api/spaces/${sid}/priorities`, { method: 'PUT', cookie, body: json({ options: stale }) });
+		expect(res.status).toBe(409);
+		expect(gh.ops()).not.toContain('UpdateField');
+		const ok = await call(`/api/spaces/${sid}/priorities`, { method: 'PUT', cookie, body: json({ options: stale.slice(0, 1), deletes: ['pr_low', 'pr_block'] }) });
+		expect(ok.status).toBe(200);
+		const sent = (gh.gqlCalls('UpdateField')[0]!.variables.input as { singleSelectOptions: { id?: string }[] }).singleSelectOptions.map((o) => o.id);
+		expect(sent).toEqual(['pr_high']);
+	});
+
+	it('REV-09: only the creator can resume POST /spaces, and a live space keeps its statuses', async () => {
+		const { cookie, userId } = await signIn();
+		const other = await signIn('mallory');
+		const sid = await seedSpace(userId);
+		const gh = mockCreate();
+		const res = await call('/api/spaces', { method: 'POST', cookie: other.cookie, body: json({ ...createBody, spaceId: sid }) });
+		expect(res.status).toBe(404);
+		expect(gh.ops()).toEqual(['Owner']);
+		// The creator resuming a finished space: custom statuses stay.
+		const p = newProject();
+		p.readme = project().readme;
+		(p.fields.nodes[0] as { options: unknown[] }).options = [{ id: 'o_rel', name: 'Released', color: 'GREEN', description: '' }];
+		const gh2 = mockCreate(p);
+		await env.DB.prepare('update spaces set project_node_id = ?1 where id = ?2').bind(p.id + '_' + sid, sid).run();
+		const res2 = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, spaceId: sid }) });
+		expect(res2.status).toBe(200);
+		expect(gh2.ops()).not.toContain('UpdateField');
+	});
+
+	it('REV-10: GET work-types never writes to GitHub (a reader gets the label types)', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const gh = mockGitHub()
+			.graphql('Space', { project: { ...project(), viewerCanUpdate: false }, issues: [] })
+			.graphql('IssueTypes', { repository: { issueTypes: { nodes: [] } } })
+			.on('GET', /^\/repos\/acme\/web\/labels/, [])
+			.on('POST', /^\/repos\/acme\/web\/labels/, new Response('{"message":"Must have admin rights"}', { status: 403 }));
+		const res = await call(`/api/spaces/${sid}/work-types`, { cookie });
+		expect(res.status).toBe(200);
+		const d = (await res.json()) as { mode: string; workTypes: { name: string }[] };
+		expect(d.mode).toBe('label');
+		expect(d.workTypes.map((t) => t.name)).toContain('Bug');
+		expect(gh.calls.filter((c) => c.kind === 'rest' && c.method !== 'GET')).toEqual([]);
+	});
+
+	it('REV-24: POST /spaces refuses more than 10 repos', async () => {
+		const { cookie } = await signIn();
+		const gh = mockCreate();
+		const res = await call('/api/spaces', { method: 'POST', cookie, body: json({ ...createBody, repoIds: Array.from({ length: 11 }, (_, i) => `R_${i}`) }) });
+		expect(res.status).toBe(400);
+		expect(gh.calls).toEqual([]);
+	});
+
 	it('GET /spaces lists only Projects the user can read', async () => {
 		const { cookie, userId } = await signIn();
 		await seedSpace(userId);

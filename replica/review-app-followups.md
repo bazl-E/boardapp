@@ -75,3 +75,11 @@ kit: {
 ## REV-20: nothing to do
 
 The live socket now needs `Origin` to be the app's origin; browsers send it on their own.
+
+## REV-08: priorities are deleted only when named
+
+`PUT /spaces/:sid/priorities` now takes `deletes: string[]` (ids the user removed). A current option that is neither in `options` nor in `deletes` answers 409 `conflict` with `details.priorities` (the list on GitHub now). No app screen calls this route yet; when one does, send `deletes` and on 409 reload the list and show "Priorities changed on GitHub; review and save again". The mock server (`app/src/lib/mock/server.ts` line 345) should apply the same rule.
+
+## REV-24: at most 10 repos when creating a space
+
+`POST /spaces` refuses more than 10 `repoIds` (400). The create dialog should stop selection at 10 with a short note ("Up to 10 repositories; add more later in settings").
