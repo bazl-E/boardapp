@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { Columns3, FileUp, Flag, Info, ListChecks, Tag, Workflow, Zap } from '@lucide/svelte';
+	import { Bell, Columns3, FileUp, Flag, Info, ListChecks, Tag, Workflow, Zap } from '@lucide/svelte';
 
 	let { children } = $props();
 	const ctx = getSpaceCtx();
@@ -15,6 +15,7 @@
 			['labels', 'Labels', Tag],
 			['fields', 'Fields', ListChecks],
 			['automation', 'Automation', Zap],
+			['notifications', 'Notifications', Bell],
 			['import', 'Import', FileUp]
 		].map(([id, label, I]) => ({ href: `/s/${ctx.key}/settings/${id}`, label: label as string, I: I as typeof Info }))
 	);

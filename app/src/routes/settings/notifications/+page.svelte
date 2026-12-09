@@ -21,7 +21,7 @@
 		{ kind: 'status_changed', label: 'Status changes', hint: 'An item you are part of moves to another status' },
 		{ kind: 'priority_changed', label: 'Priority changes', hint: 'Its priority goes up or down' },
 		{ kind: 'sprint_changed', label: 'Sprint changes', hint: 'It moves into another sprint or back to the backlog' },
-		{ kind: 'created', label: 'New child items', hint: 'Something is added under an item you watch' },
+		{ kind: 'created', label: 'New work items', hint: 'Something is added under an item you watch, or a space rule announces a new item' },
 		{ kind: 'sprint_started', label: 'Sprint started', hint: 'A sprint with your work in it begins' },
 		{ kind: 'sprint_completed', label: 'Sprint completed', hint: 'A sprint with your work in it ends' }
 	];

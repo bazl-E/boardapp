@@ -15,6 +15,15 @@
 	let query = $state('');
 	let active = $state(0);
 	let input: HTMLInputElement | undefined = $state();
+	// Phones get a shorter placeholder so it fits a 375px screen.
+	let narrow = $state(false);
+	$effect(() => {
+		const mq = window.matchMedia('(max-width: 639px)');
+		narrow = mq.matches;
+		const on = () => (narrow = mq.matches);
+		mq.addEventListener('change', on);
+		return () => mq.removeEventListener('change', on);
+	});
 
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces'), enabled: open }));
 	const filters = createQuery(() => ({ queryKey: savedFiltersKey, queryFn: () => api('GET /filters'), enabled: open, staleTime: 60_000 }));
@@ -74,8 +83,8 @@
 				bind:this={input}
 				bind:value={query}
 				onkeydown={onKey}
-				class="w-full border-b border-line bg-transparent px-4 py-3 text-md outline-none"
-				placeholder="Jump to a space, item key or filter, or type a command"
+				class="w-full border-b border-line bg-transparent px-4 py-3 text-md text-ellipsis outline-none"
+				placeholder={narrow ? 'Space, item key, filter or command' : 'Jump to a space, item key or filter, or type a command'}
 				role="combobox"
 				aria-expanded="true"
 				aria-controls="palette-list"

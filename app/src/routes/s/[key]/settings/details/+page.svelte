@@ -12,6 +12,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import SaveAsTemplate from '$lib/settings/SaveAsTemplate.svelte';
 	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '$lib/settings/tabs';
 	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
 
@@ -200,6 +201,8 @@
 			{/each}
 		</ol>
 	</section>
+
+	<SaveAsTemplate {sid} spaceName={space.name} />
 
 	{#if admin}
 		<section class="max-w-xl" aria-labelledby="sd-danger">

@@ -78,3 +78,105 @@ test.describe('email notifications', () => {
 		await expect(page.getByText('This unsubscribe link is not valid or has expired')).toBeVisible();
 	});
 });
+
+test.describe('space notification rules', () => {
+	test('PN-1 an admin picks recipients per event; the rules survive a reload; Discard undoes edits', async ({ page }) => {
+		await page.goto('/s/APP/settings/notifications');
+		await expect(page.getByRole('heading', { name: 'Notifications', level: 1 })).toBeVisible();
+		await page.getByRole('checkbox', { name: 'Comment added: Space admins' }).check();
+		await page.getByRole('checkbox', { name: 'Status changed: Watchers' }).check();
+		await page.getByLabel('Sprint started: people', { exact: true }).fill('@Riya-K, sam-ortiz');
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('Notification rules saved')).toBeVisible();
+		await page.reload();
+		await expect(page.getByRole('checkbox', { name: 'Comment added: Space admins' })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Status changed: Watchers' })).toBeChecked();
+		await expect(page.getByLabel('Sprint started: people', { exact: true })).toHaveValue('riya-k, sam-ortiz');
+		await expect(page.getByText(/Space admins: alex-dev/)).toBeVisible();
+
+		await page.getByRole('checkbox', { name: 'Work item created: Reporter' }).check();
+		await page.getByRole('button', { name: 'Discard' }).click();
+		await expect(page.getByRole('checkbox', { name: 'Work item created: Reporter' })).not.toBeChecked();
+
+		// A typo in a login is caught before saving.
+		await page.getByLabel('Comment added: people', { exact: true }).fill('not a login!');
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('"not" is not a GitHub login').or(page.getByText('"login!" is not a GitHub login'))).toBeVisible();
+	});
+});
+
+test.describe('query functions', () => {
+	test('PQ-1 version functions and the new fields work in search, with a clear error on a board-only field', async ({ page }) => {
+		await page.goto('/search?mode=query&q=' + encodeURIComponent('fixVersion = earliestUnreleasedVersion()'));
+		await expect(page.getByText('15 results')).toBeVisible();
+		await page.goto('/search?mode=query&q=' + encodeURIComponent('fixVersion IN releasedVersions()'));
+		await expect(page.getByText(/^0 results|No work items match/).first()).toBeVisible();
+		await page.goto('/search?mode=query&q=' + encodeURIComponent('status = latestReleasedVersion()'));
+		await expect(page.getByText('latestReleasedVersion() cannot be used with status').first()).toBeVisible();
+	});
+});
+
+test.describe('organization work types', () => {
+	test('PW-1 an org admin adds, edits and turns on a native work type from the Fields page', async ({ page }) => {
+		await page.goto('/s/APP/settings/fields');
+		const list = page.getByRole('list', { name: 'Organization work types' });
+		await expect(list.getByText('Feature')).toBeVisible();
+		await page.getByRole('textbox', { name: 'Organization work type' }).fill('Spike');
+		await page.getByRole('combobox', { name: 'Colour' }).selectOption('PINK');
+		await page.getByRole('button', { name: 'Add to organization' }).click();
+		await expect(page.getByText('Work type Spike added to the organization')).toBeVisible();
+		await expect(list.getByText('Spike', { exact: true })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Edit work type Spike' }).click();
+		await page.getByRole('textbox', { name: 'New name for Spike' }).fill('Research');
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(list.getByText('Research', { exact: true })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Turn on work type Feature' }).click();
+		await expect(page.getByRole('button', { name: 'Turn off work type Feature' })).toBeVisible();
+		await page.reload();
+		await expect(page.getByRole('button', { name: 'Turn off work type Feature' })).toBeVisible();
+		await expect(list.getByText('Research', { exact: true })).toBeVisible();
+	});
+});
+
+test.describe('phone', () => {
+	test('PP-1 the command palette placeholder fits a 375px screen', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await page.goto('/s/APP/board');
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await page.locator('body').click({ position: { x: 5, y: 5 } });
+		await page.keyboard.press('ControlOrMeta+k');
+		const input = page.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox', { name: 'Command' });
+		await expect(input).toBeVisible();
+		const fit = await input.evaluate((el: HTMLInputElement) => {
+			const cs = getComputedStyle(el);
+			const ctx = document.createElement('canvas').getContext('2d')!;
+			ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+			const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+			return { text: ctx.measureText(el.placeholder).width, room };
+		});
+		expect(fit.text).toBeLessThanOrEqual(fit.room);
+	});
+});
+
+test.describe('space templates', () => {
+	test('PT-1 save a space as a template; create a space from Bug tracking; the saved template is offered', async ({ page }) => {
+		await page.goto('/s/APP/settings/details');
+		await page.getByRole('textbox', { name: 'Template name' }).fill('Team flow');
+		await page.getByRole('button', { name: 'Save as template' }).click();
+		await expect(page.getByText('Saved the template "Team flow"')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Your templates' }).getByText('Team flow')).toBeVisible();
+
+		await page.goto('/spaces/new');
+		await expect(page.getByRole('radio', { name: /Team flow/ })).toBeVisible();
+		await page.getByRole('combobox', { name: /Owner/ }).selectOption('acme');
+		await page.getByRole('checkbox', { name: /acme\/web/ }).check();
+		await page.getByRole('textbox', { name: 'Space name' }).fill('Bug desk');
+		await page.getByRole('textbox', { name: 'Key' }).fill('BUGS');
+		await page.getByRole('radio', { name: /Bug tracking/ }).click();
+		await page.getByRole('button', { name: 'Create space' }).click();
+		await expect(page).toHaveURL(/\/s\/BUGS\/board$/, { timeout: 15_000 });
+		for (const col of ['New', 'Triaged', 'Fixing', 'Verifying', 'Closed']) await expect(page.getByRole('button', { name: `Collapse ${col}`, exact: true })).toBeVisible();
+	});
+});

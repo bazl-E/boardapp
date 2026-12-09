@@ -793,7 +793,8 @@ export class MockServer {
 				const parsed = parseQuery(raw);
 				if (!parsed.ok) throw Object.assign(new MockError(400, 'invalid_query', parsed.error.message), { details: { start: parsed.error.start, end: parsed.error.end } });
 				const details = [...this.spaces.keys()].map((sid) => this.routes['GET /spaces/:sid']({ params: { sid }, query: {}, body: {} }) as SpaceDetail);
-				const cq = compileQuery(raw, { space: details, me: ME.login, itemsById: new Map(all.map((x) => [x.it.id, x.it])) });
+				const versions = [...this.spaces.values()].flatMap((s) => this.versions(s).map((v) => ({ ...v, spaceKey: s.space.key })));
+				const cq = compileQuery(raw, { space: details, me: ME.login, versions, itemsById: new Map(all.map((x) => [x.it.id, x.it])) });
 				if (!cq.ok) throw Object.assign(new MockError(400, 'invalid_query', cq.error.message), { details: { start: cq.error.start, end: cq.error.end } });
 				const hits = all.filter((x) => cq.filter(x.it));
 				if (cq.compare) hits.sort((a, b) => cq.compare!(a.it, b.it));

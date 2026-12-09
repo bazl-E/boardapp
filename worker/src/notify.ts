@@ -7,6 +7,8 @@ import { GitHub } from './github';
 import { DOCS } from './gql-docs';
 import { sendPush, type PushPayload, type VapidKeys } from './webpush';
 import { emailForEvent } from './email';
+import { loadRules } from './notify-rules';
+import { ruleRecipients, ruleWantsWatchers, type RuleEvent } from '@boardapp/shared/notifyRules';
 
 /**
  * Notifications after mutations (S24, S25).
@@ -48,6 +50,8 @@ export interface NotifyEvent {
 	includeWatchers?: boolean;
 	/** Logins left out (for example people a comment mentions, who get "mentioned" instead). */
 	exclude?: string[];
+	/** Space notification rules add recipients (default true). */
+	applyRules?: boolean;
 }
 
 const lc = (s: string) => s.toLowerCase();
@@ -179,8 +183,14 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 	const now = opts.now ?? Date.now();
 	const result: NotifyResult = { inserted: [], folded: [], pushed: 0 };
 
+	// Space notification rules (space settings) add recipients on top of the usual audience; prefs still decide.
+	const ruleSet = ev.applyRules === false ? null : await loadRules(env, ev.spaceId).catch(() => null);
+	const rule = ruleSet?.rules[ev.kind as RuleEvent];
+	const check = opts.access ?? ((uid: string, iid: string) => userCanReadIssue(env, uid, iid));
+	let checks = 0;
+
 	let watchers: string[] = [];
-	if (!ev.targets && ev.includeWatchers !== false) {
+	if ((!ev.targets && ev.includeWatchers !== false) || ruleWantsWatchers(rule)) {
 		const w = await db
 			.prepare('select u.id, u.login from watches w join users u on u.id = w.user_id where w.issue_node_id = ?1')
 			.bind(ev.issueId)
@@ -188,8 +198,6 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 		// Watching is not proof of access (REV-01): people who are not on the item through GitHub
 		// itself (assignee, author) are re-checked with their own token; gone access drops the watch.
 		const onItem = new Set([...(ev.assignees ?? []), ev.author ?? ''].map(lc));
-		const check = opts.access ?? ((uid: string, iid: string) => userCanReadIssue(env, uid, iid));
-		let checks = 0;
 		for (const r of w.results) {
 			if (onItem.has(lc(r.login))) {
 				watchers.push(r.login);
@@ -202,10 +210,31 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 			else if (ok === false) await db.prepare('delete from watches where user_id = ?1 and issue_node_id = ?2').bind(r.id, ev.issueId).run();
 		}
 	}
-	const logins = selectRecipients(ev, watchers);
+	const base = selectRecipients(ev, ev.targets ? [] : watchers);
+	const excluded = new Set([lc(ev.actor), ...(ev.exclude ?? []).map(lc)]);
+	const extra = ruleRecipients(rule, { assignees: ev.assignees, author: ev.author, watchers, admins: ruleSet?.admins }).filter((l) => !excluded.has(l) && !base.includes(l));
+	const logins = [...base, ...extra];
 	if (!logins.length) return result;
 
-	const users = (await db.prepare(`select id, login from users where lower(login) in (${placeholders(logins.length)})`).bind(...logins).all<UserRow>()).results;
+	let users = (await db.prepare(`select id, login from users where lower(login) in (${placeholders(logins.length)})`).bind(...logins).all<UserRow>()).results;
+	// People a rule adds who are not on the item through GitHub (assignee, author, a checked watcher) must still be
+	// able to read it (REV-01). Sprint events carry no item text, so they skip the check.
+	if (extra.length && ev.kind !== 'sprint_started' && ev.kind !== 'sprint_completed') {
+		const known = new Set([...(ev.assignees ?? []), ev.author ?? '', ...watchers].map(lc));
+		const extraSet = new Set(extra);
+		const keep: UserRow[] = [];
+		for (const u of users) {
+			const l = lc(u.login);
+			if (!extraSet.has(l) || known.has(l)) {
+				keep.push(u);
+				continue;
+			}
+			if (checks >= MAX_WATCHER_CHECKS) continue;
+			checks++;
+			if ((await check(u.id, ev.issueId)) === true) keep.push(u);
+		}
+		users = keep;
+	}
 	if (!users.length) return result;
 	const prefsRows = (await db.prepare(`select user_id, push_enabled, events, muted_spaces, only_my_items from notification_prefs where user_id in (${placeholders(users.length)})`)
 		.bind(...users.map((u) => u.id))
@@ -394,4 +423,9 @@ export function sprintEvent(spaceId: string, spaceKey: string, sprintId: string,
 		targets: people,
 		summary: kind === 'sprint_started' ? `started ${title}` : `completed ${title}`
 	};
+}
+
+/** A new work item, for the space's "created" rule only (no default audience). */
+export function createdEvent(f: ItemFacts & { title: string }, actor: string): NotifyEvent {
+	return { ...base(f, actor), kind: 'created', targets: [], summary: `created ${f.key}: ${f.title}` };
 }

@@ -6,7 +6,8 @@
 	import { qk } from '$lib/queries';
 	import { KEY_RE, suggestKey } from '$lib/board';
 	import { ui } from '$lib/ui.svelte';
-	import { Check, CircleAlert, Kanban, LoaderCircle, Lock, Repeat } from '@lucide/svelte';
+	import { BUILT_IN_TEMPLATES } from '@boardapp/shared/templates';
+	import { Bug, Check, CircleAlert, Kanban, LayoutTemplate, LoaderCircle, Lock, Repeat } from '@lucide/svelte';
 
 	const qc = useQueryClient();
 	let owner = $state('');
@@ -14,7 +15,14 @@
 	let name = $state('');
 	let key = $state('');
 	let keyTouched = $state(false);
-	let template = $state<'scrum' | 'kanban'>('scrum');
+	// Built-in and saved templates (PLATFORM round 4). The built-ins show even before the list loads.
+	const templates = createQuery(() => ({ queryKey: ['space-templates'], queryFn: () => api('GET /me/space-templates') }));
+	const allTemplates = $derived(templates.data?.templates ?? BUILT_IN_TEMPLATES);
+	const ICONS: Record<string, typeof Repeat> = { 'builtin:scrum': Repeat, 'builtin:kanban': Kanban, 'builtin:bugs': Bug };
+	let templateId = $state('builtin:scrum');
+	/** Plain Scrum and Kanban take the original create path (the Worker's defaults match these templates). */
+	const LEGACY = ['builtin:scrum', 'builtin:kanban'];
+	const template = $derived(allTemplates.find((t) => t.id === templateId)?.body.boardType ?? 'scrum');
 	let repoQ = $state('');
 	let phase = $state<'form' | 'running' | 'done' | 'failed'>('form');
 	let error = $state('');
@@ -63,7 +71,7 @@
 		tick = 0;
 		const timer = setInterval(() => (tick = Math.min(tick + 1, STEP_NAMES.length - 1)), 700);
 		try {
-			const res = await api('POST /spaces', { body: { name: name.trim(), key, owner, repoIds, template, spaceId: resumeId } });
+			const res = await api('POST /spaces', { body: { name: name.trim(), key, owner, repoIds, template, templateId: LEGACY.includes(templateId) ? undefined : templateId, spaceId: resumeId } });
 			clearInterval(timer);
 			steps = res.steps;
 			resumeId = res.spaceId;
@@ -155,17 +163,19 @@
 			<section>
 				<h2 class="mb-2 text-md">3. How you work</h2>
 				<div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1" role="radiogroup" aria-label="Template">
-					{#each [{ v: 'scrum', t: 'Scrum', d: 'Plan sprints from a backlog, then track them on the board.', I: Repeat }, { v: 'kanban', t: 'Kanban', d: 'A continuous flow of work on one board, with WIP limits.', I: Kanban }] as o (o.v)}
+					{#each allTemplates as o (o.id)}
+						{@const I = ICONS[o.id] ?? LayoutTemplate}
 						<button
 							type="button"
 							role="radio"
-							aria-checked={template === o.v}
-							class="flex flex-col items-start gap-1 rounded-md border p-4 text-left {template === o.v ? 'border-accent bg-selected' : 'border-line hover:bg-hover'}"
-							onclick={() => (template = o.v as 'scrum' | 'kanban')}
+							aria-checked={templateId === o.id}
+							class="flex flex-col items-start gap-1 rounded-md border p-4 text-left {templateId === o.id ? 'border-accent bg-selected' : 'border-line hover:bg-hover'}"
+							onclick={() => (templateId = o.id)}
 						>
-							<o.I size={20} class="text-link" />
-							<span class="font-semibold">{o.t}</span>
-							<span class="text-sm text-muted">{o.d}</span>
+							<I size={20} class="text-link" />
+							<span class="font-semibold">{o.name}</span>
+							<span class="text-sm text-muted">{o.description || (o.body.boardType === 'scrum' ? 'Your saved scrum setup.' : 'Your saved kanban setup.')}</span>
+							{#if !o.builtIn}<span class="text-xs text-muted">Saved template · {o.body.statuses.length} statuses</span>{/if}
 						</button>
 					{/each}
 				</div>

@@ -26,6 +26,9 @@ import { CustomField } from './domain';
 import { reportRouteShapes } from './reports/history';
 import { dashboardRouteShapes } from './reports/dashboards';
 import { emailRouteShapes } from './email';
+import { notifyRuleRouteShapes } from './notifyRules';
+import { templateRouteShapes } from './templates';
+import { orgTypeRouteShapes } from './orgTypes';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -157,6 +160,8 @@ export const routes = {
 			owner: z.string(),
 			repoIds: z.array(z.string()).min(1).max(10), // REV-24: one link call per repo, and ProjectF reads 20
 			template: z.enum(['scrum', 'kanban']),
+			// A built-in (`builtin:scrum`, `builtin:kanban`, `builtin:bugs`) or saved space template; its board type wins over `template`.
+			templateId: z.string().max(64).optional(),
 			spaceId: z.string().optional() // resume a half-finished create
 		}),
 		response: z.object({ space: Space.nullable(), steps: StepLog, spaceId: z.string() })
@@ -428,7 +433,10 @@ export const routes = {
 	'POST /webhooks/github': r({ body: z.unknown(), response: z.object({ accepted: z.boolean() }) }),
 	...reportRouteShapes,
 	...dashboardRouteShapes,
-	...emailRouteShapes
+	...emailRouteShapes,
+	...notifyRuleRouteShapes,
+	...templateRouteShapes,
+	...orgTypeRouteShapes
 } as const;
 
 export type Routes = typeof routes;

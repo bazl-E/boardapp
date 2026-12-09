@@ -7,7 +7,7 @@ export * from './errors';
 export * from './fields';
 export { lex, type Token, type TokenKind } from './lexer';
 export { parse, walk, type QueryAst, type Expr, type ValueNode, type FieldRef, type OrderTerm } from './parser';
-export { compileAst, resolveDate, type QueryContext, type CompiledQuery, type DateValue, type HistoryEvent } from './evaluate';
+export { compileAst, queryNeeds, resolveDate, type QueryContext, type CompiledQuery, type DateValue, type HistoryEvent } from './evaluate';
 export { complete, type Suggestion, type SuggestionKind, type CompletionContext } from './complete';
 export { toGitHubSearch, type GitHubSearch, type GitHubSearchOptions } from './github';
 

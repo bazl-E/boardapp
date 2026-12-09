@@ -11,6 +11,7 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import { Lock, Plus, Trash2, X } from '@lucide/svelte';
 	import FieldLayoutSection from '$lib/item/FieldLayoutSection.svelte';
+	import OrgWorkTypes from '$lib/settings/OrgWorkTypes.svelte';
 
 	const TYPES = [
 		{ id: 'TEXT', label: 'Text' },
@@ -197,6 +198,7 @@
 			</div>
 		{/if}
 	</section>
+	<OrgWorkTypes {sid} />
 	<FieldLayoutSection {space} {admin} typeNames={(typesQ.data?.workTypes ?? []).map((t) => t.name)} />
 </div>
 

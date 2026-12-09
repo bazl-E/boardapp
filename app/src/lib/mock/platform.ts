@@ -1,6 +1,8 @@
 // Mock routes for the PLATFORM round 4 features: email settings and the dev mail catcher, filter email
 // subscriptions. State lives in sessionStorage of its own (the core mock snapshot does not know these fields).
 import type { DevMailMessage, EmailSettings, FilterSubscription } from '@boardapp/shared/email';
+import { applyTemplate, BUILT_IN_TEMPLATES, MAX_TEMPLATES, templateFromSpace, type SpaceTemplate } from '@boardapp/shared/templates';
+import type { OrgWorkType } from '@boardapp/shared/orgTypes';
 import { MockError, type MockServer } from './server';
 import { ME } from './seed';
 
@@ -137,6 +139,98 @@ export function installPlatformMock(server: MockServer): void {
 		return null;
 	};
 
+	// Per-space notification rules (space settings). Admins only, like the Worker.
+	type Rules = { rules: Record<string, unknown>; admins: string[]; updatedBy: string | null; updatedAt: string | null };
+	const rulesOf = (sid: string): Rules => {
+		server.st(sid);
+		const all = ((st.extra.rules as Record<string, Rules> | undefined) ??= {});
+		return (all[sid] ??= { rules: {}, admins: [], updatedBy: null, updatedAt: null });
+	};
+	r['GET /spaces/:sid/notification-rules'] = ({ params }) => structuredClone(rulesOf(params.sid!));
+	r['PUT /spaces/:sid/notification-rules'] = ({ params, body }) => {
+		if (server.st(params.sid!).permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change notification rules');
+		const cur = rulesOf(params.sid!);
+		const rules = Object.fromEntries(Object.entries(body.rules as Record<string, { users: string[] }>).map(([k, v]) => [k, { ...v, users: [...new Set(v.users.map((u) => u.toLowerCase()))] }]));
+		Object.assign(cur, { rules, admins: [ME.login], updatedBy: ME.login, updatedAt: new Date().toISOString() });
+		save();
+		return structuredClone(cur);
+	};
+
+	// Space templates: built-ins plus saved ones; POST /spaces applies `templateId` after the core mock creates the space.
+	const saved = (): SpaceTemplate[] => ((st.extra.templates as SpaceTemplate[] | undefined) ??= []);
+	r['GET /me/space-templates'] = () => ({ templates: structuredClone([...BUILT_IN_TEMPLATES, ...saved()]) });
+	r['POST /me/space-templates'] = ({ body }) => {
+		const s = server.st(body.sid);
+		const name = String(body.name).trim();
+		if ([...BUILT_IN_TEMPLATES, ...saved()].some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new MockError(409, 'conflict', `You already have a template called "${name}"`);
+		if (saved().length >= MAX_TEMPLATES) throw new MockError(409, 'conflict', `You can keep ${MAX_TEMPLATES} templates at most`);
+		const t: SpaceTemplate = { id: id('tpl'), name, description: body.description ?? null, builtIn: false, body: templateFromSpace({ config: s.config, statuses: s.statuses, priorities: s.priorities }) };
+		saved().push(t);
+		save();
+		return structuredClone(t);
+	};
+	r['DELETE /me/space-templates/:id'] = ({ params }) => {
+		if (params.id!.startsWith('builtin:')) throw new MockError(400, 'invalid', 'Built-in templates cannot be deleted');
+		if (!saved().some((t) => t.id === params.id)) throw new MockError(404, 'not_found', 'Template not found');
+		st.extra.templates = saved().filter((t) => t.id !== params.id);
+		save();
+		return null;
+	};
+	const createSpace = r['POST /spaces']!;
+	r['POST /spaces'] = (i) => {
+		const tid: string | undefined = i.body.templateId;
+		const t = tid ? [...BUILT_IN_TEMPLATES, ...saved()].find((x) => x.id === tid) : undefined;
+		if (tid && !t) throw new MockError(404, 'not_found', 'Template not found');
+		const res = createSpace(t ? { ...i, body: { ...i.body, template: t.body.boardType } } : i) as { space: { id: string } | null };
+		if (t && res.space) {
+			const s = server.st(res.space.id);
+			s.statuses = t.body.statuses.map((x) => ({ id: id('st'), name: x.name, color: x.color, category: x.category }));
+			s.priorities = t.body.priorities.map((x) => ({ id: id('pr'), name: x.name, color: x.color }));
+			const map = (xs: { id: string; name: string }[]) => new Map(xs.map((x) => [x.name.toLowerCase(), x.id]));
+			s.config = { ...applyTemplate(s.config, t.body, map(s.statuses), map(s.priorities)), rev: s.config.rev };
+		}
+		return res;
+	};
+
+	// Organization work types (Fields page). Personal-account spaces are read-only, as in the Worker.
+	const orgTypes = (): OrgWorkType[] =>
+		((st.extra.orgTypes as OrgWorkType[] | undefined) ??= [
+			{ id: 'IT_task', name: 'Task', color: 'YELLOW', description: 'A piece of work', isEnabled: true },
+			{ id: 'IT_bug', name: 'Bug', color: 'RED', description: 'A problem that stops something working', isEnabled: true },
+			{ id: 'IT_feature', name: 'Feature', color: 'BLUE', description: 'A new ability', isEnabled: false }
+		]);
+	const orgSpace = (sid: string) => {
+		const s = server.st(sid);
+		const isOrg = s.space.ownerLogin !== ME.login;
+		if (!isOrg) throw new MockError(403, 'forbidden', 'This space belongs to a personal account. Native work types are managed by organizations, so the types here are read-only.');
+		if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only organization admins can add or change these types. Ask an admin of the organization.');
+		return s;
+	};
+	r['GET /spaces/:sid/org-work-types'] = ({ params }) => {
+		const s = server.st(params.sid!);
+		if (s.space.ownerLogin === ME.login)
+			return { owner: ME.login, ownerType: 'User', canManage: false, note: 'This space belongs to a personal account. Native work types are managed by organizations, so the types here are read-only.', types: [] };
+		const admin = s.permission === 'admin';
+		return { owner: s.space.ownerLogin, ownerType: 'Organization', canManage: admin, note: admin ? null : 'Only organization admins can add or change these types. Ask an admin of the organization.', types: structuredClone(orgTypes()) };
+	};
+	r['POST /spaces/:sid/org-work-types'] = ({ params, body }) => {
+		orgSpace(params.sid!);
+		if (orgTypes().some((t) => t.name.toLowerCase() === String(body.name).toLowerCase())) throw new MockError(409, 'conflict', `The organization already has a type called ${body.name}`);
+		const t: OrgWorkType = { id: id('IT'), name: body.name, color: body.color, description: body.description ?? null, isEnabled: true };
+		orgTypes().push(t);
+		save();
+		return structuredClone(t);
+	};
+	r['PATCH /spaces/:sid/org-work-types/:tid'] = ({ params, body }) => {
+		orgSpace(params.sid!);
+		const t = orgTypes().find((x) => x.id === params.tid);
+		if (!t) throw new MockError(404, 'not_found', "That work type is not one of the organization's");
+		if (body.name && orgTypes().some((x) => x.id !== t.id && x.name.toLowerCase() === String(body.name).toLowerCase())) throw new MockError(409, 'conflict', `The organization already has a type called ${body.name}`);
+		for (const k of ['name', 'color', 'description', 'isEnabled'] as const) if (body[k] !== undefined) (t as Record<string, unknown>)[k] = body[k];
+		save();
+		return structuredClone(t);
+	};
+
 	const m = server as MockServer & { platform?: PlatformState; platformSave?: () => void; platformSendDue?: () => number };
 	m.platform = st;
 	m.platformSave = save;
@@ -164,5 +258,4 @@ export function installPlatformMock(server: MockServer): void {
 		save();
 		return n;
 	};
-	void ME;
 }

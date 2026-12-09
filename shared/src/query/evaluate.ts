@@ -1,7 +1,7 @@
 import type { Item, SpaceDetail } from '../domain';
 import { componentsOf, isFlagged } from '../filters';
 import { QueryError } from './errors';
-import { fieldDef, findFunction, type QueryFieldName } from './fields';
+import { fieldDef, findFunction, functionFits, type QueryFieldName } from './fields';
 import { ISO_DATE, REL_DATE } from './lexer';
 import type { Expr, FieldRef, OrderTerm, QueryAst, ValueNode } from './parser';
 
@@ -34,7 +34,47 @@ export interface QueryContext {
 	links?: (itemId: string) => string[];
 	/** Votes on an item, for `votes`. Without it every item has 0. */
 	votes?: (itemId: string) => number;
+	/**
+	 * Link types of an item (lowercase, from LINK_TYPES: blocks, is blocked by, clones, causes, parent, child...),
+	 * for `linkType`. Without it only `parent` and `child` are known (from the item's parent and children).
+	 */
+	linkTypes?: (itemId: string) => string[];
+	/** Fix versions (milestones) for releasedVersions() and the other version functions; `spaceKey` lets them take a space. */
+	versions?: { title: string; state: 'open' | 'closed'; dueOn?: string | null; spaceKey?: string }[];
 }
+
+/**
+ * The extra data a query needs from the caller: item history (WAS, CHANGED, updatedBy()), links (`linked`,
+ * `linkType`), votes, and the version list (version functions). Callers fetch only what is named.
+ */
+export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; linkTypes: boolean; votes: boolean; versions: boolean } {
+	const out = { history: false, links: false, linkTypes: false, votes: false, versions: false };
+	const seeValue = (v: ValueNode) => {
+		if (v.kind !== 'func') return;
+		if (v.name === 'updatedBy') out.history = true;
+		if (/Version/.test(v.name)) out.versions = true;
+	};
+	const seeField = (name: string) => {
+		if (name === 'linked') out.links = true;
+		if (name === 'linkType') out.linkTypes = true;
+		if (name === 'votes') out.votes = true;
+	};
+	const visit = (e: Expr | null): void => {
+		if (!e) return;
+		if (e.type === 'and' || e.type === 'or') return (visit(e.left), visit(e.right));
+		if (e.type === 'not') return visit(e.expr);
+		seeField(e.field.name);
+		if (e.type === 'history') out.history = true;
+		if (e.type === 'cmp') seeValue(e.value);
+		if (e.type === 'in' || e.type === 'history') e.values.forEach(seeValue);
+	};
+	visit(ast.where);
+	for (const o of ast.orderBy) seeField(o.field.name);
+	return out;
+}
+
+/** Work type levels used when no space is given (the built-in levels). */
+const DEFAULT_LEVELS: Record<string, number> = { Epic: 1, Story: 0, Task: 0, Bug: 0, Subtask: -1 };
 
 export interface HistoryEvent {
 	field: 'status' | 'assignee' | 'labels';
@@ -178,6 +218,29 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	const spaceKey = ctx.spaceKeyOf ?? ((it: Item) => it.key.split('-')[0] ?? '');
 	const extra = (it: Item) =>
 		it as Item & { createdAt?: string; closedAt?: string | null; author?: { login: string } | null; watching?: boolean };
+	// Work type levels (lowercased names) for hierarchyLevel and the work type functions.
+	const levels = new Map<string, number>();
+	for (const [k, v] of Object.entries(DEFAULT_LEVELS)) levels.set(lc(k), v);
+	for (const s of spaces) for (const [k, v] of Object.entries(s.config?.workTypes?.levels ?? {})) levels.set(lc(k), v);
+	const levelOf = (it: Item) => levels.get(lc(it.type ?? '')) ?? 0;
+	// Items with children, for `linkType = child` (`parent` needs only the item itself).
+	let parents: Set<string> | null = null;
+	const hasChildren = (it: Item) => {
+		if (!parents) {
+			const all = ctx.itemsById instanceof Map ? [...ctx.itemsById.values()] : Object.values(ctx.itemsById ?? {});
+			parents = new Set(all.map((x) => x.parentId).filter((x): x is string => !!x));
+		}
+		return parents.has(it.id);
+	};
+	const userArg = (a: ValueNode | undefined): string => (!a ? me : a.kind === 'func' ? (a.name === 'currentUser' ? me : '') : lc(a.text.replace(/^@/, '')));
+	/** Versions for the version functions, of one space when an argument names it. */
+	function versionsFor(v: ValueNode & { kind: 'func' }) {
+		const a = v.args[0];
+		const key = a && a.kind === 'value' ? lc(a.text) : '';
+		const all = ctx.versions ?? [];
+		return key ? all.filter((x) => lc(x.spaceKey ?? '') === key) : all;
+	}
+	const dueMs = (d: string | null | undefined) => (d ? Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d) : NaN);
 
 	/** Lowercased values of an item for equality fields. */
 	function tokens(f: QueryFieldName, it: Item): string[] {
@@ -216,6 +279,12 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 			}
 			case 'linked':
 				return ctx.links ? ctx.links(it.id).map(lc) : [];
+			case 'linkType': {
+				const out = new Set((ctx.linkTypes ? ctx.linkTypes(it.id) : []).map(lc));
+				if (it.parentId) out.add('parent');
+				if (hasChildren(it)) out.add('child');
+				return [...out];
+			}
 			case 'parentEpic': {
 				// Nearest ancestor of type Epic, else the topmost ancestor.
 				let cur = it.parentId ? itemById(it.parentId) : undefined;
@@ -270,6 +339,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 
 	function numberOf(f: QueryFieldName, it: Item): number | null {
 		if (f === 'votes') return ctx.votes ? ctx.votes(it.id) : 0;
+		if (f === 'hierarchyLevel') return levelOf(it);
 		return f === 'number' ? it.number : it.points;
 	}
 
@@ -286,8 +356,34 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 		const def = fieldDef(field.name);
 		if (v.kind === 'func') {
 			const fn = findFunction(v.name)!;
-			if (!fn.kinds.includes(def.kind)) throw new QueryError(`${fn.name}() cannot be used with ${def.name}`, v.start, v.end);
+			if (!functionFits(fn, def.name, def.kind)) throw new QueryError(`${fn.name}() cannot be used with ${def.name}`, v.start, v.end);
 			switch (fn.name) {
+				case 'releasedVersions':
+					return versionsFor(v).filter((x) => x.state === 'closed').map((x) => lc(x.title));
+				case 'unreleasedVersions':
+					return versionsFor(v).filter((x) => x.state === 'open').map((x) => lc(x.title));
+				case 'latestReleasedVersion': {
+					// Latest by date; undated releases count only when none has a date (then the last listed).
+					const rel = versionsFor(v).filter((x) => x.state === 'closed');
+					const dated = rel.filter((x) => !Number.isNaN(dueMs(x.dueOn))).sort((a, b) => dueMs(b.dueOn) - dueMs(a.dueOn));
+					const pick = dated[0] ?? rel.at(-1);
+					return pick ? [lc(pick.title)] : [];
+				}
+				case 'earliestUnreleasedVersion': {
+					const open = versionsFor(v).filter((x) => x.state === 'open');
+					const dated = open.filter((x) => !Number.isNaN(dueMs(x.dueOn))).sort((a, b) => dueMs(a.dueOn) - dueMs(b.dueOn));
+					const pick = dated[0] ?? open[0];
+					return pick ? [lc(pick.title)] : [];
+				}
+				case 'standardWorkTypes':
+					return [...levels].filter(([, l]) => l >= 0).map(([k]) => k);
+				case 'subtaskWorkTypes':
+					return [...levels].filter(([, l]) => l < 0).map(([k]) => k);
+				case 'componentsLeadByUser': {
+					const who = userArg(v.args[0]);
+					if (!who) return [];
+					return spaces.flatMap((s) => Object.entries(s.config?.components ?? {}).filter(([, c]) => !!c.lead && lc(c.lead) === who).map(([name]) => lc(name)));
+				}
 				case 'currentUser':
 					return me ? [me] : [];
 				case 'membersOf': {
@@ -360,11 +456,37 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 			const b = boolValue(values[0]!);
 			return (it) => (isFlagged(it) === b) !== negated;
 		}
-		const set = new Set(values.flatMap((v) => valueTokens(field, v)));
+		// `key IN updatedBy(user, from, to)` is a test on the item's history, not a list of keys.
+		const byUser = values.filter((v): v is ValueNode & { kind: 'func' } => v.kind === 'func' && v.name === 'updatedBy');
+		const rest = values.filter((v) => !(v.kind === 'func' && v.name === 'updatedBy'));
+		const set = new Set(rest.flatMap((v) => valueTokens(field, v)));
+		const updated = byUser.map((v) => updatedByPred(field, v));
 		return (it) => {
 			const t = tokens(field.name, it);
-			if (negated) return t.length > 0 && !t.some((x) => set.has(x));
-			return t.some((x) => set.has(x));
+			if (negated) return t.length > 0 && !t.some((x) => set.has(x)) && !updated.some((p) => p(it));
+			return t.some((x) => set.has(x)) || updated.some((p) => p(it));
+		};
+	}
+
+	/** updatedBy(user, from?, to?): the person created the item or changed its status, assignee or labels in the range. */
+	function updatedByPred(field: FieldRef, v: ValueNode & { kind: 'func' }): Pred {
+		if (!functionFits(findFunction('updatedBy')!, field.name, fieldDef(field.name).kind)) throw new QueryError(`updatedBy() cannot be used with ${field.name}`, v.start, v.end);
+		const history = ctx.history;
+		if (!history) throw new QueryError('updatedBy() needs the item history; use it in search, not on a board', v.start, v.end);
+		const who = userArg(v.args[0]);
+		if (!v.args[0]) throw new QueryError('updatedBy() needs a login, for example updatedBy(currentUser())', v.start, v.end);
+		const from = v.args[1] ? resolveDate(v.args[1], now).ms : -Infinity;
+		const toArg = v.args[2] ? resolveDate(v.args[2], now) : null;
+		const to = toArg ? (toArg.day ? toArg.ms + DAY - 1 : toArg.ms) : Infinity;
+		const inRange = (at: string | undefined | null) => {
+			const ms = at ? Date.parse(at) : NaN;
+			return !Number.isNaN(ms) && ms >= from && ms <= to;
+		};
+		return (it) => {
+			if (!who) return false;
+			const x = extra(it);
+			if (x.author && lc(x.author.login) === who && inRange(x.createdAt)) return true;
+			return history(it.id).some((h) => !!h.by && lc(h.by) === who && inRange(h.at));
 		};
 	}
 
@@ -492,6 +614,8 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				return it.points;
 			case 'votes':
 				return numberOf('votes', it);
+			case 'hierarchyLevel':
+				return levelOf(it);
 			case 'flagged':
 				return isFlagged(it) ? 1 : 0;
 			case 'summary':

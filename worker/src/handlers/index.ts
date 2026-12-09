@@ -19,3 +19,6 @@ import './automation';
 import './reports';
 import './dashboards';
 import './email';
+import './space-rules';
+import './templates';
+import './org-types';

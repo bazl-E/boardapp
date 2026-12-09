@@ -279,7 +279,7 @@ class Parser {
 			const close = this.peek();
 			if (close.kind !== 'rparen') this.fail(`Missing closing parenthesis for ${fn.name}( at position ${open.start + 1}`, close);
 			this.next();
-			if (args.length > fn.args) this.fail(`${fn.name}() takes ${fn.args === 0 ? 'no arguments' : `at most ${fn.args} argument`}`, t);
+			if (args.length > fn.args) this.fail(`${fn.name}() takes ${fn.args === 0 ? 'no arguments' : `at most ${fn.args} argument${fn.args === 1 ? '' : 's'}`}`, t);
 			return { kind: 'func', name: fn.name, args, start: t.start, end: close.end };
 		}
 		return { kind: 'value', text: t.value, token: t.kind, start: t.start, end: t.end };

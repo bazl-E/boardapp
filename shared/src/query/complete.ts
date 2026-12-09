@@ -1,4 +1,4 @@
-import { FIELDS, FUNCTIONS, KEYWORDS, findField, opsFor, type FieldDef } from './fields';
+import { FIELDS, FUNCTIONS, KEYWORDS, LINK_TYPES, findField, functionFits, opsFor, type FieldDef } from './fields';
 import { lex, type Token } from './lexer';
 
 export type SuggestionKind = 'field' | 'operator' | 'value' | 'keyword' | 'function';
@@ -145,7 +145,7 @@ function stateAfter(toks: Token[]): { state: State; field?: FieldDef } {
 function valuesFor(f: FieldDef | undefined, ctx: CompletionContext): { label: string; kind: SuggestionKind; detail?: string; insert?: string }[] {
 	if (!f) return [];
 	const v = (list: string[] | undefined) => (list ?? []).map((label) => ({ label, kind: 'value' as const }));
-	const fns = FUNCTIONS.filter((fn) => fn.kinds.includes(f.kind)).map((fn) => ({
+	const fns = FUNCTIONS.filter((fn) => functionFits(fn, f.name, f.kind)).map((fn) => ({
 		label: `${fn.name}()`,
 		insert: `${fn.name}()`,
 		kind: 'function' as const,
@@ -159,13 +159,23 @@ function valuesFor(f: FieldDef | undefined, ctx: CompletionContext): { label: st
 		case 'sprint':
 			return [...fns, ...v(ctx.sprints)];
 		case 'type':
-			return v(ctx.types);
+			return [...v(ctx.types), ...fns];
 		case 'labels':
 			return v(ctx.labels);
 		case 'component':
-			return v(ctx.components);
+			return [...v(ctx.components), ...fns];
 		case 'fixVersion':
-			return v(ctx.versions);
+			return [...v(ctx.versions), ...fns];
+		case 'key':
+			return fns;
+		case 'linkType':
+			return v([...LINK_TYPES]);
+		case 'hierarchyLevel':
+			return [
+				{ label: '1', kind: 'value', detail: 'Epics' },
+				{ label: '0', kind: 'value', detail: 'Standard work' },
+				{ label: '-1', kind: 'value', detail: 'Subtasks' }
+			];
 		case 'space':
 			return v(ctx.spaces);
 		case 'assignee':

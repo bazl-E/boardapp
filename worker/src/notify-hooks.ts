@@ -4,7 +4,7 @@ import type { Context } from 'hono';
 import type { AppEnv, Session } from './env';
 import { DOCS } from './gql-docs';
 import { GitHub } from './github';
-import { assigneeEvents, commentEvents, fieldEvent, mentionEvent, newMentions, notifyLater, sprintEvent, type ItemFacts, type NotifyEvent } from './notify';
+import { assigneeEvents, commentEvents, createdEvent, fieldEvent, mentionEvent, newMentions, notifyLater, sprintEvent, type ItemFacts, type NotifyEvent } from './notify';
 import { priorities, sprints, statuses, toKeyRepos, type RepoRow, type SpaceCtx, type SpaceRow } from './space';
 
 /**
@@ -84,7 +84,9 @@ export function notifyCreated(c: Context<AppEnv>, session: Session, s: SpaceLike
 	notifyItem(c, session, s, iid, (f) => {
 		const out: (NotifyEvent | null)[] = [...assigneeEvents(f, actor, [], assignees, f.title).filter((e) => e.kind === 'assigned')];
 		out.push(mentionEvent(f, actor, newMentions('', body), 'description'));
-		if (parentId) out.push({ kind: 'created', spaceId: f.spaceId, spaceKey: f.spaceKey, issueId: parentId, issueKey: f.key, number: f.number, actor, summary: `added ${f.key} under an item you watch`, includeWatchers: true });
+		if (parentId) out.push({ kind: 'created', spaceId: f.spaceId, spaceKey: f.spaceKey, issueId: parentId, issueKey: f.key, number: f.number, actor, summary: `added ${f.key} under an item you watch`, includeWatchers: true, applyRules: false });
+		// The new item itself: nobody by default, the space's "created" rule decides (notify.ts).
+		out.push({ ...createdEvent(f, actor) });
 		return out;
 	});
 }

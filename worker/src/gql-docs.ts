@@ -131,6 +131,9 @@ ${REF_F}`,
 	Projects: `query Projects($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { id title url } } }`,
 	IssueTypes: `query IssueTypes($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission owner { __typename id login } issueTypes(first: 25) { nodes { id name color description isEnabled } } } }`,
 	CreateIssueType: `mutation CreateIssueType($input: CreateIssueTypeInput!) { createIssueType(input: $input) { issueType { id name color description isEnabled } } }`,
+	/** Organization work types (Fields page): every type, enabled or not, and whether the viewer administers the org. */
+	OrgIssueTypes: `query OrgIssueTypes($login: String!) { organization(login: $login) { id login viewerCanAdminister issueTypes(first: 50) { nodes { id name color description isEnabled } } } }`,
+	UpdateIssueType: `mutation UpdateIssueType($input: UpdateIssueTypeInput!) { updateIssueType(input: $input) { issueType { id name color description isEnabled } } }`,
 	Members: `query Members($owner: String!, $name: String!, $q: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, query: $q) { nodes { id login name avatarUrl } } mentionableUsers(first: 50, query: $q) { nodes { id login name avatarUrl } } } }`,
 	IssueIdByNumber: `query IssueIdByNumber($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { issue(number: $n) { id } } }`,
 	IssuesByIds: `query IssuesByIds($iids: [ID!]!) { nodes(ids: $iids) { ${ISSUE_WITH_ITEMS} } }

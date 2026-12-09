@@ -3,6 +3,8 @@ import { pruneWorkflow } from '@boardapp/shared/workflow';
 import { transitionError } from '../workflowGuard';
 import { decodeConfig, defaultConfig, hasConfigBlock, assertRev, ConfigError } from '@boardapp/shared/config';
 import type { Label, SpaceConfig, StatusCategory } from '@boardapp/shared/domain';
+import { applyTemplate, type TemplateBody } from '@boardapp/shared/templates';
+import { findTemplate } from './templates';
 import { buildSelectOptions, FieldOptionsError, type DesiredOption, type OptionColor, type SelectOption } from '@boardapp/shared/fieldOptions';
 import type { Context } from 'hono';
 import { hint, itemsHint, mapLimit, today } from '../ctx';
@@ -74,10 +76,10 @@ async function readProject(github: GitHub, pid: string): Promise<GhProject> {
 }
 
 /** Status: update GitHub's built-in field in place, keeping ids where names match. */
-export function desiredStatusOptions(current: SelectOption[]): { desired: DesiredOption[]; deletes: string[]; unchanged: boolean } {
+export function desiredStatusOptions(current: SelectOption[], wanted: { name: string; color: OptionColor }[] = DEFAULT_STATUSES): { desired: DesiredOption[]; deletes: string[]; unchanged: boolean } {
 	const byName = new Map(current.map((o) => [norm(o.name), o]));
 	const used = new Set<string>();
-	const desired = DEFAULT_STATUSES.map((d) => {
+	const desired = wanted.map((d) => {
 		const cur = byName.get(norm(d.name));
 		if (cur && !used.has(cur.id)) {
 			used.add(cur.id);
@@ -86,12 +88,17 @@ export function desiredStatusOptions(current: SelectOption[]): { desired: Desire
 		return { name: d.name, color: d.color, description: '' };
 	});
 	const deletes = current.filter((o) => !used.has(o.id)).map((o) => o.id);
-	const unchanged = deletes.length === 0 && current.length === DEFAULT_STATUSES.length && current.every((o, i) => o.name === DEFAULT_STATUSES[i]!.name);
+	const unchanged = deletes.length === 0 && current.length === wanted.length && current.every((o, i) => o.name === wanted[i]!.name);
 	return { desired, deletes, unchanged };
 }
 
 /** Make sure Status, Priority, Sprint, Story points and Due date exist. Each step checks before it creates. */
-async function ensureFields(github: GitHub, project: GhProject, steps: Step[], opts: { replaceStatus: boolean }): Promise<SpaceConfig['fields']> {
+async function ensureFields(
+	github: GitHub,
+	project: GhProject,
+	steps: Step[],
+	opts: { replaceStatus: boolean; statuses?: { name: string; color: OptionColor }[]; priorities?: { name: string; color: OptionColor }[] }
+): Promise<SpaceConfig['fields']> {
 	const run = async (step: string, fn: () => Promise<'done' | 'skipped'>) => {
 		try {
 			steps.push({ step, status: await fn() });
@@ -111,7 +118,7 @@ async function ensureFields(github: GitHub, project: GhProject, steps: Step[], o
 		if (!f) throw new HttpError(422, 'invalid', 'The Project has no built-in Status field');
 		if (!opts.replaceStatus) return 'skipped';
 		const cur = selectOptions(f);
-		const { desired, deletes, unchanged } = desiredStatusOptions(cur);
+		const { desired, deletes, unchanged } = desiredStatusOptions(cur, opts.statuses);
 		if (unchanged) return 'skipped';
 		const options = buildSelectOptions(cur, desired, deletes);
 		const d = await github.graphql<{ updateProjectV2Field: { projectV2Field: GhField } }>(Q.updateField, { input: { fieldId: f.id, singleSelectOptions: options } });
@@ -121,7 +128,7 @@ async function ensureFields(github: GitHub, project: GhProject, steps: Step[], o
 	await run('priority', async () => {
 		if (fieldByName(project, 'Priority', 'SINGLE_SELECT')) return 'skipped';
 		const d = await github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(Q.createField, {
-			input: { projectId: project.id, dataType: 'SINGLE_SELECT', name: 'Priority', singleSelectOptions: DEFAULT_PRIORITIES.map((p) => ({ ...p, description: '' })) }
+			input: { projectId: project.id, dataType: 'SINGLE_SELECT', name: 'Priority', singleSelectOptions: (opts.priorities ?? DEFAULT_PRIORITIES).map((p) => ({ name: p.name, color: p.color, description: '' })) }
 		});
 		replaceField(d.createProjectV2Field.projectV2Field);
 		return 'done';
@@ -176,6 +183,30 @@ function initialConfig(project: GhProject, fields: SpaceConfig['fields'], input:
 	return cfg;
 }
 
+/** Option name (lowercase) to id of a single select field. */
+function optionIds(project: GhProject, fieldId: string): Map<string, string> {
+	return new Map(selectOptions(fieldById(project, fieldId)).map((o) => [o.name.toLowerCase(), o.id]));
+}
+
+/** A template's custom fields, created when the Project has no field of that name yet. */
+async function templateFields(github: GitHub, project: GhProject, t: TemplateBody, steps: Step[]): Promise<void> {
+	const made: string[] = [];
+	try {
+		for (const f of t.fields) {
+			if (project.fields.nodes.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) continue;
+			const input: Record<string, unknown> = { projectId: project.id, dataType: f.dataType, name: f.name };
+			if (f.dataType === 'SINGLE_SELECT') input.singleSelectOptions = (f.options?.length ? f.options : ['Option 1']).map((name) => ({ name, color: 'GRAY', description: '' }));
+			const d = await github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(Q.createField, { input });
+			project.fields.nodes.push(d.createProjectV2Field.projectV2Field);
+			made.push(f.name);
+		}
+		steps.push({ step: 'templateFields', status: made.length ? 'done' : 'skipped', detail: made.join(', ') || undefined });
+	} catch (e) {
+		steps.push({ step: 'templateFields', status: 'failed', detail: (e as Error).message });
+		throw e;
+	}
+}
+
 /** Space keys are unique across the install, ignoring case (REV-23): links are /s/<KEY>/... */
 async function assertKeyFree(c: Context<AppEnv>, key: string, exceptId?: string): Promise<void> {
 	const r = await c.env.DB.prepare('select id from spaces where upper(key) = upper(?1) and id != ?2 limit 1').bind(key, exceptId ?? '').first<{ id: string }>();
@@ -199,6 +230,10 @@ implement('POST /spaces', async (c, { body, session }) => {
 	if (!o.owner) throw notFound(`No GitHub user or organization named ${body.owner}`);
 	const repos = o.repos.filter((r): r is GhRepo => !!r?.id);
 	if (repos.length !== body.repoIds.length) throw notFound('Some repositories were not found');
+	// A built-in or saved template (PLATFORM round 4) sets statuses, priorities, workflow, board and fields.
+	const tpl = body.templateId ? await findTemplate(c.env, session.user.id, body.templateId) : null;
+	if (body.templateId && !tpl) throw notFound('Template not found');
+	const boardType = tpl?.body.boardType ?? body.template;
 
 	// 1. Project (or resume with spaceId)
 	let row: SpaceRow;
@@ -239,11 +274,18 @@ implement('POST /spaces', async (c, { body, session }) => {
 		steps.push({ step: 'linkRepos', status: toLink.length ? 'done' : 'skipped', detail: toLink.map((r) => r.nameWithOwner).join(', ') || undefined });
 		// 3-7. fields. Once the config block exists the space is live: its Status options are the
 		// team's own and are never replaced with the defaults again (REV-09).
-		const fields = await ensureFields(github, project, steps, { replaceStatus: !body.spaceId || !hasConfigBlock(project.readme) });
+		const fields = await ensureFields(github, project, steps, {
+			replaceStatus: !body.spaceId || !hasConfigBlock(project.readme),
+			statuses: tpl?.body.statuses,
+			priorities: tpl?.body.priorities
+		});
+		if (tpl?.body.fields.length && !hasConfigBlock(project.readme)) await templateFields(github, project, tpl.body, steps);
 		// 8. config block
 		if (hasConfigBlock(project.readme)) steps.push({ step: 'config', status: 'skipped' });
 		else {
-			await writeConfig(github, project, initialConfig(project, fields, { key: body.key, name: body.name, defaultRepo: repos[0]!.id, type: body.template }));
+			let cfg = initialConfig(project, fields, { key: body.key, name: body.name, defaultRepo: repos[0]!.id, type: boardType });
+			if (tpl) cfg = applyTemplate(cfg, tpl.body, optionIds(project, fields.status), optionIds(project, fields.priority));
+			await writeConfig(github, project, cfg);
 			steps.push({ step: 'config', status: 'done' });
 		}
 		// 9. our rows

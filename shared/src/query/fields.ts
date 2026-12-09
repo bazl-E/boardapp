@@ -30,7 +30,12 @@ export type QueryFieldName =
 	| 'rank'
 	| 'linked'
 	| 'parentEpic'
-	| 'votes';
+	| 'votes'
+	| 'linkType'
+	| 'hierarchyLevel';
+
+/** Link types `linkType` matches: GitHub's blocking links plus the app's clones and causes links. */
+export const LINK_TYPES = ['blocks', 'is blocked by', 'clones', 'is cloned by', 'causes', 'is caused by', 'parent', 'child'] as const;
 
 /** text: `~` only. eq: equality and lists. user: eq plus user functions. date/number: comparisons. */
 export type FieldKind = 'text' | 'eq' | 'user' | 'sprint' | 'date' | 'number' | 'bool' | 'order';
@@ -76,7 +81,9 @@ export const FIELDS: FieldDef[] = [
 	{ name: 'rank', aliases: [], kind: 'order', description: 'Board order (ORDER BY only)', orderable: true },
 	{ name: 'linked', aliases: ['issuelink', 'links'], kind: 'eq', description: 'Linked item (blocks or is blocked by), key', orderable: false },
 	{ name: 'parentEpic', aliases: ['parentepic'], kind: 'eq', description: 'Epic above the item (any level), key or title', orderable: false },
-	{ name: 'votes', aliases: ['vote'], kind: 'number', description: 'Votes (+1 reactions)', orderable: true }
+	{ name: 'votes', aliases: ['vote'], kind: 'number', description: 'Votes (+1 reactions)', orderable: true },
+	{ name: 'linkType', aliases: ['issuelinktype', 'linktypes'], kind: 'eq', description: 'How it links to other items: blocks, is blocked by, clones, causes…', orderable: false },
+	{ name: 'hierarchyLevel', aliases: ['level'], kind: 'number', description: 'Work type level: 1 epic, 0 standard, -1 subtask', orderable: true }
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]/g, '');
@@ -120,6 +127,8 @@ export interface FunctionDef {
 	/** Max number of arguments. */
 	args: number;
 	description: string;
+	/** Only these fields take the function (for functions of a broad kind such as eq). */
+	fields?: QueryFieldName[];
 }
 
 export const FUNCTIONS: FunctionDef[] = [
@@ -136,8 +145,21 @@ export const FUNCTIONS: FunctionDef[] = [
 	{ name: 'startOfMonth', kinds: ['date'], args: 1, description: 'First day of this month (offset like -1)' },
 	{ name: 'endOfMonth', kinds: ['date'], args: 1, description: 'Last day of this month (offset like -1)' },
 	{ name: 'startOfYear', kinds: ['date'], args: 1, description: 'January 1 of this year (offset like -1)' },
-	{ name: 'endOfYear', kinds: ['date'], args: 1, description: 'December 31 of this year (offset like -1)' }
+	{ name: 'endOfYear', kinds: ['date'], args: 1, description: 'December 31 of this year (offset like -1)' },
+	{ name: 'releasedVersions', kinds: ['eq'], fields: ['fixVersion'], args: 1, description: 'Released versions (closed milestones), optionally of one space' },
+	{ name: 'unreleasedVersions', kinds: ['eq'], fields: ['fixVersion'], args: 1, description: 'Versions not released yet (open milestones)' },
+	{ name: 'latestReleasedVersion', kinds: ['eq'], fields: ['fixVersion'], args: 1, description: 'The released version with the latest date' },
+	{ name: 'earliestUnreleasedVersion', kinds: ['eq'], fields: ['fixVersion'], args: 1, description: 'The next version to release (earliest date)' },
+	{ name: 'standardWorkTypes', kinds: ['eq'], fields: ['type'], args: 0, description: 'Work types that are not subtasks' },
+	{ name: 'subtaskWorkTypes', kinds: ['eq'], fields: ['type'], args: 0, description: 'Subtask work types' },
+	{ name: 'componentsLeadByUser', kinds: ['eq'], fields: ['component'], args: 1, description: 'Components led by you (or by the login given)' },
+	{ name: 'updatedBy', kinds: ['eq'], fields: ['key'], args: 3, description: 'Items a person created or changed, optionally between two dates' }
 ];
+
+/** Whether `fn` can be used as a value of field `f` (kind `kind`). */
+export function functionFits(fn: FunctionDef, f: QueryFieldName, kind: FieldKind): boolean {
+	return fn.kinds.includes(kind) && (!fn.fields || fn.fields.includes(f));
+}
 
 export function findFunction(name: string): FunctionDef | undefined {
 	const n = name.toLowerCase();
