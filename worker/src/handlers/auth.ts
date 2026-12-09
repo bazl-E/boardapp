@@ -1,0 +1,124 @@
+import type { Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { gh } from '../ctx';
+import { decryptString, encryptString, randomToken, sha256B64url } from '../crypto';
+import type { AppEnv } from '../env';
+import { HttpError } from '../errors';
+import { GitHub } from '../github';
+import { implement } from '../routes';
+import { createSession, destroySession, GITHUB_TOKEN_URL, isLocalHttp, parseTokenResponse } from '../session';
+
+export const OAUTH_SCOPES = 'repo project read:org read:user user:email';
+export const OAUTH_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
+const STATE_TTL_MS = 10 * 60_000;
+
+/** The short-lived cookie holding state + PKCE verifier, AES-GCM encrypted (so also tamper-proof). */
+export function oauthCookieName(c: Context<AppEnv>): string {
+	return isLocalHttp(c) ? 'oauth' : '__Host-oauth';
+}
+
+interface OAuthState {
+	state: string;
+	verifier: string;
+	next: string;
+	exp: number;
+}
+
+/** Only same-origin paths; anything else falls back to /spaces. */
+export function safeNext(next: string | undefined | null): string {
+	if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/spaces';
+	return next;
+}
+
+function redirectUri(c: Context<AppEnv>): string {
+	return new URL(c.req.url).origin + '/api/auth/callback';
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+	if (a.length !== b.length) return false;
+	let d = 0;
+	for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return d === 0;
+}
+
+implement('GET /auth/login', async (c, { query }) => {
+	const st: OAuthState = { state: randomToken(24), verifier: randomToken(48), next: safeNext(query.next), exp: Date.now() + STATE_TTL_MS };
+	const challenge = await sha256B64url(st.verifier);
+	setCookie(c, oauthCookieName(c), await encryptString(JSON.stringify(st), c.env.SESSION_KEY), {
+		path: '/',
+		httpOnly: true,
+		secure: !isLocalHttp(c),
+		sameSite: 'Lax',
+		maxAge: STATE_TTL_MS / 1000
+	});
+	const u = new URL(OAUTH_AUTHORIZE_URL);
+	u.searchParams.set('client_id', c.env.GITHUB_CLIENT_ID);
+	u.searchParams.set('redirect_uri', redirectUri(c));
+	u.searchParams.set('scope', OAUTH_SCOPES);
+	u.searchParams.set('state', st.state);
+	u.searchParams.set('code_challenge', challenge);
+	u.searchParams.set('code_challenge_method', 'S256');
+	u.searchParams.set('allow_signup', 'true');
+	return c.redirect(u.toString(), 302);
+});
+
+implement('GET /auth/callback', async (c, { query }) => {
+	const raw = getCookie(c, oauthCookieName(c));
+	deleteCookie(c, oauthCookieName(c), { path: '/', secure: !isLocalHttp(c) });
+	if (!raw) throw new HttpError(400, 'oauth_state', 'Sign-in expired; start again');
+	let st: OAuthState;
+	try {
+		st = JSON.parse(await decryptString(raw, c.env.SESSION_KEY)) as OAuthState;
+	} catch {
+		throw new HttpError(400, 'oauth_state', 'Sign-in state is invalid; start again');
+	}
+	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state)) throw new HttpError(400, 'oauth_state', 'Sign-in state does not match; start again');
+
+	const res = await fetch(GITHUB_TOKEN_URL, {
+		method: 'POST',
+		headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
+		body: JSON.stringify({
+			client_id: c.env.GITHUB_CLIENT_ID,
+			client_secret: c.env.GITHUB_CLIENT_SECRET,
+			code: query.code,
+			redirect_uri: redirectUri(c),
+			code_verifier: st.verifier
+		})
+	});
+	const tokenJson = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+	const tokens = res.ok ? parseTokenResponse(tokenJson) : null;
+	if (!tokens) throw new HttpError(400, 'oauth_exchange', `GitHub refused the sign-in (${String(tokenJson.error ?? res.status)})`);
+
+	const ghUser = await new GitHub(tokens.accessToken).rest<{ id: number; login: string; name: string | null; avatar_url: string | null }>('GET', '/user');
+	const row = await c.env.DB.prepare(
+		`insert into users (id, github_id, login, name, avatar_url) values (?1, ?2, ?3, ?4, ?5)
+		 on conflict (github_id) do update set login = excluded.login, name = excluded.name, avatar_url = excluded.avatar_url,
+		   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+		 returning id`
+	)
+		.bind(crypto.randomUUID(), ghUser.id, ghUser.login, ghUser.name, ghUser.avatar_url)
+		.first<{ id: string }>();
+	if (!row) throw new HttpError(500, 'internal', 'Could not save the user');
+	await createSession(c, { id: row.id, githubId: ghUser.id, login: ghUser.login, name: ghUser.name, avatarUrl: ghUser.avatar_url }, tokens);
+	return c.redirect(safeNext(st.next), 302);
+});
+
+implement('POST /auth/logout', async (c) => {
+	await destroySession(c);
+	return null;
+});
+
+implement('GET /me', async (_c, { session }) => {
+	let orgs: { login: string; avatarUrl: string | null; blocksApp: boolean }[] = [];
+	try {
+		const list = await gh(session).rest<{ login: string; avatar_url: string | null }[]>('GET', '/user/orgs?per_page=100');
+		orgs = list.map((o) => ({ login: o.login, avatarUrl: o.avatar_url, blocksApp: false }));
+	} catch {
+		/* read:org missing or GitHub down: still return the user */
+	}
+	return {
+		user: { id: session.user.id, login: session.user.login, name: session.user.name, avatarUrl: session.user.avatarUrl },
+		scopes: session.scopes,
+		orgs
+	};
+});

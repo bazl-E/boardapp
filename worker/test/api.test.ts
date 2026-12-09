@@ -22,8 +22,8 @@ describe('api', () => {
 	it('contract routes need a session and the CSRF header', async () => {
 		expect((await call('/api/spaces')).status).toBe(401);
 		expect((await call('/api/auth/logout', { method: 'POST' })).status).toBe(403);
-		const login = await call('/api/auth/login');
-		expect(login.status).toBe(501);
+		const login = await call('/api/auth/login', { redirect: 'manual' });
+		expect(login.status).toBe(302);
 	});
 
 	it('D1 migration is applied', async () => {
