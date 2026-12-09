@@ -1,9 +1,9 @@
 <!-- Connected apps: AI assistants connected to the board app over MCP (replica/mcp.md). -->
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { qk } from '$lib/queries';
-	import { api } from '$lib/api';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { qk } from '#lib/queries.js';
+	import { api } from '#lib/api.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { loadConnectedApps, revokeConnectedApp } from './data';
 
 	const qc = useQueryClient();

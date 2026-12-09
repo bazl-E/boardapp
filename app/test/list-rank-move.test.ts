@@ -5,7 +5,7 @@ import { BatchOp } from '@boardapp/shared';
 import { canRank, rankMove } from '../src/lib/list/view';
 import { moveOps, moveSummary, writableRepos } from '../src/lib/backlog/bulk';
 import { installMoveMock } from '../src/lib/backlog/mock-move';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 const it3 = (positions: number[]) => positions.map((position, k) => ({ id: `I_${k}`, position }) as Item);
 

@@ -4,7 +4,7 @@
 import type { ItemHistory, ReportEvent } from '@boardapp/shared/reports/history';
 import type { Dashboard } from '@boardapp/shared';
 import { MAX_PRIVATE_DASHBOARDS } from '@boardapp/shared/reports/dashboards';
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 
 const DAY = 86_400_000;
 const PAGE = 10;

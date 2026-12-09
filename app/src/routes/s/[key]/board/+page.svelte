@@ -1,44 +1,44 @@
 <!-- S05: board. Columns from the board config, drag and drop, WIP limits, active sprint, filters. -->
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Item } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
-	import { DRAG_MS, PIN_MS, addPin, applyPins, dragTargets, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '$lib/board/drag';
+	import { DRAG_MS, PIN_MS, addPin, applyPins, dragTargets, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '#lib/board/drag.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '$lib/board';
-	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '$lib/board/kanban';
-	import { cardColor, cardExtras } from '$lib/board/cards';
-	import { focusEstimate, stepList, viewKey, type ViewKey } from '$lib/board/keys';
-	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '$lib/board/swimlanes';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import { decodeFilter } from '$lib/filterUrl';
-	import { applyFilter } from '$lib/filters/apply';
-	import FilterBar from '$lib/filters/FilterBar.svelte';
-	import Card from '$lib/board/Card.svelte';
-	import ItemPanel from '$lib/item/ItemPanel.svelte';
-	import { stepItem } from '$lib/item/jk';
-	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import { moveItem, positionBetween } from '$lib/item/actions';
-	import { newRequestId, qk, replaceItem } from '$lib/queries';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
-	import { toastError } from '$lib/toast.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import ContextMenu, { type CtxItem } from '$lib/board/ContextMenu.svelte';
-	import { sendToOps } from '$lib/backlog/bulk';
-	import { runBatch } from '$lib/batch';
-	import { toast } from '$lib/toast.svelte';
-	import { sprintDaysLeft } from '$lib/sprint/daysLeft';
-	import { cacheFor, daysInColumn, loadDays, type CacheEntry } from '$lib/board/daysInColumn';
+	import { api } from '#lib/api.js';
+	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, todayIso, wipState } from '#lib/board.js';
+	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '#lib/board/kanban.js';
+	import { cardColor, cardExtras } from '#lib/board/cards.js';
+	import { focusEstimate, stepList, viewKey, type ViewKey } from '#lib/board/keys.js';
+	import { groupLanes, laneModeFor, laneModes, loadCollapsed, saveCollapsed, type LaneMode } from '#lib/board/swimlanes.js';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import { decodeFilter } from '#lib/filterUrl.js';
+	import { applyFilter } from '#lib/filters/apply.js';
+	import FilterBar from '#lib/filters/FilterBar.svelte';
+	import Card from '#lib/board/Card.svelte';
+	import ItemPanel from '#lib/item/ItemPanel.svelte';
+	import { stepItem } from '#lib/item/jk.js';
+	import CompleteSprintDialog from '#lib/sprint/CompleteSprintDialog.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import { moveItem, positionBetween } from '#lib/item/actions.js';
+	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { getSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { toastError } from '#lib/toast.svelte.js';
+	import Menu from '#lib/ui/Menu.svelte';
+	import ContextMenu, { type CtxItem } from '#lib/board/ContextMenu.svelte';
+	import { sendToOps } from '#lib/backlog/bulk.js';
+	import { runBatch } from '#lib/batch.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import { sprintDaysLeft } from '#lib/sprint/daysLeft.js';
+	import { cacheFor, daysInColumn, loadDays, type CacheEntry } from '#lib/board/daysInColumn.js';
 	// Installs the history route on the mock (the days-in-column dots read it).
-	import '$lib/reports/history';
+	import '#lib/reports/history.js';
 	import { ArrowDownToLine, Check, Rows3, ChevronDown, ChevronRight, Clock, Plus, TriangleAlert } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -55,7 +55,7 @@
 	function pickSprintId(id: string) {
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('sprint', id);
-		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+		goto(`?${sp}`, { replace: true, reset: false });
 	}
 	const me = $derived(ui.me?.user.login);
 	const filter = $derived(decodeFilter(page.url.searchParams));
@@ -114,7 +114,7 @@
 		if (m === cfg) sp.delete('lanes');
 		else sp.set('lanes', m);
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true, replaceState: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replace: true, reset: false });
 	}
 	const boardKey = $derived(`${ctx.key}:${board.id}`);
 	let collapsed = $state.raw<Set<string>>(new Set());
@@ -134,7 +134,7 @@
 	let cols = $state.raw<DItem[][][]>([]);
 	let dragging = $state(false);
 	let pressed = $state(false);
-	// A drop stays where it was dropped (optimistic) until the server's order has landed (see $lib/board/drag).
+	// A drop stays where it was dropped (optimistic) until the server's order has landed (see #lib/board/drag).
 	let pins = $state.raw<Pin[]>([]);
 	$effect(() => {
 		const next = lanes.map((l, li) => {
@@ -272,12 +272,12 @@
 		e.preventDefault();
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 	function openN(it: Item) {
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 	/** j and k walk the cards column by column, top to bottom, the order they read on screen. */
 	function onKey(e: KeyboardEvent) {
@@ -310,7 +310,7 @@
 		const sp = new URLSearchParams(page.url.search);
 		sp.delete('item');
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });
 	}
 
 	const setCell = (li: number, ci: number, list: DItem[]) => cols.map((lane, l) => (l === li ? lane.map((c, i) => (i === ci ? list : c)) : lane));

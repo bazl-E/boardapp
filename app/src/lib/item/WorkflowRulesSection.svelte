@@ -5,9 +5,9 @@
 	import { REPO_ROLES, RULE_FIELDS, type RepoRole, type RuleField, type TransitionRule } from '@boardapp/shared/workflow';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { Plus, Trash2 } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { blankRule, cleanRules, parseLogins } from './workflowRules';
 
 	let { space, admin, typeNames = [] }: { space: SpaceDetail; admin: boolean; typeNames?: string[] } = $props();

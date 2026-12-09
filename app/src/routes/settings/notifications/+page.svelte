@@ -2,11 +2,11 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { NotificationKind, NotificationPrefs } from '@boardapp/shared';
-	import { api, ApiRequestError } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { disablePush, enablePush, pushState, type PushState } from '$lib/notifications/push';
-	import EmailSettings from '$lib/notifications/EmailSettings.svelte';
+	import { api, ApiRequestError } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { disablePush, enablePush, pushState, type PushState } from '#lib/notifications/push.js';
+	import EmailSettings from '#lib/notifications/EmailSettings.svelte';
 
 	const qc = useQueryClient();
 	const prefsKey = ['notificationPrefs'] as const;

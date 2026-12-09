@@ -1,4 +1,4 @@
-import type { MockServer } from '../mock/server';
+import type { MockServer } from '../mock/mockServer';
 
 type Route = (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown;
 

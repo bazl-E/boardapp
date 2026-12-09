@@ -3,13 +3,13 @@
 <script lang="ts">
 	import type { Label } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api, type RouteBody } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
-	import LabelChip from '$lib/ui/LabelChip.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { api, type RouteBody } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
+	import LabelChip from '#lib/ui/LabelChip.svelte';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { Lock, Plus, Trash2 } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();

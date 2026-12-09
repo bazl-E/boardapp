@@ -6,15 +6,15 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import SaveAsTemplate from '$lib/settings/SaveAsTemplate.svelte';
-	import WorkingDaysSummary from '$lib/settings/WorkingDaysSummary.svelte';
-	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '$lib/settings/tabs';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import SaveAsTemplate from '#lib/settings/SaveAsTemplate.svelte';
+	import WorkingDaysSummary from '#lib/settings/WorkingDaysSummary.svelte';
+	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '#lib/settings/tabs.js';
 	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
 
 	const COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'red', 'orange', 'yellow', 'gray'];
@@ -97,7 +97,7 @@
 			toast('Space details saved', 'success');
 			if (keyChanged) {
 				await qc.invalidateQueries({ queryKey: qk.items(sid) });
-				await goto(`/s/${key}/settings/details`, { replaceState: true });
+				await goto(`/s/${key}/settings/details`, { replace: true });
 			}
 		} catch (e) {
 			toastError(e, 'Could not save the space details');

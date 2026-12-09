@@ -4,10 +4,10 @@
 	import { isFilterEmpty } from '@boardapp/shared';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '$lib/filterUrl';
+	import { decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '#lib/filterUrl.js';
 	import { facets } from './apply';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import { getSpaceCtx, ui } from '#lib/ui.svelte.js';
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import SaveFilterDialog from './SaveFilterDialog.svelte';
 	import CustomFilters from './CustomFilters.svelte';
@@ -57,7 +57,7 @@
 	function set(next: UrlFilter) {
 		const sp = encodeFilter(next, new URLSearchParams(page.url.search));
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replaceState: true, keepFocus: true, noScroll: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replace: true, reset: false });
 	}
 	const patch = (p: Partial<UrlFilter>) => set({ ...f, ...p });
 	let t: ReturnType<typeof setTimeout> | undefined;

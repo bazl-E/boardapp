@@ -1,8 +1,8 @@
 <!-- Filter menu sections shared by the board, backlog and search: Reporter, Created, Updated, Resolution, Watching, Story points. -->
 <script lang="ts">
 	import { parsePoints, type ResolutionFilter, type User } from '@boardapp/shared';
-	import { toggleIn, type UrlFilter } from '$lib/filterUrl';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { toggleIn, type UrlFilter } from '#lib/filterUrl.js';
+	import Avatar from '#lib/ui/Avatar.svelte';
 
 	let {
 		f,

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
-	import { initials } from '$lib/board';
+	import { initials } from '#lib/board.js';
 	import { User as UserIcon } from '@lucide/svelte';
 
 	let { user, size = 24, ring = false }: { user: User | null | undefined; size?: number; ring?: boolean } = $props();

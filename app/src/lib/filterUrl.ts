@@ -66,7 +66,7 @@ export function encodeFilter(f: UrlFilter, into: URLSearchParams = new URLSearch
 	return into;
 }
 
-export function decodeFilter(sp: URLSearchParams): UrlFilter {
+export function decodeFilter(sp: Pick<URLSearchParams, 'get'>): UrlFilter {
 	const f: UrlFilter = {};
 	const q = sp.get('q');
 	if (q) f.text = q;

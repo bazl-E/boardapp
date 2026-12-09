@@ -2,11 +2,11 @@
 <script lang="ts">
 	import type { Item } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
 
 	let { open = $bindable(false), sid }: { open?: boolean; sid: string } = $props();
 	const qc = useQueryClient();

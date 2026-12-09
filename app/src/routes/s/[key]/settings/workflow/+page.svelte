@@ -4,13 +4,13 @@
 	import type { SpaceConfig } from '@boardapp/shared';
 	import type { WorkflowRules } from '@boardapp/shared/workflow';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
 	import { Lock } from '@lucide/svelte';
-	import WorkflowRulesSection from '$lib/item/WorkflowRulesSection.svelte';
+	import WorkflowRulesSection from '#lib/item/WorkflowRulesSection.svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();

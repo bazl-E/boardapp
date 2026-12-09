@@ -1,7 +1,7 @@
 <!-- Pick a work item of the space by key or title. -->
 <script lang="ts">
 	import type { Item } from '@boardapp/shared';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
 
 	let { items, exclude = [], onselect, placeholder = 'Search by key or title' }: { items: Item[]; exclude?: string[]; onselect: (it: Item) => void; placeholder?: string } = $props();
 	let q = $state('');

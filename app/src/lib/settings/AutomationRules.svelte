@@ -15,10 +15,10 @@
 	} from '@boardapp/shared/automationRules';
 	import type { SpaceDetail } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { confirmDialog } from '#lib/ui/confirm.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { Plus, Trash2, Zap } from '@lucide/svelte';
 
 	let { space, admin }: { space: SpaceDetail; admin: boolean } = $props();

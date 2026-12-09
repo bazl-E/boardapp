@@ -1,12 +1,12 @@
 <script lang="ts">
 	import '../app.css';
 	import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
-	import { ApiRequestError } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { errorText, toast } from '$lib/toast.svelte';
-	import Root from '$lib/shell/Root.svelte';
-	import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
-	import TransitionDialog from '$lib/item/TransitionDialog.svelte';
+	import { ApiRequestError } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { errorText, toast } from '#lib/toast.svelte.js';
+	import Root from '#lib/shell/Root.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import TransitionDialog from '#lib/item/TransitionDialog.svelte';
 
 	let { children } = $props();
 

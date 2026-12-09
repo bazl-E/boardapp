@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Item, SpaceDetail } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
-	import { fmtDate, todayIso } from '$lib/board';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import LabelChip from '$lib/ui/LabelChip.svelte';
-	import { getSpaceCtx } from '$lib/ui.svelte';
+	import { fmtDate, todayIso } from '#lib/board.js';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import LabelChip from '#lib/ui/LabelChip.svelte';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
 	import { CalendarClock, Flag, ListChecks } from '@lucide/svelte';
 	import CardCover from './CardCover.svelte';
 	import { dotsFor } from './daysInColumn';

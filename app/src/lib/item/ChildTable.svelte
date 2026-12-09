@@ -5,12 +5,12 @@
 	import { allowedTargets } from '@boardapp/shared/workflow';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { Columns3 } from '@lucide/svelte';
-	import { qk } from '$lib/queries';
-	import Menu from '$lib/ui/Menu.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { qk } from '#lib/queries.js';
+	import Menu from '#lib/ui/Menu.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
 	import { changeStatus } from './transition';
 	import { CHILD_COLUMNS, childColumnsKey, childRows, doneCount, loadChildColumns, nextSort, sortChildren, toggleChildColumn, type ChildColumn, type Sort } from './childTable';
 

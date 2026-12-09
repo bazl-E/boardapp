@@ -2,10 +2,10 @@
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { toast } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { shareComment } from './shareText';
 
 	let { open = $bindable(false), sid, iid, itemKey, members, me }: { open?: boolean; sid: string; iid: string; itemKey: string; members: User[]; me: string } = $props();

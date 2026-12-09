@@ -2,8 +2,8 @@
      With `paste`, pasted or dropped images, videos and files upload as attachments and insert Markdown at the cursor. -->
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
-	import { api } from '$lib/api';
-	import { pasteUpload, type PasteUploadParams } from '$lib/attachments/pasteFiles';
+	import { api } from '#lib/api.js';
+	import { pasteUpload, type PasteUploadParams } from '#lib/attachments/pasteFiles.js';
 	import { renderBody } from './attachmentHtml';
 
 	let {

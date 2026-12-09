@@ -2,16 +2,16 @@
 <script lang="ts">
 	import type { Version } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { fmtDate } from '$lib/board';
-	import { qk } from '$lib/queries';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { isOverdue, localToday, progressWidths, sortVersions, versionProgress } from '$lib/releases/progress';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
+	import { api } from '#lib/api.js';
+	import { fmtDate } from '#lib/board.js';
+	import { qk } from '#lib/queries.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { isOverdue, localToday, progressWidths, sortVersions, versionProgress } from '#lib/releases/progress.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
 	import { ChevronDown, ChevronRight, Ellipsis, Package, Plus } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();

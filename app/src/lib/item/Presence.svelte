@@ -1,8 +1,8 @@
 <!-- Who else has this item open: a heartbeat every 20 seconds through the space's room (PUT /items/:iid/presence). -->
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
-	import { api } from '$lib/api';
-	import Avatar from '$lib/ui/Avatar.svelte';
+	import { api } from '#lib/api.js';
+	import Avatar from '#lib/ui/Avatar.svelte';
 
 	let { sid, iid, me }: { sid: string; iid: string; me: string } = $props();
 	let viewers = $state<User[]>([]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiRequestError, createApiClient } from '@boardapp/shared';
 import { browsePath, browseUrl, githubIssueUrl, markdownLink, resolveBrowse } from '../src/lib/share/links';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 describe('share links', () => {
 	it('builds Jira-style browse URLs', () => {

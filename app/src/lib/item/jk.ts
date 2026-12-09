@@ -1,5 +1,5 @@
 import type { Item } from '@boardapp/shared';
-import { isTyping } from '$lib/ui.svelte';
+import { isTyping } from '#lib/ui.svelte.js';
 
 /**
  * Jira's j and k: open the next or previous work item in the view's order in the side panel.

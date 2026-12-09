@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import type { Item, SpaceDetail, User } from '@boardapp/shared';
-	import { toggleIn, type UrlFilter } from '$lib/filterUrl';
+	import { toggleIn, type UrlFilter } from '#lib/filterUrl.js';
 	import { facets } from './apply';
 	import {
 		ALL_FIELDS,
@@ -25,14 +25,14 @@
 		type FieldPrefs
 	} from './fields';
 	import MoreFilters from './MoreFilters.svelte';
-	import QueryInput from '$lib/query/QueryInput.svelte';
-	import { completionContext, queryProblem } from '$lib/query/context';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import LabelChip from '$lib/ui/LabelChip.svelte';
+	import QueryInput from '#lib/query/QueryInput.svelte';
+	import { completionContext, queryProblem } from '#lib/query/context.js';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import LabelChip from '#lib/ui/LabelChip.svelte';
 	import { Ellipsis, GripVertical, ListFilter, Pin, Plus, X } from '@lucide/svelte';
-	import { ui } from '$lib/ui.svelte';
+	import { ui } from '#lib/ui.svelte.js';
 
 	let {
 		space,

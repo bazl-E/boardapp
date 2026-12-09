@@ -3,10 +3,10 @@
 	import type { SavedFilter } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { Mail } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { isBoardFilter } from '$lib/filters/saved';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { isBoardFilter } from '#lib/filters/saved.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { browserTimeZone, hourLabel, WEEKDAYS } from './email';
 
 	let { filter }: { filter: SavedFilter } = $props();

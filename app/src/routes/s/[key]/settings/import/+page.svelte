@@ -3,11 +3,11 @@
      stopped import resume without duplicates. -->
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
-	import { assigneeValues, buildRows, emptyLog, guessMapping, parseCsv, rowId, TARGETS, type ImportLog, type ImportRow, type Mapping, type Target } from '$lib/settings/csvImport';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
+	import { assigneeValues, buildRows, emptyLog, guessMapping, parseCsv, rowId, TARGETS, type ImportLog, type ImportRow, type Mapping, type Target } from '#lib/settings/csvImport.js';
 	import { Lock } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();

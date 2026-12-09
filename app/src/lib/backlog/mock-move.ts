@@ -1,6 +1,6 @@
 // Mock side of the bulk move to another space (the `transfer` batch op), wrapped around the mock's POST /batch
 // like the Worker: the target repo must be linked to the target space and both spaces writable.
-import { MockError, type MockServer } from '../mock/server';
+import { MockError, type MockServer } from '../mock/mockServer';
 import { ME } from '../mock/seed';
 
 type Handler = (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 import { installPlatformMock } from '../src/lib/mock/platform';
 import { hourLabel } from '../src/lib/notifications/email';
 

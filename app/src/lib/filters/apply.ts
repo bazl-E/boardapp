@@ -1,6 +1,6 @@
 import { componentsOf, filterItems, isFieldLabel, type Item, type SpaceDetail } from '@boardapp/shared';
-import { compileMiniQuery } from '$lib/board';
-import type { UrlFilter } from '$lib/filterUrl';
+import { compileMiniQuery } from '#lib/board.js';
+import type { UrlFilter } from '#lib/filterUrl.js';
 
 /** Quick filters plus the board's custom filter buttons (all AND'ed). */
 export function applyFilter(items: Item[], f: UrlFilter, space: SpaceDetail, me?: string): Item[] {

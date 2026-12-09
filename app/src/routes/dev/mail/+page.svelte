@@ -1,8 +1,8 @@
 <!-- Dev mail catcher: messages the `log` mail provider kept. The API answers only with DEV_MODE (404 otherwise). -->
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api, ApiRequestError } from '$lib/api';
-	import { toastError } from '$lib/toast.svelte';
+	import { api, ApiRequestError } from '#lib/api.js';
+	import { toastError } from '#lib/toast.svelte.js';
 
 	const qc = useQueryClient();
 	const q = createQuery(() => ({ queryKey: ['devMail'], queryFn: () => api('GET /dev/mail'), refetchInterval: 5000 }));

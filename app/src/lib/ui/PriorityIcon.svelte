@@ -1,7 +1,7 @@
 <!-- Priority: signal bars. The number of filled bars is the priority, so it reads without colour. -->
 <script lang="ts">
 	import type { Priority } from '@boardapp/shared';
-	import { priorityRole } from '$lib/board';
+	import { priorityRole } from '#lib/board.js';
 
 	let { priority, all, size = 16 }: { priority: Priority | undefined | null; all: Priority[]; size?: number } = $props();
 	const role = $derived(priority ? priorityRole(priority, all) : null);

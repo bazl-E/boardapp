@@ -2,10 +2,10 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { NO_RECIPIENTS, RULE_EVENTS, type RuleEvent, type RuleRecipients, type SpaceNotificationRules } from '@boardapp/shared/notifyRules';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { Lock } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();

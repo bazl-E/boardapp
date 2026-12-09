@@ -3,17 +3,17 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiRequestError, MOCK, mockSetSignedIn } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { isTyping, openCreate, ui } from '$lib/ui.svelte';
+	import { api, ApiRequestError, MOCK, mockSetSignedIn } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { isTyping, openCreate, ui } from '#lib/ui.svelte.js';
 	import TopBar from './TopBar.svelte';
 	import Toaster from './Toaster.svelte';
-	import CreateDialog from '$lib/item/CreateDialog.svelte';
+	import CreateDialog from '#lib/item/CreateDialog.svelte';
 	import ShortcutsDialog from './ShortcutsDialog.svelte';
 	import CommandPalette from './CommandPalette.svelte';
 	import { installChunkReload } from './chunkReload';
 	import { isSingleKeyShortcut, shortcuts } from './shortcuts.svelte';
-	import { toast } from '$lib/toast.svelte';
+	import { toast } from '#lib/toast.svelte.js';
 	import { WifiOff } from '@lucide/svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -35,7 +35,7 @@
 	});
 	$effect(() => {
 		// Email confirm and unsubscribe links work signed out (the signed token is the proof).
-		if (signedOut && !isSignIn && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replaceState: true });
+		if (signedOut && !isSignIn && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
 	});
 
 	// A lazy chunk of an older build failed to load: reload once (guarded against loops).

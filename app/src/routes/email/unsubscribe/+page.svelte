@@ -1,8 +1,8 @@
 <!-- Opened from an email's "Stop these emails" link. Works signed out; a button (not the page load) unsubscribes, so link scanners do not. -->
 <script lang="ts">
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { errorText } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { errorText } from '#lib/toast.svelte.js';
 
 	let phase = $state<'ask' | 'working' | 'done' | 'failed'>('ask');
 	let scope = $state('');

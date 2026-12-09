@@ -11,7 +11,7 @@ export interface ReportState {
 
 export const DEFAULT_RANGE: RangePreset = '30d';
 
-export function decodeState(sp: URLSearchParams): ReportState {
+export function decodeState(sp: Pick<URLSearchParams, 'get' | 'getAll'>): ReportState {
 	const r = sp.get('range') as RangePreset | null;
 	const range = RANGE_PRESETS.some((p) => p.id === r) ? r! : DEFAULT_RANGE;
 	const filters: ReportFilters = {};

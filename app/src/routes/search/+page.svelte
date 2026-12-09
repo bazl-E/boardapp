@@ -4,26 +4,26 @@
 	import { createQueries, createQuery } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { fetchSpace, qk } from '$lib/queries';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import { timeAgo } from '$lib/board';
-	import QueryInput from '$lib/query/QueryInput.svelte';
-	import { completionContext } from '$lib/query/context';
-	import SaveFilterDialog from '$lib/filters/SaveFilterDialog.svelte';
+	import { api } from '#lib/api.js';
+	import { fetchSpace, qk } from '#lib/queries.js';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import { timeAgo } from '#lib/board.js';
+	import QueryInput from '#lib/query/QueryInput.svelte';
+	import { completionContext } from '#lib/query/context.js';
+	import SaveFilterDialog from '#lib/filters/SaveFilterDialog.svelte';
 	import { Bookmark, ListFilter, Search, X } from '@lucide/svelte';
 	import { isFilterEmpty, makeItemFilter } from '@boardapp/shared';
-	import { FILTER_PARAMS, decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '$lib/filterUrl';
-	import FilterPopover from '$lib/filters/FilterPopover.svelte';
-	import BulkBar from '$lib/backlog/BulkBar.svelte';
-	import { toCsv } from '$lib/backlog/bulk';
-	import { compileMiniQuery } from '$lib/board';
+	import { FILTER_PARAMS, decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '#lib/filterUrl.js';
+	import FilterPopover from '#lib/filters/FilterPopover.svelte';
+	import BulkBar from '#lib/backlog/BulkBar.svelte';
+	import { toCsv } from '#lib/backlog/bulk.js';
+	import { compileMiniQuery } from '#lib/board.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Download } from '@lucide/svelte';
-	import { ui } from '$lib/ui.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import ArchivedDialog from '$lib/item/ArchivedDialog.svelte';
+	import { ui } from '#lib/ui.svelte.js';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import ArchivedDialog from '#lib/item/ArchivedDialog.svelte';
 
 	// Inventory 77: list view (one row per result) or detail view (results on the left, the picked item open on the right).
 	const view = $derived(page.url.searchParams.get('view') === 'detail' ? 'detail' : 'list');
@@ -32,14 +32,14 @@
 		const sp = new URLSearchParams(page.url.search);
 		if (v === 'detail') sp.set('view', 'detail');
 		else (sp.delete('view'), sp.delete('sel'));
-		goto(`/search?${sp}`, { keepFocus: true, noScroll: true, replaceState: true });
+		goto(`/search?${sp}`, { replace: true, reset: false });
 	}
 	function pick(key: string, e: MouseEvent) {
 		if (view !== 'detail' || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
 		e.preventDefault();
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('sel', key);
-		goto(`/search?${sp}`, { keepFocus: true, noScroll: true, replaceState: true });
+		goto(`/search?${sp}`, { replace: true, reset: false });
 	}
 
 	const q = $derived(page.url.searchParams.get('q') ?? '');
@@ -59,7 +59,7 @@
 	function patchSf(p: Partial<UrlFilter>) {
 		const sp = encodeFilter({ ...sf, ...p }, new URLSearchParams(page.url.search));
 		if (q) sp.set('q', q);
-		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true, noScroll: true, replaceState: true });
+		goto(`/search${sp.size ? '?' + sp : ''}`, { replace: true, reset: false });
 	}
 	const reporters = $derived.by(() => {
 		const m = new Map<string, NonNullable<NonNullable<typeof res.data>['results'][number]['item']['author']>>();
@@ -85,7 +85,7 @@
 	const setSf = (next: UrlFilter) => {
 		const sp = encodeFilter({ ...next, text: undefined }, new URLSearchParams(page.url.search));
 		if (q) sp.set('q', q);
-		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true, noScroll: true, replaceState: true });
+		goto(`/search${sp.size ? '?' + sp : ''}`, { replace: true, reset: false });
 	};
 
 	/* export the results as CSV (inventory 29) */
@@ -169,7 +169,7 @@
 		if (nextMode === 'basic') for (const p of FILTER_PARAMS) if (p !== 'q' && page.url.searchParams.get(p)) sp.set(p, page.url.searchParams.get(p)!);
 		if (nextQ.trim()) sp.set('q', nextQ.trim());
 		if (nextMode === 'query') sp.set('mode', 'query');
-		goto(`/search${sp.size ? '?' + sp : ''}`, { keepFocus: true });
+		goto(`/search${sp.size ? '?' + sp : ''}`, { reset: false });
 	}
 	function submit(e?: SubmitEvent) {
 		e?.preventDefault();

@@ -2,8 +2,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { errorText } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { errorText } from '#lib/toast.svelte.js';
 
 	let phase = $state<'working' | 'done' | 'failed'>('working');
 	let address = $state('');

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiRequestError, createApiClient, routes, SpaceDetail, Item, ItemDetail, Comment, Sprint } from '@boardapp/shared';
 import { z } from 'zod';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 function setup() {
 	const server = new MockServer();

@@ -2,10 +2,10 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
-	import { api, ApiRequestError, MOCK, signInUrl } from '$lib/api';
-	import { qk } from '$lib/queries';
+	import { api, ApiRequestError, MOCK, signInUrl } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
 	import { LogIn } from '@lucide/svelte';
-	import { safeNext as toSafeNext, signInError } from '$lib/safeNext';
+	import { safeNext as toSafeNext, signInError } from '#lib/safeNext.js';
 
 	const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 	const safeNext = typeof location !== 'undefined' ? toSafeNext(params.get('next'), location.origin) : '/spaces';
@@ -16,7 +16,8 @@
 		retry: (n: number, e: unknown) => !(e instanceof ApiRequestError && e.status === 401) && n < 2
 	}));
 	$effect(() => {
-		if (me.data) goto(safeNext, { replaceState: true });
+		// SvelteKit 3: goto rejects a path that matches no route, so fall back to the spaces list.
+		if (me.data) goto(safeNext, { replace: true }).catch(() => goto('/spaces', { replace: true }));
 	});
 </script>
 

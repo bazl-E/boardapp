@@ -1,7 +1,7 @@
 <!-- Space settings shell: a left settings navigation (a scrolling tab strip on phones) beside the page. -->
 <script lang="ts">
 	import { page } from '$app/state';
-	import { getSpaceCtx } from '$lib/ui.svelte';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
 	import { Bell, Columns3, FileUp, Flag, Info, ListChecks, Tag, Workflow, Zap } from '@lucide/svelte';
 
 	let { children } = $props();

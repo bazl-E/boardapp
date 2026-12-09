@@ -3,13 +3,13 @@
 <script lang="ts">
 	import type { Item, Priority } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { getSpaceCtx } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
-	import SettingsTabs from '$lib/settings/SettingsTabs.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
+	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from '@lucide/svelte';
 
 	const COLORS = ['GRAY', 'BLUE', 'GREEN', 'YELLOW', 'ORANGE', 'RED', 'PINK', 'PURPLE'] as const;

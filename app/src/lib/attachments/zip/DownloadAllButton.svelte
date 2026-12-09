@@ -8,8 +8,8 @@
 <script lang="ts">
 	import type { Attachment } from '@boardapp/shared/attachments';
 	import { Download, X } from '@lucide/svelte';
-	import { toast } from '$lib/toast.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import { toast } from '#lib/toast.svelte.js';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { buildZip, checkZipSize, saveBlob, zipFileName } from './index';
 
 	let { attachments, itemKey = undefined }: { attachments: Attachment[]; itemKey?: string } = $props();

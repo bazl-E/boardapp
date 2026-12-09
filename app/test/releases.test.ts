@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createApiClient, type Item, type StatusOption, type Version } from '@boardapp/shared';
 import { componentCounts, isOverdue, progressWidths, sortVersions, versionProgress } from '../src/lib/releases/progress';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 const statuses: StatusOption[] = [
 	{ id: 't', name: 'To Do', color: 'GRAY', category: 'todo' },

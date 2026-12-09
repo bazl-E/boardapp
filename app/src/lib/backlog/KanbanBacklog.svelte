@@ -7,12 +7,12 @@
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { afterItemIdFor, byPosition } from '$lib/board';
-	import { moveItem, positionBetween } from '$lib/item/actions';
-	import { dragTargets } from '$lib/board/drag';
-	import { toast } from '$lib/toast.svelte';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
+	import { afterItemIdFor, byPosition } from '#lib/board.js';
+	import { moveItem, positionBetween } from '#lib/item/actions.js';
+	import { dragTargets } from '#lib/board/drag.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 
 	let { sid, space, items, backlog, selected, canWrite, spaceKey }: { sid: string; space: SpaceDetail; items: Item[]; backlog: BoardColumn; selected: BoardColumn; canWrite: boolean; spaceKey: string } = $props();
 	const qc = useQueryClient();
@@ -65,7 +65,7 @@
 		e.preventDefault();
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 </script>
 

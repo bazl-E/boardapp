@@ -4,11 +4,11 @@
 	import type { User } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ThumbsUp, Users, X } from '@lucide/svelte';
-	import { api } from '$lib/api';
-	import { toastError } from '$lib/toast.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import { ui } from '$lib/ui.svelte';
+	import { api } from '#lib/api.js';
+	import { toastError } from '#lib/toast.svelte.js';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import { ui } from '#lib/ui.svelte.js';
 
 	let { sid, iid, canEdit, watching, members }: { sid: string; iid: string; canEdit: boolean; watching: boolean | undefined; members: User[] } = $props();
 	const qc = useQueryClient();

@@ -2,14 +2,14 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, MOCK, mockSetSignedIn } from '$lib/api';
-	import { qk } from '$lib/queries';
-	import { openCreate, ui } from '$lib/ui.svelte';
-	import { toastError } from '$lib/toast.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import NotificationBell from '$lib/notifications/Bell.svelte';
-	import { loadTheme, saveTheme, type Theme } from '$lib/theme';
+	import { api, MOCK, mockSetSignedIn } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
+	import { openCreate, ui } from '#lib/ui.svelte.js';
+	import { toastError } from '#lib/toast.svelte.js';
+	import Menu from '#lib/ui/Menu.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import NotificationBell from '#lib/notifications/Bell.svelte';
+	import { loadTheme, saveTheme, type Theme } from '#lib/theme.js';
 	import { ChevronDown, LayoutGrid, Menu as MenuIcon, Plus, Search } from '@lucide/svelte';
 
 	const qc = useQueryClient();

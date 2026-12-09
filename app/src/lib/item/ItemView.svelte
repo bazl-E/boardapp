@@ -1,28 +1,28 @@
 <!-- S13: one work item, laid out like Jira's work item view. Left: breadcrumb, summary, actions, description, children,
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { fmtDate, timeAgo } from '$lib/board';
-	import { newRequestId, qk, replaceItem } from '$lib/queries';
-	import { getSpaceCtx, isTyping, ui } from '$lib/ui.svelte';
-	import { toast, toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { fmtDate, timeAgo } from '#lib/board.js';
+	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { getSpaceCtx, isTyping, ui } from '#lib/ui.svelte.js';
+	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { patchItem, setField, usersFor } from './actions';
-	import { recordRecentView } from '$lib/foryou/recent';
+	import { recordRecentView } from '#lib/foryou/recent.js';
 	import { renderBody } from './attachmentHtml';
-	import AttachmentList from '$lib/attachments/AttachmentList.svelte';
-	import { mediaClicks } from '$lib/media/viewer.svelte';
-	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
-	import { attachmentsKey } from '$lib/attachments/upload';
-	import type { PasteUploadParams } from '$lib/attachments/pasteFiles';
-	import ShareMenu from '$lib/share/ShareMenu.svelte';
-	import { browsePath, browseUrl, commentAnchor, commentUrl, copyText } from '$lib/share/links';
-	import Modal from '$lib/ui/Modal.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
+	import AttachmentList from '#lib/attachments/AttachmentList.svelte';
+	import { mediaClicks } from '#lib/media/viewer.svelte.js';
+	import AttachmentDropzone from '#lib/attachments/AttachmentDropzone.svelte';
+	import { attachmentsKey } from '#lib/attachments/upload.js';
+	import type { PasteUploadParams } from '#lib/attachments/pasteFiles.js';
+	import ShareMenu from '#lib/share/ShareMenu.svelte';
+	import { browsePath, browseUrl, commentAnchor, commentUrl, copyText } from '#lib/share/links.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { goto } from '$app/navigation';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
@@ -40,12 +40,12 @@
 	import { parseRelLinks, parseWebLinks, stripWebLinks, withWebLinks, REL_KINDS, type RelKind, type RelLink } from './webLinks';
 	import { setRel } from './itemRels';
 	import type { SmartRef } from './smartLinks';
-	import TypeIcon from '$lib/ui/TypeIcon.svelte';
-	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
-	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import LabelPicker from '$lib/ui/LabelPicker.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '#lib/ui/PriorityIcon.svelte';
+	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import LabelPicker from '#lib/ui/LabelPicker.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
 	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Pin, PinOff, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();

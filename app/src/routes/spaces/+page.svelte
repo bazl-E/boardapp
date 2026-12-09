@@ -1,8 +1,8 @@
 <!-- S02: spaces list -->
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { qk } from '$lib/queries';
+	import { api } from '#lib/api.js';
+	import { qk } from '#lib/queries.js';
 	import { FolderKanban, Plus } from '@lucide/svelte';
 
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));

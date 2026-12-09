@@ -2,8 +2,8 @@
 <script lang="ts">
 	import type { CustomFilter } from '@boardapp/shared';
 	import { page } from '$app/state';
-	import { toggleIn, type UrlFilter } from '$lib/filterUrl';
-	import { getSpaceCtx } from '$lib/ui.svelte';
+	import { toggleIn, type UrlFilter } from '#lib/filterUrl.js';
+	import { getSpaceCtx } from '#lib/ui.svelte.js';
 	import { ChevronDown } from '@lucide/svelte';
 
 	let { f, patch, custom }: { f: UrlFilter; patch: (p: Partial<UrlFilter>) => void; custom: CustomFilter[] } = $props();

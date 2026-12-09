@@ -1,47 +1,47 @@
 <!-- S06: backlog. Sprint containers, the backlog, drag to plan and rank, multi-select with a bulk bar. -->
 <script lang="ts">
-	import { featureOn } from '$lib/settings/tabs';
+	import { featureOn } from '#lib/settings/tabs.js';
 	import type { BatchOp, Item, Sprint } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick, untrack } from 'svelte';
 	import { dndzone, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
-	import { DragHold, indexAtY } from '$lib/board/dragHold';
+	import { DragHold, indexAtY } from '#lib/board/dragHold.js';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { DRAG_MS, PIN_MS, addPin, applyPins, hitContainer, prefersReducedMotion, trackPointer, type Pin } from '$lib/board/drag';
+	import { DRAG_MS, PIN_MS, addPin, applyPins, hitContainer, prefersReducedMotion, trackPointer, type Pin } from '#lib/board/drag.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
-	import { addDays, afterItemIdFor, byPosition, fmtDate, sprintEnd, todayIso } from '$lib/board';
-	import { decodeFilter } from '$lib/filterUrl';
-	import { applyFilter } from '$lib/filters/apply';
-	import FilterBar from '$lib/filters/FilterBar.svelte';
-	import Row from '$lib/backlog/Row.svelte';
-	import KanbanBacklog from '$lib/backlog/KanbanBacklog.svelte';
-	import { kanbanSplit } from '$lib/board/kanban';
-	import BulkBar from '$lib/backlog/BulkBar.svelte';
-	import ContextMenu, { type CtxItem } from '$lib/board/ContextMenu.svelte';
-	import Avatar from '$lib/ui/Avatar.svelte';
-	import { ROW_FIELDS, loadBacklogView, saveBacklogView, sendToOps, workload, type BacklogView, type EditField, type RowField } from '$lib/backlog/bulk';
-	import { runBatch } from '$lib/batch';
-	import { encodeFilter, toggleIn } from '$lib/filterUrl';
-	import { toast } from '$lib/toast.svelte';
-	import ItemPanel from '$lib/item/ItemPanel.svelte';
-	import { stepItem } from '$lib/item/jk';
-	import { focusEstimate, stepList, viewKey, type ViewKey } from '$lib/board/keys';
-	import SprintDialog from '$lib/sprint/SprintDialog.svelte';
-	import CompleteSprintDialog from '$lib/sprint/CompleteSprintDialog.svelte';
-	import { afterSprintChange } from '$lib/sprint/refresh';
-	import { sprintDaysLeft } from '$lib/sprint/daysLeft';
-	import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '$lib/sprint/order';
-	import Menu from '$lib/ui/Menu.svelte';
-	import { confirmDialog } from '$lib/ui/confirm';
-	import { positionBetween } from '$lib/item/actions';
-	import { optimisticItem } from '$lib/optimistic';
-	import { newRequestId, qk, replaceItem } from '$lib/queries';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
-	import { toastError } from '$lib/toast.svelte';
+	import { api } from '#lib/api.js';
+	import { addDays, afterItemIdFor, byPosition, fmtDate, sprintEnd, todayIso } from '#lib/board.js';
+	import { decodeFilter } from '#lib/filterUrl.js';
+	import { applyFilter } from '#lib/filters/apply.js';
+	import FilterBar from '#lib/filters/FilterBar.svelte';
+	import Row from '#lib/backlog/Row.svelte';
+	import KanbanBacklog from '#lib/backlog/KanbanBacklog.svelte';
+	import { kanbanSplit } from '#lib/board/kanban.js';
+	import BulkBar from '#lib/backlog/BulkBar.svelte';
+	import ContextMenu, { type CtxItem } from '#lib/board/ContextMenu.svelte';
+	import Avatar from '#lib/ui/Avatar.svelte';
+	import { ROW_FIELDS, loadBacklogView, saveBacklogView, sendToOps, workload, type BacklogView, type EditField, type RowField } from '#lib/backlog/bulk.js';
+	import { runBatch } from '#lib/batch.js';
+	import { encodeFilter, toggleIn } from '#lib/filterUrl.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import ItemPanel from '#lib/item/ItemPanel.svelte';
+	import { stepItem } from '#lib/item/jk.js';
+	import { focusEstimate, stepList, viewKey, type ViewKey } from '#lib/board/keys.js';
+	import SprintDialog from '#lib/sprint/SprintDialog.svelte';
+	import CompleteSprintDialog from '#lib/sprint/CompleteSprintDialog.svelte';
+	import { afterSprintChange } from '#lib/sprint/refresh.js';
+	import { sprintDaysLeft } from '#lib/sprint/daysLeft.js';
+	import { completedSprints, moveFuture, scopeChangeWarning, sortOpenSprints } from '#lib/sprint/order.js';
+	import Menu from '#lib/ui/Menu.svelte';
+	import { confirmDialog } from '#lib/ui/confirm.js';
+	import { positionBetween } from '#lib/item/actions.js';
+	import { optimisticItem } from '#lib/optimistic.js';
+	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { getSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { toastError } from '#lib/toast.svelte.js';
 	import { ChevronDown, ChevronRight, Ellipsis, Plus, Settings2, TrendingUp } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -98,7 +98,7 @@
 		}
 		return out;
 	}
-	// A drop stays where it was dropped until the server's order has landed (see $lib/board/drag).
+	// A drop stays where it was dropped until the server's order has landed (see #lib/board/drag).
 	let pins = $state.raw<Pin[]>([]);
 	$effect(() => {
 		const next = applyPins(compute(), pins);
@@ -161,13 +161,13 @@
 		anchor = it.id;
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 	function closePanel() {
 		const sp = new URLSearchParams(page.url.search);
 		sp.delete('item');
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });
 	}
 
 	/* drag and drop */
@@ -484,7 +484,7 @@
 	function setFilter(p: Partial<typeof filter>) {
 		const sp = encodeFilter({ ...filter, ...p }, new URLSearchParams(page.url.search));
 		const qs = sp.toString();
-		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replaceState: true, keepFocus: true, noScroll: true });
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replace: true, reset: false });
 	}
 	const focusSprint = $derived(sprints.find((s) => s.state === 'active') ?? sprints[0]);
 	const focusItems = $derived(focusSprint ? scope.filter((i) => i.sprintId === focusSprint.id) : []);
@@ -582,7 +582,7 @@
 	function openIt(it: Item) {
 		const sp = new URLSearchParams(page.url.search);
 		sp.set('item', String(it.number));
-		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+		goto(`?${sp}`, { reset: false });
 	}
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selected.size && !panelItem) selected.clear();
@@ -707,7 +707,8 @@
 	{:else}
 		<div class="flex gap-3 max-md:flex-col">
 		{#if view.epicPanel || view.versionPanel}
-			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full" aria-label="Backlog panels">
+			<!-- Sticky, so the epic panel stays in view (and a drop target) while rows further down are dragged. -->
+			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full md:sticky md:top-0 md:self-start" aria-label="Backlog panels">
 				{#if view.epicPanel}
 					<section class="rounded-md border border-line p-2" aria-label="Epics">
 						<h2 class="px-1 pb-1 text-sm font-semibold">Epics</h2>

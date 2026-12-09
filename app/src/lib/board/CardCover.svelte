@@ -1,6 +1,6 @@
 <!-- A card's cover image: asks for the item's attachments only once the card is near the viewport. -->
 <script lang="ts">
-	import { api } from '$lib/api';
+	import { api } from '#lib/api.js';
 	import { cachedCover, loadCover, onCoverForgotten } from './covers';
 
 	let { iid }: { iid: string } = $props();

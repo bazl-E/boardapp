@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Modal from '$lib/ui/Modal.svelte';
-	import { ui } from '$lib/ui.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { ui } from '#lib/ui.svelte.js';
 	import { setShortcutsEnabled, shortcuts } from './shortcuts.svelte';
 
 	const rows: [string, string][] = [

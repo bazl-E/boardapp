@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient, type LiveHint } from '@boardapp/shared';
 import { createMockFetch } from '../src/lib/mock/fetch';
-import { MockServer } from '../src/lib/mock/server';
+import { MockServer } from '../src/lib/mock/mockServer';
 
 /** The contract requests (comments hint, item by number, positions, batch items, assignable, label colours) on the mock. */
 function setup() {

@@ -23,20 +23,20 @@
 	} from '@boardapp/shared/reports/aggregate';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { getSpaceCtx, ui } from '$lib/ui.svelte';
-	import { toastError } from '$lib/toast.svelte';
-	import { cachedHistory, forgetHistory, loadHistory } from '$lib/reports/history';
-	import { decodeState, encodeState, FILTER_LABELS, statusColors, type ReportState } from '$lib/reports/state';
+	import { getSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { toastError } from '#lib/toast.svelte.js';
+	import { cachedHistory, forgetHistory, loadHistory } from '#lib/reports/history.js';
+	import { decodeState, encodeState, FILTER_LABELS, statusColors, type ReportState } from '#lib/reports/state.js';
 	import { defaultBurndownSprint, sprintBurndown, type BurndownUnit } from '@boardapp/shared/reports/burndown';
 	import { workingDaysOf } from '@boardapp/shared/reports/workdays';
-	import BurndownChart from '$lib/reports/BurndownChart.svelte';
-	import Dashboards from '$lib/reports/Dashboards.svelte';
-	import { buildCsv, buildZip, download, EXPORTS, type ExportInput } from '$lib/reports/export';
-	import FilterChip from '$lib/reports/FilterChip.svelte';
-	import ChartCard from '$lib/reports/ChartCard.svelte';
-	import BarChart from '$lib/reports/BarChart.svelte';
-	import TimeChart from '$lib/reports/TimeChart.svelte';
-	import Menu from '$lib/ui/Menu.svelte';
+	import BurndownChart from '#lib/reports/BurndownChart.svelte';
+	import Dashboards from '#lib/reports/Dashboards.svelte';
+	import { buildCsv, buildZip, download, EXPORTS, type ExportInput } from '#lib/reports/export.js';
+	import FilterChip from '#lib/reports/FilterChip.svelte';
+	import ChartCard from '#lib/reports/ChartCard.svelte';
+	import BarChart from '#lib/reports/BarChart.svelte';
+	import TimeChart from '#lib/reports/TimeChart.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
 	import { Download, Printer, RefreshCw, RotateCcw } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
@@ -83,7 +83,7 @@
 	function setState(next: ReportState) {
 		const sp = encodeState(next);
 		pending = next;
-		void goto(sp.size ? `?${sp}` : page.url.pathname, { noScroll: true, keepFocus: true, replaceState: true }).finally(() => {
+		void goto(sp.size ? `?${sp}` : page.url.pathname, { replace: true, reset: false }).finally(() => {
 			if (pending === next) pending = null;
 		});
 	}
@@ -170,8 +170,8 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<h1 class="text-lg font-semibold">Reports</h1>
 		<nav class="no-print flex items-center gap-1" aria-label="Report views">
-			<a href="?" class="view-tab" aria-current={view === 'overview' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-noscroll>Overview</a>
-			<a href="?view=dashboards" class="view-tab" aria-current={view === 'dashboards' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-noscroll>Dashboards</a>
+			<a href="?" class="view-tab" aria-current={view === 'overview' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-reset="false">Overview</a>
+			<a href="?view=dashboards" class="view-tab" aria-current={view === 'dashboards' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-reset="false">Dashboards</a>
 		</nav>
 		{#if view === 'overview'}<span class="text-sm text-muted" data-testid="report-range">{fmtRange(range)}</span>{/if}
 		<div class="no-print ml-auto flex items-center gap-2" class:hidden={view !== 'overview'}>

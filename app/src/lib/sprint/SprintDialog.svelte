@@ -3,10 +3,10 @@
 	import type { Sprint } from '@boardapp/shared';
 	import { untrack } from 'svelte';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { api } from '$lib/api';
-	import { addDays, sprintEnd, todayIso } from '$lib/board';
-	import { errorText, toast } from '$lib/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { api } from '#lib/api.js';
+	import { addDays, sprintEnd, todayIso } from '#lib/board.js';
+	import { errorText, toast } from '#lib/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { sprintAction } from './refresh';
 
 	let { open = $bindable(false), sid, sprint, mode, itemCount = 0 }: { open?: boolean; sid: string; sprint: Sprint; mode: 'start' | 'edit'; itemCount?: number } = $props();

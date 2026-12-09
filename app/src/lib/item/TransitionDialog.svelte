@@ -2,7 +2,7 @@
      root layout; opened by askTransition() from changeStatus() and moveItem() (transition.ts, actions.ts). -->
 <script lang="ts">
 	import type { TransitionInput } from '@boardapp/shared/workflow';
-	import Modal from '$lib/ui/Modal.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 	import { finishTransition, transitionScreen } from './transitionScreen.svelte';
 
 	const ask = $derived(transitionScreen.ask);

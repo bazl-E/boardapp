@@ -66,11 +66,15 @@ Before this round, webhook automation acted with the space creator's most recent
 - Static assets (served by the assets layer without running the Worker): the same headers from `app/static/_headers`, now including **HSTS**. Browsers ignore HSTS on plain http, so local development is unaffected.
 - Issue and comment bodies are GitHub's sanitized `bodyHTML`; our own markdown preview is sanitized too.
 
-## 3. Dependency audit (2026-12-09)
+## 3. Dependency audit (updated 2026-12-10)
 
-`pnpm audit --prod` (what ships or builds the app): 5 findings, all in `@sveltejs/kit` 2.70.4 and its `cookie` 0.6.0: 1 high (DoS parsing remote-function `form` data), 1 moderate (`query.batch` collisions), 3 low. **Not exploitable here:** the app is a static single-page build (`adapter-static`); no SvelteKit server, remote functions, form actions or prerender cache runs anywhere. The fix is SvelteKit 3.1.1, a major upgrade; scheduled as a follow-up, not done under this deadline.
+**Now (2026-12-10, after the SvelteKit 3 upgrade):** `pnpm audit --prod` and `pnpm audit` (all, including dev tools) both report **no known vulnerabilities**: 0 critical, 0 high, 0 moderate, 0 low.
 
-`pnpm audit` (all, including dev tools): the rest are in test tooling only (`@cloudflare/vitest-pool-workers` > `miniflare` > `undici` 7.29.0, `ws` 8.21.0, `sharp` 0.35.2, and the pool's own `zod` 4.4.3). Nothing of these is deployed. They were upgraded anyway through `pnpm.overrides` in the root `package.json` (undici 7.30.2, ws 8.23.1, sharp 0.35.5, zod 4.6.7). After that, `pnpm audit` (all) shows only the same 5 SvelteKit findings as `--prod`: 0 critical, 1 high (not applicable, above).
+How it got there:
+- 2026-12-09: `pnpm audit --prod` showed 5 findings, all in `@sveltejs/kit` 2.70.4 and its `cookie` 0.6.0: 1 high (DoS parsing remote-function `form` data), 1 moderate (`query.batch` collisions), 3 low. They were not exploitable here (static `adapter-static` SPA, no SvelteKit server, remote functions, form actions or prerender cache), but the only fix was SvelteKit 3.
+- 2026-12-09: the dev-only findings in test tooling (`@cloudflare/vitest-pool-workers` > `miniflare` > `undici` 7.29.0, `ws` 8.21.0, `sharp` 0.35.2, the pool's own `zod` 4.4.3) were cleared with `pnpm.overrides` in the root `package.json` (undici 7.30.2, ws 8.23.1, sharp 0.35.5, zod 4.6.7). Keep those overrides.
+- 2026-12-10: upgraded to SvelteKit 3.5.2 (with Vite 8.4, `@sveltejs/vite-plugin-svelte` 7.3, `@sveltejs/adapter-static` 4.0, TypeScript 6.0.3), which removes the Kit 2 and `cookie` 0.6 findings. Details in build-log.md, "SvelteKit 3 upgrade".
+- The page CSP is unchanged by the upgrade: the same directives moved from `svelte.config.js` (`kit.csp`) to the `csp` option of `sveltekit()` in `app/vite.config.ts`; the built `index.html` still carries the meta policy with a hash for the inline bootstrap, and `app/static/_headers` is unchanged.
 
 ## 4. Remaining risks
 
@@ -79,7 +83,7 @@ Before this round, webhook automation acted with the space creator's most recent
 3. **Config lives in a README** any Project writer can edit on github.com: workflow rules and automation rules are app-side guidance, not access control. Access control is GitHub's.
 4. **Token theft from a running Worker** (a bad dependency in the Worker bundle) would expose decrypted tokens in memory. The Worker has only `hono` and `zod` at runtime; keep it that way.
 5. **SESSION_KEY rotation signs everyone out** (decrypt fails by design). There is no dual-key rotation.
-6. **SvelteKit 2 advisories** (above) are not exploitable in a static build but should be cleared with the SvelteKit 3 upgrade.
+6. **SvelteKit advisories:** cleared by the SvelteKit 3 upgrade (2026-12-10); `pnpm audit` is clean. Re-run it before each release.
 7. `SpaceRoom` sockets do not re-check GitHub access during a long-lived connection (known risk from the API worker). Hints carry ids only, so a person who loses access learns only that "something changed".
 
 ## 5. Before going live (checklist)
@@ -90,5 +94,5 @@ Before this round, webhook automation acted with the space creator's most recent
 - [ ] Add the `ratelimits` block to `wrangler.jsonc` (above) and confirm a 429 in a staging run.
 - [ ] Apply D1 migrations in production (`0003_automation_consent.sql` is new) before deploying this Worker.
 - [ ] Custom domain on https only; consider HSTS preload only after the domain is final (`includeSubDomains` already set).
-- [ ] Upgrade SvelteKit to 3.x and re-run `pnpm audit --prod` until it shows no high or critical findings.
+- [x] Upgrade SvelteKit to 3.x and re-run `pnpm audit --prod` until it shows no high or critical findings (done 2026-12-10: SvelteKit 3.5.2, no known vulnerabilities).
 - [ ] Cloudflare API tokens used for deploys scoped to Workers and D1 of this account only, kept out of the repo.

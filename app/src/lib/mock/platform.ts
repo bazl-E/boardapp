@@ -5,7 +5,7 @@ import { applyTemplate, BUILT_IN_TEMPLATES, MAX_TEMPLATES, templateFromSpace, ty
 import type { OrgWorkType } from '@boardapp/shared/orgTypes';
 import { dryRun, type AutomationRule } from '@boardapp/shared/automationRules';
 import type { Item, SpaceDetail } from '@boardapp/shared/domain';
-import { MockError, type MockServer } from './server';
+import { MockError, type MockServer } from './mockServer';
 import { ME } from './seed';
 
 type R = Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
