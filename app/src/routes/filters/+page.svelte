@@ -9,6 +9,7 @@
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '$lib/filters/saved';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import FilterSubscribeButton from '$lib/notifications/FilterSubscribeButton.svelte';
 	import { Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
 
 	const qc = useQueryClient();
@@ -178,6 +179,7 @@
 									<button class="icon-btn" aria-label={`Rename ${f.name}`} onclick={() => startRename(f)}><Pencil size={15} /></button>
 									<button class="icon-btn" aria-label={`Copy ${f.name}`} onclick={() => copyFilter(f)}><Copy size={15} /></button>
 									{#if shareable(f.query)}<button class="icon-btn" aria-label={`Share ${f.name}`} onclick={() => { sharing = f; shareTo = loaded[0]?.id ?? ''; shareOpen = true; }}><Share2 size={15} /></button>{/if}
+									<FilterSubscribeButton filter={f} />
 									<button class="icon-btn" aria-label={`Delete ${f.name}`} onclick={() => { deleting = f; confirmOpen = true; }}><Trash2 size={15} /></button>
 								</div>
 							</td>
