@@ -168,7 +168,8 @@
 	{:else if !list.length}
 		<p class="text-muted">No filter matches “{find}”.</p>
 	{:else}
-		<div class="overflow-x-auto rounded-md border border-line">
+		<!-- relative: the sr-only header labels are absolutely positioned and would otherwise widen the page on phones. -->
+		<div class="relative overflow-x-auto rounded-md border border-line">
 			<table class="w-full min-w-[560px] text-sm">
 				<thead class="bg-sunken text-left text-xs text-muted">
 					<tr><th class="w-10 px-3 py-2"><span class="sr-only">Star</span></th><th class="px-3 py-2">Name</th><th class="px-3 py-2">Kind</th><th class="px-3 py-2">Query</th><th class="w-24 px-3 py-2"><span class="sr-only">Actions</span></th></tr>
