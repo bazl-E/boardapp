@@ -274,6 +274,12 @@ export const routes = {
 	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
 	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
 	'GET /items/:iid/development': r({ params: Iid, response: Development }),
+	// Creates a branch linked to the issue (GitHub createLinkedBranch) from the repository's default branch.
+	'POST /items/:iid/branch': r({
+		params: Iid,
+		body: z.object({ name: z.string().min(1).max(200).regex(/^[\w./-]+$/) }),
+		response: z.object({ name: z.string(), repo: z.string(), url: z.string() })
+	}),
 	'DELETE /items/:iid/attachments/:id': r({ params: z.object({ iid: z.string(), id: z.string().regex(ATTACHMENT_FILE_RE) }), response: NoContent }),
 	// Streams the file (not JSON). Content-Type from the extension; inline for images and video, attachment otherwise.
 	'GET /attachments/:owner/:repo/:n/:file': r({

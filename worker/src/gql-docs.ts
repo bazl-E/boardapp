@@ -165,6 +165,10 @@ ${REF_F}`,
     ... on CrossReferencedEvent { willCloseTarget source { __typename ... on PullRequest { ...DevPR } } } } }
 } } }
 fragment DevPR on PullRequest { id number title url state isDraft repository { nameWithOwner } }`,
+	/** Create a branch from a work item: the issue's repository and its default branch head. */
+	BranchBase: `query BranchBase($id: ID!) { node(id: $id) { ... on Issue { id repository { id nameWithOwner url defaultBranchRef { name target { oid } } } } } }`,
+	CreateBranch: `mutation CreateBranch($issue: ID!, $oid: GitObjectID!, $name: String!, $repo: ID!) {
+  createLinkedBranch(input: { issueId: $issue, oid: $oid, name: $name, repositoryId: $repo }) { linkedBranch { ref { name } } } }`,
 	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
 
 	/* notifications (notify-hooks.ts): who to tell about an item */

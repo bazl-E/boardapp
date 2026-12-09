@@ -3,6 +3,7 @@
 <script lang="ts">
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { isFieldLabel, isFlagged } from '@boardapp/shared';
+	import { branchName } from '@boardapp/shared/branch';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '$lib/api';
 	import { fmtDate, timeAgo } from '$lib/board';
@@ -42,6 +43,30 @@
 	const componentsQ = createQuery(() => ({ queryKey: qk.components(sid), queryFn: () => api('GET /spaces/:sid/components', { params: { sid } }), staleTime: 300_000 }));
 	const devQ = createQuery(() => ({ queryKey: ['development', iid], queryFn: () => api('GET /items/:iid/development', { params: { iid } }), staleTime: 60_000 }));
 	let devOpen = $state(true);
+	/* Create a branch from this item (POST /items/:iid/branch), named KEY-123-short-summary by default. */
+	let branchOpen = $state(false);
+	let branchDraft = $state('');
+	let branchBusy = $state(false);
+	function startBranch() {
+		if (!it) return;
+		branchDraft = branchName(it.key, it.title);
+		branchOpen = true;
+	}
+	async function createBranch() {
+		const name = branchDraft.trim();
+		if (!name || branchBusy) return;
+		branchBusy = true;
+		try {
+			const b = await api('POST /items/:iid/branch', { params: { iid }, body: { name } });
+			branchOpen = false;
+			toast(`Branch ${b.name} created`);
+			devQ.refetch();
+		} catch (e) {
+			toastError(e);
+		} finally {
+			branchBusy = false;
+		}
+	}
 	const PR_STATE = { OPEN: ['Open', 'bg-success-subtle text-success-text'], MERGED: ['Merged', 'bg-info-subtle text-info-text'], CLOSED: ['Closed', 'bg-danger-subtle text-danger-text'] } as const;
 	const versionsQ = createQuery(() => ({ queryKey: qk.versions(sid), queryFn: () => api('GET /spaces/:sid/versions', { params: { sid } }), staleTime: 300_000 }));
 
@@ -881,9 +906,26 @@
 								{#if devQ.data.branches.length}
 									<ul class="flex flex-col gap-1" aria-label="Branches">
 										{#each devQ.data.branches as b (b.repo + b.name)}
-											<li class="flex items-center gap-2"><GitBranch size={14} class="shrink-0 text-muted" /><a href={b.url} target="_blank" rel="noopener noreferrer" class="truncate font-mono text-xs text-link hover:underline">{b.name}</a></li>
+											<li class="flex items-center gap-2">
+												<GitBranch size={14} class="shrink-0 text-muted" /><a href={b.url} target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-mono text-xs text-link hover:underline">{b.name}</a>
+												<button class="btn btn-subtle h-6 px-1.5" aria-label={`Copy branch name ${b.name}`} title="Copy branch name" onclick={async () => (await copyText(b.name)) && toast('Branch name copied')}><Copy size={12} /></button>
+											</li>
 										{/each}
 									</ul>
+								{/if}
+							{/if}
+							{#if canEdit && !devQ.isPending}
+								{#if branchOpen}
+									<form class="flex flex-col gap-1.5" onsubmit={(e) => (e.preventDefault(), createBranch())}>
+										<label class="field-label" for={`branch-${it.id}`}>Branch name (from the default branch)</label>
+										<input id={`branch-${it.id}`} class="input h-7 font-mono text-xs" bind:value={branchDraft} pattern="[\w./\-]+" maxlength="200" />
+										<span class="flex gap-1.5">
+											<button class="btn btn-primary h-7" type="submit" disabled={branchBusy || !branchDraft.trim()}>{branchBusy ? 'Creating…' : 'Create branch'}</button>
+											<button class="btn btn-subtle h-7" type="button" onclick={() => (branchOpen = false)}>Cancel</button>
+										</span>
+									</form>
+								{:else}
+									<button class="btn btn-subtle h-7 self-start" onclick={startBranch}><GitBranch size={14} /> Create branch</button>
 								{/if}
 							{/if}
 						</div>

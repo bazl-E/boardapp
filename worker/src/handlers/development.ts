@@ -1,7 +1,7 @@
 import type { Development } from '@boardapp/shared/api';
 import { DOCS } from '../gql-docs';
 import { gh } from '../ctx';
-import { notFound } from '../errors';
+import { invalid, notFound } from '../errors';
 import { implement } from '../routes';
 
 interface GhPR {
@@ -44,4 +44,25 @@ implement('GET /items/:iid/development', async (_c, { params, session }) => {
 	const d = await gh(session).graphql<{ node: DevNode | null }>(DOCS.Development, { id: params.iid });
 	if (!d.node || !('timelineItems' in d.node)) throw notFound('Item not found');
 	return toDevelopment(d.node);
+});
+
+interface BranchBase {
+	node: { id: string; repository: { id: string; nameWithOwner: string; url: string; defaultBranchRef: { name: string; target: { oid: string } | null } | null } } | null;
+}
+
+implement('POST /items/:iid/branch', async (_c, { params, body, session }) => {
+	const g = gh(session);
+	const b = await g.graphql<BranchBase>(DOCS.BranchBase, { id: params.iid });
+	const repo = b.node?.repository;
+	if (!b.node || !repo) throw notFound('Item not found');
+	const oid = repo.defaultBranchRef?.target?.oid;
+	if (!oid) throw invalid('The repository has no default branch yet. Push a first commit, then try again.');
+	const r = await g.graphql<{ createLinkedBranch: { linkedBranch: { ref: { name: string } | null } | null } | null }>(DOCS.CreateBranch, {
+		issue: b.node.id,
+		oid,
+		name: body.name,
+		repo: repo.id
+	});
+	const name = r.createLinkedBranch?.linkedBranch?.ref?.name ?? body.name;
+	return { name, repo: repo.nameWithOwner, url: `${repo.url}/tree/${name.split('/').map(encodeURIComponent).join('/')}` };
 });

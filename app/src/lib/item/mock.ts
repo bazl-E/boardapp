@@ -40,9 +40,21 @@ export function installItemMock(server: MockServer): void {
 		return server.toItem(s, it);
 	};
 
+	// Branches made with "Create branch" (POST /items/:iid/branch), per item id.
+	const made = new Map<string, { name: string; repo: string; url: string }[]>();
+	r['POST /items/:iid/branch'] = ({ params, body }) => {
+		const { it } = server.findItem(params.iid!);
+		const list = made.get(it.id) ?? [];
+		if (list.some((b) => b.name === body.name)) throw new MockError(422, 'github_error', 'A branch with that name already exists');
+		const b = { name: body.name as string, repo: it.repoName, url: `https://github.com/${it.repoName}/tree/${body.name}` };
+		made.set(it.id, [...list, b]);
+		return b;
+	};
+
 	r['GET /items/:iid/development'] = ({ params }) => {
 		const { it } = server.findItem(params.iid!);
-		if (it.key !== 'APP-7') return { pullRequests: [], branches: [] };
+		const own = made.get(it.id) ?? [];
+		if (it.key !== 'APP-7') return { pullRequests: [], branches: own };
 		const pr = (n: number, title: string, state: 'OPEN' | 'MERGED' | 'CLOSED', closes: boolean) => ({
 			id: `PR_${n}`,
 			number: n,
@@ -55,7 +67,7 @@ export function installItemMock(server: MockServer): void {
 		});
 		return {
 			pullRequests: [pr(41, 'Refresh the token before it expires', 'MERGED', true), pr(44, 'Log the redirect chain (APP-7)', 'OPEN', false)],
-			branches: [{ name: 'fix/APP-7-token-refresh', repo: it.repoName, url: `https://github.com/${it.repoName}/tree/fix/APP-7-token-refresh` }]
+			branches: [{ name: 'fix/APP-7-token-refresh', repo: it.repoName, url: `https://github.com/${it.repoName}/tree/fix/APP-7-token-refresh` }, ...own]
 		};
 	};
 

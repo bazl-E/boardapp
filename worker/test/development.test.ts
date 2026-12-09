@@ -50,3 +50,23 @@ describe('GET /items/:iid/development', () => {
 		expect((await call('/api/items/X_1/development', { cookie })).status).toBe(404);
 	});
 });
+
+describe('POST /items/:iid/branch', () => {
+	const base = (oid: string | null) => ({
+		node: { id: 'I_1', repository: { id: 'R_1', nameWithOwner: 'acme/app', url: 'https://github.com/acme/app', defaultBranchRef: oid ? { name: 'main', target: { oid } } : null } }
+	});
+	it('creates a linked branch from the default branch head', async () => {
+		const { cookie } = await signIn('dev-branch');
+		const gh = mockGitHub().graphql('BranchBase', base('abc123')).graphql('CreateBranch', { createLinkedBranch: { linkedBranch: { ref: { name: 'APP-1-fix-login' } } } });
+		const res = await call('/api/items/I_1/branch', { cookie, method: 'POST', body: JSON.stringify({ name: 'APP-1-fix-login' }) });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ name: 'APP-1-fix-login', repo: 'acme/app', url: 'https://github.com/acme/app/tree/APP-1-fix-login' });
+		expect(gh.gqlCalls('CreateBranch')[0]!.variables).toEqual({ issue: 'I_1', oid: 'abc123', name: 'APP-1-fix-login', repo: 'R_1' });
+	});
+	it('refuses an empty repository and bad names', async () => {
+		const { cookie } = await signIn('dev-branch-2');
+		mockGitHub().graphql('BranchBase', base(null));
+		expect((await call('/api/items/I_1/branch', { cookie, method: 'POST', body: JSON.stringify({ name: 'APP-1-x' }) })).status).toBe(400);
+		expect((await call('/api/items/I_1/branch', { cookie, method: 'POST', body: JSON.stringify({ name: 'bad name' }) })).status).toBe(400);
+	});
+});
