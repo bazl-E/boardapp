@@ -39,6 +39,7 @@
 
 <a
 	{href}
+	draggable="false"
 	onclick={onopen}
 	aria-label={aria}
 	class="relative flex min-h-16 flex-col gap-1.5 rounded-sm p-2 shadow-raised outline-offset-[-2px] motion-fast transition-colors

@@ -14,7 +14,7 @@ const json = (status: number, data: unknown) =>
 	new Response(data === null ? null : JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
 /** A `fetch` that answers `/api/...` from the in-memory MockServer, with a little latency. */
-export function createMockFetch(server: MockServer, opts: { latency?: number; base?: string } = {}): typeof fetch {
+export function createMockFetch(server: MockServer, opts: { latency?: number; base?: string; onMutate?: () => void } = {}): typeof fetch {
 	const base = opts.base ?? '/api';
 	const latency = opts.latency ?? 120;
 	return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -45,6 +45,7 @@ export function createMockFetch(server: MockServer, opts: { latency?: number; ba
 		}
 		try {
 			const data = handler({ params, query, body: parsed.data });
+			if (method !== 'GET') opts.onMutate?.();
 			return json(data === null ? 204 : 200, data);
 		} catch (e) {
 			if (e instanceof MockError) return json(e.status, { error: { code: e.code, message: e.message, retryAfter: e.retryAfter } });

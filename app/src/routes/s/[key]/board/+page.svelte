@@ -2,6 +2,7 @@
 <script lang="ts">
 	import type { Item } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import { tick } from 'svelte';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -42,6 +43,14 @@
 	$effect(() => {
 		const next = groupByColumn(visible, columns);
 		if (!dragging) cols = next;
+	});
+	// svelte-dnd-action wires its listeners on the zone's children when its options change, which runs
+	// before Svelte renders new cards. Re-run it once the DOM has caught up.
+	let rendered = $state(0);
+	$effect(() => {
+		void cols;
+		void zones;
+		tick().then(() => rendered++);
 	});
 
 	const selectedN = $derived(page.url.searchParams.get('item'));
@@ -178,7 +187,7 @@
 					<header
 						class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
 					>
-						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold uppercase tracking-wide">
+						<h2 id={`col-${ci}`} class="truncate text-xs font-semibold">
 							{col.name}
 							<span class="sr-only">, {counts[ci]} items{wip === 'over' ? `, over the limit of ${col.max}` : wip === 'under' ? `, under the minimum of ${col.min}` : ''}</span>
 						</h2>
@@ -195,7 +204,7 @@
 							{#each col.statuses as st (st)}
 								<div
 									class="zone flex min-h-14 flex-col items-center justify-center rounded-sm border border-dashed border-line p-1"
-									use:dndzone={{ items: zones[st] ?? [], type: 'card', flipDurationMs: 0, dropTargetClasses: ['zone-over'], dropTargetStyle: {} }}
+									use:dndzone={{ items: zones[st] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 0 : 1, dropTargetClasses: ['zone-over'], dropTargetStyle: {} }}
 									onconsider={(e) => zoneConsider(st, e)}
 									onfinalize={(e) => zoneFinalize(st, e)}
 								>
@@ -208,7 +217,7 @@
 
 					<div
 						class="flex min-h-16 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2"
-						use:dndzone={{ items: cols[ci] ?? [], type: 'card', flipDurationMs: 150, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
+						use:dndzone={{ items: cols[ci] ?? [], type: 'card', flipDurationMs: rendered >= 0 ? 150 : 0, dragDisabled: !ctx.canWrite, dropTargetClasses: ['col-over'], dropTargetStyle: {} }}
 						onconsider={(e) => consider(ci, e)}
 						onfinalize={(e) => finalize(ci, e)}
 					>

@@ -68,6 +68,22 @@ export class MockServer {
 		});
 	}
 
+	/** Plain data, so the mock can survive a page reload (sessionStorage). */
+	snapshot(): string {
+		return JSON.stringify({ seq, signedIn: this.signedIn, spaces: [...this.spaces.entries()] });
+	}
+	restore(json: string): boolean {
+		try {
+			const d = JSON.parse(json) as { seq: number; spaces: [string, SpaceState][] };
+			if (!Array.isArray(d.spaces) || !d.spaces.length) return false;
+			this.spaces = new Map(d.spaces);
+			seq = Math.max(seq, d.seq ?? 0);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
 	emit(sid: string, hint: LiveHint) {
 		for (const l of this.listeners) l(sid, hint);
 	}

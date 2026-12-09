@@ -6,12 +6,15 @@ import { MockServer } from './mock/server';
  * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
  * `?mock=0` turns it off). Everything then talks to an in-memory MockServer instead of `/api`.
  */
+const MOCK_DB = 'boardapp-mock-db';
+
 function mockFlag(): boolean {
 	if (import.meta.env.VITE_MOCK === '1') return true;
 	if (typeof location === 'undefined') return false;
 	const q = new URLSearchParams(location.search).get('mock');
 	try {
-		if (q === '1') sessionStorage.setItem('boardapp-mock', '1');
+		if (q === '1' || q === 'reset') sessionStorage.setItem('boardapp-mock', '1');
+		if (q === 'reset') sessionStorage.removeItem(MOCK_DB);
 		if (q === '0') sessionStorage.removeItem('boardapp-mock');
 		return sessionStorage.getItem('boardapp-mock') === '1';
 	} catch {
@@ -27,6 +30,8 @@ if (mockServer && typeof window !== 'undefined') {
 	(window as unknown as { __mock: MockServer }).__mock = mockServer;
 	try {
 		if (sessionStorage.getItem('boardapp-mock-signed-out') === '1') mockServer.signedIn = false;
+		const saved = sessionStorage.getItem(MOCK_DB);
+		if (saved) mockServer.restore(saved);
 	} catch {
 		/* storage blocked */
 	}
@@ -39,7 +44,16 @@ const realFetch: typeof fetch = (input, init) => fetch(input, { ...init, credent
  * Base `/api`, cookies included, `X-Boardapp: 1` on every mutating request (added by the shared client).
  * Errors throw `ApiRequestError` (status, code, message, retryAfter).
  */
-export const api = createApiClient(mockServer ? createMockFetch(mockServer) : realFetch, { base: '/api' });
+export const api = createApiClient(mockServer ? createMockFetch(mockServer, { onMutate: saveMock }) : realFetch, { base: '/api' });
+
+/** Mock data survives reloads within the tab. `?mock=reset` starts again from the seed. */
+function saveMock() {
+	try {
+		if (mockServer) sessionStorage.setItem(MOCK_DB, mockServer.snapshot());
+	} catch {
+		/* storage full or blocked: the mock just resets on reload */
+	}
+}
 
 /** Where the sign-in button goes. In mock mode it signs in locally. */
 export function signInUrl(next: string): string {
