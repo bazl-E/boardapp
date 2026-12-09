@@ -1,0 +1,359 @@
+<!-- S16: list view. A table of the space's items with a column chooser, sorting, inline edits and bulk actions. -->
+<script lang="ts">
+	import type { Item } from '@boardapp/shared';
+	import { isFlagged } from '@boardapp/shared';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api } from '$lib/api';
+	import { fmtDate, timeAgo } from '$lib/board';
+	import { decodeFilter } from '$lib/filterUrl';
+	import { applyFilter } from '$lib/filters/apply';
+	import FilterBar from '$lib/filters/FilterBar.svelte';
+	import BulkBar from '$lib/backlog/BulkBar.svelte';
+	import ItemPanel from '$lib/item/ItemPanel.svelte';
+	import { patchItem, setField, usersFor } from '$lib/item/actions';
+	import { COLUMNS, encodeSort, loadColumns, makeComparator, nextSort, parseSort, rangeIds, toggleColumn, type ColumnId } from '$lib/list/columns';
+	import { qk } from '$lib/queries';
+	import { getSpaceCtx, openCreate, ui } from '$lib/ui.svelte';
+	import Menu from '$lib/ui/Menu.svelte';
+	import TypeIcon from '$lib/ui/TypeIcon.svelte';
+	import PriorityIcon from '$lib/ui/PriorityIcon.svelte';
+	import StatusLozenge from '$lib/ui/StatusLozenge.svelte';
+	import Avatar from '$lib/ui/Avatar.svelte';
+	import LabelChip from '$lib/ui/LabelChip.svelte';
+	import { ArrowDown, ArrowUp, Columns3, Flag, Plus } from '@lucide/svelte';
+
+	const ctx = getSpaceCtx();
+	const qc = useQueryClient();
+	const space = $derived(ctx.space!);
+	const me = $derived(ui.me?.user.login);
+	const filter = $derived(decodeFilter(page.url.searchParams));
+	const sort = $derived(parseSort(page.url.searchParams.get('sort')));
+	const all = $derived(ctx.items ?? []);
+	const titles = $derived(new Map(all.map((i) => [i.id, i.title])));
+	const rows = $derived(applyFilter(all, filter, space, me).sort(makeComparator(sort, space, titles)));
+
+	const membersQ = createQuery(() => ({
+		queryKey: qk.members(ctx.sid ?? ''),
+		queryFn: () => api('GET /spaces/:sid/members', { params: { sid: ctx.sid! }, query: {} }),
+		enabled: !!ctx.sid,
+		staleTime: 300_000
+	}));
+	const members = $derived(membersQ.data?.users ?? []);
+	const people = $derived([...new Map(all.flatMap((i) => i.assignees).map((a) => [a.login, a])).values()]);
+
+	/* columns, saved per space */
+	const storeKey = $derived(`boardapp.list.columns.${ctx.key}`);
+	let cols = $state<ColumnId[]>(loadColumns(null));
+	$effect(() => {
+		let raw: string | null = null;
+		try {
+			raw = localStorage.getItem(storeKey);
+		} catch {
+			/* storage blocked: use the defaults */
+		}
+		cols = loadColumns(raw);
+	});
+	function toggleCol(id: ColumnId) {
+		cols = toggleColumn(cols, id);
+		try {
+			localStorage.setItem(storeKey, JSON.stringify(cols));
+		} catch {
+			/* not saved, still applied for this visit */
+		}
+	}
+	const shown = $derived(COLUMNS.filter((c) => cols.includes(c.id)));
+
+	function setSort(col: ColumnId) {
+		const sp = new URLSearchParams(page.url.search);
+		const next = encodeSort(nextSort(sort, col));
+		if (next) sp.set('sort', next);
+		else sp.delete('sort');
+		goto(`?${sp}`, { noScroll: true, keepFocus: true, replaceState: true });
+	}
+
+	/* selection */
+	const selected = new SvelteSet<string>();
+	let anchor: string | null = null;
+	const allSelected = $derived(rows.length > 0 && rows.every((r) => selected.has(r.id)));
+	function onCheck(it: Item, e: MouseEvent) {
+		if (e.shiftKey && anchor) {
+			const ids = rangeIds(rows.map((r) => r.id), anchor, it.id);
+			const on = !selected.has(it.id);
+			for (const id of ids) on ? selected.add(id) : selected.delete(id);
+		} else if (selected.has(it.id)) selected.delete(it.id);
+		else selected.add(it.id);
+		anchor = it.id;
+	}
+	function toggleAll() {
+		if (allSelected) selected.clear();
+		else for (const r of rows) selected.add(r.id);
+	}
+	// Drop selected ids that the filter hides or that were deleted.
+	$effect(() => {
+		const ids = new Set(rows.map((r) => r.id));
+		for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+	});
+
+	/* side panel */
+	const selectedN = $derived(page.url.searchParams.get('item'));
+	const panelItem = $derived(selectedN ? all.find((i) => String(i.number) === selectedN) : undefined);
+	function openItem(it: Item, e: MouseEvent) {
+		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		e.preventDefault();
+		const sp = new URLSearchParams(page.url.search);
+		sp.set('item', String(it.number));
+		goto(`?${sp}`, { noScroll: true, keepFocus: true });
+	}
+	function closePanel() {
+		const sp = new URLSearchParams(page.url.search);
+		sp.delete('item');
+		const qs = sp.toString();
+		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { noScroll: true, keepFocus: true });
+	}
+
+	/* inline edit */
+	const EDITABLE: ColumnId[] = ['status', 'priority', 'assignee', 'points'];
+	let editing = $state<{ id: string; col: ColumnId } | null>(null);
+	let pointsDraft = $state('');
+	function startEdit(it: Item, col: ColumnId) {
+		if (!ctx.canWrite || !EDITABLE.includes(col)) return;
+		editing = { id: it.id, col };
+		if (col === 'points') pointsDraft = it.points == null ? '' : String(it.points);
+		tick().then(() => (document.querySelector('[data-editor]') as HTMLElement | null)?.focus());
+	}
+	function stopEdit(refocus = true) {
+		const e = editing;
+		editing = null;
+		if (refocus && e) tick().then(() => (document.querySelector(`[data-cell="${e.id}:${e.col}"]`) as HTMLElement | null)?.focus());
+	}
+	function save(it: Item, col: ColumnId, value: string) {
+		if (!ctx.sid) return;
+		const sid = ctx.sid;
+		stopEdit();
+		if (col === 'status' && value && value !== it.statusId) setField(qc, sid, it, { field: 'status', value });
+		else if (col === 'priority' && (value || null) !== it.priorityId) setField(qc, sid, it, { field: 'priority', value: value || null });
+		else if (col === 'assignee') {
+			const logins = value ? [value] : [];
+			if ((it.assignees[0]?.login ?? '') !== value || it.assignees.length > 1) patchItem(qc, sid, it, { assignees: logins }, { assignees: usersFor(logins, [...members, ...people]) });
+		} else if (col === 'points') {
+			const t = value.trim();
+			const n = t === '' ? null : Number(t);
+			if (n !== null && (!Number.isFinite(n) || n < 0)) return;
+			if (n !== it.points) setField(qc, sid, it, { field: 'points', value: n });
+		}
+	}
+
+	/* keyboard: arrows move between cells, Enter edits */
+	function onCellKey(e: KeyboardEvent, r: number, c: number, it: Item, col: ColumnId) {
+		if (editing) return;
+		const go = (rr: number, cc: number) => {
+			const el = document.querySelector(`[data-pos="${rr}:${cc}"]`) as HTMLElement | null;
+			if (el) {
+				e.preventDefault();
+				el.focus();
+			}
+		};
+		if (e.key === 'ArrowDown') go(r + 1, c);
+		else if (e.key === 'ArrowUp') go(r - 1, c);
+		else if (e.key === 'ArrowRight') go(r, c + 1);
+		else if (e.key === 'ArrowLeft') go(r, c - 1);
+		else if (e.key === 'Enter' || e.key === 'F2') {
+			if (EDITABLE.includes(col) && ctx.canWrite) {
+				e.preventDefault();
+				startEdit(it, col);
+			} else if (col === 'key' || col === 'title') {
+				e.preventDefault();
+				const sp = new URLSearchParams(page.url.search);
+				sp.set('item', String(it.number));
+				goto(`?${sp}`, { noScroll: true, keepFocus: true });
+			}
+		} else if (e.key === ' ' && e.target === e.currentTarget) {
+			e.preventDefault();
+			selected.has(it.id) ? selected.delete(it.id) : selected.add(it.id);
+			anchor = it.id;
+		}
+	}
+
+	const visibleLabels = (it: Item) => it.labels.filter((l) => l.name !== 'flagged' && !l.name.startsWith('component:'));
+	const ariaSort = (col: ColumnId) => (sort?.col === col ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+	function onKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && selected.size && !panelItem && !editing) selected.clear();
+	}
+</script>
+
+<svelte:window onkeydown={onKey} />
+<svelte:head><title>List · {space.name} · boardapp</title></svelte:head>
+
+<div class="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-3 pb-4 max-sm:px-2">
+	<nav class="text-sm text-muted" aria-label="Breadcrumb"><a href="/spaces" class="hover:underline">Spaces</a> / <span>{space.name}</span></nav>
+	<div class="flex items-center gap-2">
+		<h1 class="text-xl">List</h1>
+		<span class="ml-auto"></span>
+		<Menu label="Choose columns" align="right" triggerClass="btn btn-secondary btn-sm" width="w-52">
+			{#snippet trigger()}<Columns3 size={14} /> Columns{/snippet}
+			{#snippet children()}
+				{#each COLUMNS as c (c.id)}
+					<label class="menu-item flex items-center gap-2 {c.required ? 'opacity-60' : ''}">
+						<input type="checkbox" checked={cols.includes(c.id)} disabled={c.required} onchange={() => toggleCol(c.id)} />
+						{c.label}
+					</label>
+				{/each}
+			{/snippet}
+		</Menu>
+	</div>
+	<FilterBar {space} items={all} shown={rows.length} showSprints />
+
+	{#if ctx.itemsLoading}
+		<div class="flex flex-col gap-1" aria-busy="true">{#each [1, 2, 3, 4, 5, 6] as i (i)}<div class="skeleton h-9"></div>{/each}</div>
+	{:else if ctx.itemsError}
+		<div class="rounded-md border border-line p-6">
+			<p class="mb-3">We could not load the items. {(ctx.itemsError as Error).message}</p>
+			<button class="btn btn-secondary" onclick={() => ctx.refetchItems()}>Try again</button>
+		</div>
+	{:else if all.length === 0}
+		<div class="rounded-md border border-line p-8 text-center">
+			<h2 class="mb-1 text-lg">No items to list</h2>
+			<p class="mb-4 text-muted">Items from this space's repositories show up here.</p>
+			{#if ctx.canWrite}<button class="btn btn-primary" onclick={() => openCreate()}><Plus size={14} /> Create item</button>{/if}
+		</div>
+	{:else}
+		<div class="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-line bg-raised">
+			<table class="w-full border-collapse text-sm" role="grid" aria-label="Work items" aria-rowcount={rows.length + 1}>
+				<thead>
+					<tr class="h-9">
+						<th class="sticky top-0 z-[2] w-9 border-b border-line bg-surface px-2 text-left">
+							<input type="checkbox" aria-label="Select all shown items" checked={allSelected} indeterminate={selected.size > 0 && !allSelected} onchange={toggleAll} />
+						</th>
+						{#each shown as c (c.id)}
+							<th
+								class="sticky top-0 z-[2] border-b border-line bg-surface px-2 text-left text-xs font-semibold whitespace-nowrap text-muted {c.id === 'key' ? 'left-9 z-[3]' : ''}"
+								aria-sort={ariaSort(c.id)}
+								scope="col"
+							>
+								<button class="flex items-center gap-1 rounded-xs hover:text-fg" onclick={() => setSort(c.id)}>
+									{c.label}
+									{#if sort?.col === c.id}{#if sort.dir === 'asc'}<ArrowUp size={12} />{:else}<ArrowDown size={12} />{/if}{/if}
+								</button>
+							</th>
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each rows as it, r (it.id)}
+						{@const sel = selected.has(it.id)}
+						<tr
+							class="h-10 border-b border-line last:border-b-0 {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
+							aria-selected={sel}
+							title={ctx.flashes.get(it.id) ? `Updated by ${ctx.flashes.get(it.id)}` : undefined}
+						>
+							<td class="px-2">
+								<input type="checkbox" aria-label={`Select ${it.key}`} checked={sel} onclick={(e) => onCheck(it, e)} />
+							</td>
+							{#each shown as c, ci (c.id)}
+								{@const isEditing = editing?.id === it.id && editing.col === c.id}
+								<td
+									class="px-2 whitespace-nowrap outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-focus {c.id === 'key' ? 'sticky left-9 z-[1] ' + (sel ? 'bg-selected' : 'bg-raised') : ''} {c.id === 'title' ? 'max-w-[28rem] min-w-48' : ''} {EDITABLE.includes(c.id) && ctx.canWrite ? 'cursor-pointer' : ''}"
+									tabindex={r === 0 && ci === 0 ? 0 : -1}
+									data-pos={`${r}:${ci}`}
+									data-cell={`${it.id}:${c.id}`}
+									onkeydown={(e) => onCellKey(e, r, ci, it, c.id)}
+									ondblclick={() => startEdit(it, c.id)}
+								>
+									{#if c.id === 'key'}
+										<a href={`/s/${ctx.key}/item/${it.number}`} tabindex="-1" class="font-mono text-xs text-link hover:underline {it.state === 'CLOSED' ? 'line-through' : ''}" onclick={(e) => openItem(it, e)}>{it.key}</a>
+									{:else if c.id === 'type'}
+										<span class="flex items-center gap-1"><TypeIcon type={it.type} /><span class="max-md:hidden">{it.type ?? ''}</span></span>
+									{:else if c.id === 'title'}
+										<span class="flex min-w-0 items-center gap-1">
+											{#if isFlagged(it)}<Flag size={12} class="shrink-0 fill-current text-flagged-icon" aria-label="Flagged" />{/if}
+											<a href={`/s/${ctx.key}/item/${it.number}`} tabindex="-1" class="truncate hover:underline" onclick={(e) => openItem(it, e)}>{it.title}</a>
+										</span>
+									{:else if c.id === 'status'}
+										{#if isEditing}
+											<select data-editor class="input h-7 py-0" aria-label={`Status of ${it.key}`} value={it.statusId ?? ''} onchange={(e) => save(it, 'status', e.currentTarget.value)} onblur={() => stopEdit(false)} onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), stopEdit())}>
+												{#each space.statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+											</select>
+										{:else}
+											<button class="rounded-xs" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change status of ${it.key}`} onclick={() => startEdit(it, 'status')}>
+												<StatusLozenge status={space.statuses.find((s) => s.id === it.statusId)} />
+											</button>
+										{/if}
+									{:else if c.id === 'priority'}
+										{#if isEditing}
+											<select data-editor class="input h-7 py-0" aria-label={`Priority of ${it.key}`} value={it.priorityId ?? ''} onchange={(e) => save(it, 'priority', e.currentTarget.value)} onblur={() => stopEdit(false)} onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), stopEdit())}>
+												<option value="">None</option>
+												{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+											</select>
+										{:else}
+											{@const p = space.priorities.find((x) => x.id === it.priorityId)}
+											<button class="flex items-center gap-1 rounded-xs" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change priority of ${it.key}`} onclick={() => startEdit(it, 'priority')}>
+												<PriorityIcon priority={p} all={space.priorities} /><span class="max-md:hidden">{p?.name ?? ''}</span>
+											</button>
+										{/if}
+									{:else if c.id === 'assignee'}
+										{#if isEditing}
+											<select data-editor class="input h-7 py-0" aria-label={`Assignee of ${it.key}`} value={it.assignees[0]?.login ?? ''} onchange={(e) => save(it, 'assignee', e.currentTarget.value)} onblur={() => stopEdit(false)} onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), stopEdit())}>
+												<option value="">Unassigned</option>
+												{#each [...new Map([...members.filter((m) => m.assignable !== false), ...people].map((u) => [u.login, u])).values()] as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
+											</select>
+										{:else}
+											<button class="flex items-center gap-1.5 rounded-xs" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change assignee of ${it.key}`} onclick={() => startEdit(it, 'assignee')}>
+												{#if it.assignees[0]}<Avatar user={it.assignees[0]} size={20} /><span class="max-md:hidden">{it.assignees[0].name ?? it.assignees[0].login}</span>{#if it.assignees.length > 1}<span class="text-xs text-muted">+{it.assignees.length - 1}</span>{/if}{:else}<span class="text-muted">Unassigned</span>{/if}
+											</button>
+										{/if}
+									{:else if c.id === 'points'}
+										{#if isEditing}
+											<input
+												data-editor
+												class="input h-7 w-16 py-0"
+												type="number"
+												min="0"
+												step="any"
+												inputmode="decimal"
+												aria-label={`Points for ${it.key}`}
+												bind:value={pointsDraft}
+												onkeydown={(e) => {
+													if (e.key === 'Enter') save(it, 'points', String(pointsDraft ?? ''));
+													else if (e.key === 'Escape') (e.stopPropagation(), stopEdit());
+												}}
+												onblur={() => stopEdit(false)}
+											/>
+										{:else}
+											<button class="min-w-8 rounded-xs text-left tabular-nums" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change points for ${it.key}`} onclick={() => startEdit(it, 'points')}>{it.points ?? ''}{#if it.points == null && ctx.canWrite}<span class="text-subtle">-</span>{/if}</button>
+										{/if}
+									{:else if c.id === 'sprint'}
+										{space.sprints.find((s) => s.id === it.sprintId)?.title ?? ''}
+									{:else if c.id === 'labels'}
+										<span class="flex gap-1">{#each visibleLabels(it).slice(0, 3) as l (l.name)}<LabelChip label={l} />{/each}{#if visibleLabels(it).length > 3}<span class="text-xs text-muted">+{visibleLabels(it).length - 3}</span>{/if}</span>
+									{:else if c.id === 'due'}
+										<span class={it.dueDate && it.state === 'OPEN' && it.dueDate < new Date().toISOString().slice(0, 10) ? 'text-danger-text' : ''}>{fmtDate(it.dueDate)}</span>
+									{:else if c.id === 'updated'}
+										<span class="text-muted" title={new Date(it.updatedAt).toLocaleString()}>{timeAgo(it.updatedAt)}</span>
+									{:else if c.id === 'parent'}
+										<span class="block max-w-48 truncate">{it.parentId ? (titles.get(it.parentId) ?? '') : ''}</span>
+									{:else if c.id === 'fixVersion'}
+										{it.milestone ?? ''}
+									{/if}
+								</td>
+							{/each}
+						</tr>
+					{:else}
+						<tr><td colspan={shown.length + 1} class="p-8 text-center text-muted">No items match these filters.</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+</div>
+
+{#if ctx.sid}
+	<BulkBar sid={ctx.sid} {space} {selected} {people} />
+{/if}
+
+{#if panelItem && ctx.sid}
+	<ItemPanel sid={ctx.sid} item={panelItem} onclose={closePanel} />
+{/if}

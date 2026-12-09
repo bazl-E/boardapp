@@ -9,7 +9,7 @@
 	import { connectLive, type LiveStatus } from '$lib/live';
 	import { setSpaceCtx, ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, X } from '@lucide/svelte';
+	import { ChevronsLeft, ChevronsRight, Columns3, Eye, ListTodo, Settings, Table2, X } from '@lucide/svelte';
 
 	let { children } = $props();
 	const qc = useQueryClient();
@@ -70,6 +70,8 @@
 				for (const id of h.ids) flashes.set(id, h.by);
 				setTimeout(() => h.ids.forEach((id) => flashes.delete(id)), 2500);
 			}
+		} else if (h.t === 'comments') {
+			qc.invalidateQueries({ queryKey: qk.comments(h.itemId) });
 		} else if (h.t === 'config') {
 			qc.invalidateQueries({ queryKey: qk.space(sid) });
 			if (h.by !== ui.me?.user.login) toast(`${h.by} changed the space settings`);
@@ -87,6 +89,7 @@
 	const nav = $derived([
 		{ href: `/s/${key}/board`, label: 'Board', I: Columns3 },
 		{ href: `/s/${key}/backlog`, label: 'Backlog', I: ListTodo },
+		{ href: `/s/${key}/list`, label: 'List', I: Table2 },
 		{ href: `/s/${key}/settings/board`, label: 'Board settings', I: Settings }
 	]);
 	$effect(() => {
