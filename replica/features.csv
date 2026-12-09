@@ -119,3 +119,91 @@ Permission and notification schemes,admin,could,yes,skip,GitHub repo roles repla
 Automation rules,automation,could,yes,skip,not board or issue management; maybe later
 Marketplace apps and Confluence / Bitbucket integration,integrations,could,yes,skip,the original's partner ecosystem
 Atlassian AI features,ai,could,yes,skip,owned by the original
+Edit space details (name / key / avatar / description),settings,should,yes,partial,space name set at create; missing: settings page to edit; key change only rewrites the prefix (GitHub numbers stay)
+Delete or archive a space,settings,should,yes,no,remove our space config and keep the GitHub Project and issues; no DELETE /spaces route today
+Copy an existing board,boards,could,yes,no,duplicate board config (columns / swimlanes / quick filters / card layout) into another space
+Edit the board query (which items a board shows),board settings,could,yes,no,query stored on the board config and evaluated with shared/src/query; pairs with Board created from a saved filter
+Kanban sub-filter: hide done items older than N days,board,should,yes,no,check closedAt of Done-category items; board config field
+Estimation statistic: story points / item count / none,board settings,should,yes,partial,config.estimation has points and none; missing: item count and a settings control
+Swimlanes by stories (subtasks under their parent),board,should,yes,no,lane per parent from sub-issues; swimlanes.ts has assignee / epic / query only
+Collapse and expand swimlanes and columns,board,could,yes,partial,board page keeps a collapsed set; missing: collapse all and column collapse
+Card covers (image on the card),board,could,yes,no,first image attachment as cover
+Customize the space navigation (hide tabs),settings,could,yes,no,config list of visible tabs read by the space layout
+Toggle agile features per space (backlog / sprints / estimation / releases),settings,should,yes,partial,template decides today; missing: toggles in settings
+Subtasks shown on the board with the parent key,board,should,yes,yes,Card.svelte shows the parent
+Sprint header on the board with goal and days remaining,sprints,should,yes,yes,board page daysLeft
+Create work item inline in a board column,board,should,yes,no,inline form at the bottom of the first column
+Card context menu (right-click / More actions),board,should,yes,partial,item view has the . actions menu; missing: on cards and backlog rows
+New backlog item lands under the selected item,backlog,could,yes,no,rank after the selected row
+Inline edit summary / assignee / priority / parent on backlog rows,backlog,should,yes,partial,List view has cell editors; backlog rows are read-only
+Bulk edit modes Add / Find and remove / Replace all / Remove all with a review step,bulk,should,yes,partial,BatchOp labels and assignees support add and remove; missing: the side sheet and review step
+Split a work item,backlog,could,yes,no,create a copy with type / labels / priority / parent; relate both; pick the target sprint
+Sprint workload per assignee,backlog,should,yes,no,avatars with point totals on the sprint header
+Collapse sprint sections in the backlog,backlog,should,yes,yes,backlog page collapsed set
+Drag the divider to move several items into a sprint,backlog,could,yes,no,
+Backlog J / K with details panel and E to edit the estimate,navigation,should,yes,partial,j / k exist (jk.ts); missing: e
+Scope change warning when adding to an active sprint,sprints,could,yes,partial,dragging into the active sprint works; missing: the warning
+Reorder future sprints,sprints,could,yes,no,sprint order in board config
+Reopen a completed sprint,sprints,could,yes,no,sprint state in board config; the GitHub iteration stays
+Delete a completed sprint,sprints,could,yes,no,remove from config; GitHub keeps the iteration
+Edit the parent of a work item,work items,must,yes,yes,ItemView Parent select (setParent)
+Environment field,work items,could,yes,no,GitHub Project text field
+Start date field,work items,could,yes,no,GitHub Project date field
+Custom fields (text / number / date / single select),fields,should,yes,no,GitHub Projects custom fields; read in items scan / edit in Details / create in settings
+Created / updated / resolved dates in the item view,work items,should,yes,partial,updatedAt and createdAt known; missing: resolved (closedAt) in Details
+Pin a field to the top of the item view,work items,could,yes,no,per-user setting
+Configure field layout per work type,work items,could,yes,no,board config per type
+Find a field in the item view,work items,could,yes,no,
+Child item table with progress and columns,work items,should,yes,partial,children listed; missing: progress bar and status / assignee columns
+Strikethrough for done children and links,work items,could,yes,no,
+Rank from the item view (top / bottom),work items,could,yes,no,POST /items/:iid/rank
+Web links (link a URL to an item),links,could,yes,no,Markdown list section in the body
+Archive a work item,work items,could,yes,no,GitHub archiveProjectV2Item hides it from the board and keeps the issue
+Share a work item with a person (notify),work items,could,yes,partial,ShareMenu copies the link; missing: send to a chosen person (mention or push)
+Attachments: download all / strip or list view / insert existing into description,work items,could,yes,no,attachments list exists (csv Attachments row is stale: code has upload / delete / paste / lightbox)
+Smart links (URL unfurl into a titled chip),work items,could,yes,no,unfurl GitHub and our own item URLs
+Presence: who else is viewing an item,realtime,could,yes,no,through the space WebSocket (space-room.ts)
+Auto-assign to the component lead,work items,could,yes,no,component lead kept in config; apply on create when assignee is empty
+Customize the resolution list,settings,could,yes,skip,GitHub state_reason is a fixed set
+Security level / classification / redaction / custom emojis,work items,could,yes,skip,no per-issue visibility or custom reactions on GitHub
+JQL WAS / CHANGED predicates (FROM / TO / BY / DURING / BEFORE / AFTER),search,could,yes,partial,WAS and CHANGED parse for history fields; missing: predicates
+JQL functions startOfMonth / endOfMonth / startOfYear / endOfYear,search,should,yes,no,add to FUNCTIONS and resolveDate in shared/src/query
+JQL version functions (released / unreleased / latest / earliest),search,could,yes,no,from milestones
+JQL functions watchedWorkItems / votedWorkItems / workItemHistory / updatedBy / linkedWorkItems / parentEpic,search,could,yes,no,watch list and recent views are in our backend; links from the item data
+JQL functions standardWorkTypes / subtaskWorkTypes / componentsLeadByUser,search,could,yes,no,
+JQL fields description / comment / creator / resolved / space / link type / hierarchy level / votes / lastViewed,search,could,yes,no,text fields via GitHub search in:body / in:comments; resolved = closed date
+Recent work items (recently viewed),navigation,should,yes,no,store last 20 viewed per user in the Worker or localStorage
+For you page (assigned to me / recently viewed / starred),navigation,should,yes,no,home page using GET /search across spaces
+Search results list / detail view switch,search,could,yes,partial,search page lists results; missing: detail view
+Export search results to CSV,search,should,yes,no,build the CSV in the browser
+Bulk edit from search results,bulk,should,yes,no,reuse BulkBar on the search page
+Star a filter,search,should,yes,yes,SaveFilterDialog starred; saved.ts sortFilters
+Copy a filter,search,could,yes,no,
+Filter RSS feed and admin management of others' filters,search,could,yes,skip,no org-level filter admin; low value
+Reorder list columns by drag,list,could,yes,no,
+Hide done items in the list,list,should,yes,no,
+Manual rank by dragging list rows,list,could,yes,no,POST /items/:iid/rank
+Group list rows by a field,list,could,yes,no,
+Show children under parents in the list,list,could,yes,no,
+Inline create a row in the list,list,could,yes,no,
+Copy selected list rows to the clipboard,list,could,yes,no,
+Bulk move to another space,bulk,could,yes,no,transfer route per item through /batch
+Bulk change work type,bulk,could,yes,no,BatchOp addition
+Bulk delete,bulk,should,yes,no,DELETE /items/:iid for admins or close as not planned
+Bulk watch,bulk,could,yes,no,PUT /items/:iid/watch per item
+Keyboard o / e / n / p (open / edit / next and previous column),navigation,should,yes,no,ShortcutsDialog lists c / j / k / i / a / m / . only
+Keyboard field edits for the selected item (status / parent / sprint / due / labels / priority / link),navigation,could,yes,partial,. opens the actions menu; missing: direct keys
+Command palette,navigation,could,yes,no,
+Turn keyboard shortcuts off,navigation,could,yes,no,per-user setting
+Notification inbox filters (direct / watching / unread only),notifications,should,yes,partial,Bell has mark all read; missing: filters
+Email notifications,notifications,could,yes,no,needs an email provider; GitHub already emails participants
+Per-space notification rules (event to recipients),notifications,could,yes,partial,per-user prefs exist; missing: space-level rules
+Workflow rules (restrict who moves / require a field / assign on move),workflow,could,yes,no,board config rules checked in the status menu and Worker
+Restrict access to a work type,settings,could,yes,skip,access comes from GitHub repo roles
+Add people to the space,settings,could,yes,skip,managed on GitHub repo access
+Custom space templates,settings,could,yes,no,saved config presets used by create space
+Create a branch from a work item,integrations,should,yes,no,GitHub createLinkedBranch named KEY-123-summary
+Smart commits (KEY-123 #comment / #done in commit messages),integrations,should,yes,no,push webhook parses messages; GitHub Fixes #12 already closes issues
+Deployments on the item,integrations,could,yes,no,GitHub deployments API
+Security vulnerabilities panel,integrations,could,yes,skip,partner feature; out of scope
+Working days for sprints,sprints,could,yes,skip,only feeds reports (out of scope)
