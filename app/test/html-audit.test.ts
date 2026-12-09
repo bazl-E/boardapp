@@ -10,6 +10,7 @@ function svelteFiles(dir: string): string[] {
 }
 
 describe('{@html} audit (REV-21)', () => {
+	// renderBody() (item/attachmentHtml.ts) runs sanitize() first, then only rewrites attachment URLs and turns video links into players.
 	it('every {@html} in the app goes through sanitize() (DOMPurify)', () => {
 		const files = svelteFiles(join(__dirname, '../src'));
 		const bad: string[] = [];
@@ -18,7 +19,7 @@ describe('{@html} audit (REV-21)', () => {
 			const src = readFileSync(f, 'utf8');
 			for (const m of src.matchAll(/\{@html\s+([^}]*)\}/g)) {
 				seen++;
-				if (!/^sanitize\(/.test(m[1]!.trim())) bad.push(`${f}: ${m[0]}`);
+				if (!/^(sanitize|renderBody)\(/.test(m[1]!.trim())) bad.push(`${f}: ${m[0]}`);
 			}
 		}
 		expect(seen).toBeGreaterThan(0);

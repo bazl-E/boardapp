@@ -10,7 +10,13 @@
 	import { getSpaceCtx, isTyping, ui } from '$lib/ui.svelte';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { patchItem, setField, usersFor } from './actions';
-	import { sanitize } from './sanitize';
+	import { renderBody } from './attachmentHtml';
+	import AttachmentList from '$lib/attachments/AttachmentList.svelte';
+	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
+	import { attachmentsKey } from '$lib/attachments/upload';
+	import type { PasteUploadParams } from '$lib/attachments/pasteFiles';
+	import ShareMenu from '$lib/share/ShareMenu.svelte';
+	import { browseUrl, copyText } from '$lib/share/links';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
@@ -19,7 +25,7 @@
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import LabelPicker from '$lib/ui/LabelPicker.svelte';
 	import Menu from '$lib/ui/Menu.svelte';
-	import { ChevronDown, ChevronRight, Copy, Ellipsis, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Plus, Trash2, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 
@@ -222,12 +228,27 @@
 	}
 
 	async function copyLink() {
-		try {
-			await navigator.clipboard.writeText(location.origin + fullHref);
-			toast('Link copied');
-		} catch {
-			toast('Could not copy the link', 'error');
-		}
+		if (!it) return;
+		if (await copyText(browseUrl(it.key))) toast('Link copied');
+		else toast('Could not copy the link', 'error');
+	}
+
+	/* attachments */
+	let att: AttachmentList | undefined = $state();
+	let filePicker: HTMLInputElement | undefined = $state();
+	const attQ = createQuery(() => ({ queryKey: attachmentsKey(iid), queryFn: async () => (await api('GET /items/:iid/attachments', { params: { iid } })).attachments, staleTime: 60_000 }));
+	const attList = $derived(attQ.data ?? []);
+	const paste = $derived<PasteUploadParams>({
+		itemId: canEdit ? iid : null,
+		sid,
+		onUploaded: () => qc.invalidateQueries({ queryKey: attachmentsKey(iid) }),
+		onError: (_f: File, e: Error) => toast(e.message, 'error')
+	});
+	function pickFiles(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		if (files.length) att?.upload(files);
 	}
 
 	/* comments */
@@ -350,13 +371,13 @@
 		<div class="min-w-0 flex-1">
 			<div class="text-sm"><span class="font-semibold">{c.author?.name ?? c.author?.login ?? 'Someone'}</span> <span class="text-muted" title={c.createdAt}>{timeAgo(c.createdAt)}{c.updatedAt !== c.createdAt ? ' (edited)' : ''}</span></div>
 			{#if editingComment === c.id}
-				<MarkdownEditor bind:value={commentDraft} {members} rows={3} label="Edit comment" onsubmit={() => saveComment(c)} />
+				<MarkdownEditor bind:value={commentDraft} {members} rows={3} label="Edit comment" onsubmit={() => saveComment(c)} {paste} />
 				<div class="mt-1 flex gap-2">
 					<button class="btn btn-primary btn-sm" onclick={() => saveComment(c)}>Save</button>
 					<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
 				</div>
 			{:else}
-				<div class="prose-body text-base">{@html sanitize(c.bodyHTML)}</div>
+				<div class="prose-body text-base">{@html renderBody(c.bodyHTML, attList)}</div>
 				{#if c.viewerCanUpdate || c.viewerCanDelete}
 					<div class="flex gap-2 text-sm text-muted">
 						{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
@@ -393,6 +414,7 @@
 			<span class="font-mono text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
 		</nav>
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
+		<ShareMenu itemKey={it.key} title={it.title} repoName={it.repoName} number={it.number} githubUrl={d?.url} triggerClass="icon-btn size-7" align="left" />
 		<span class="flex-1"></span>
 		{#if d}
 			<button class="btn btn-subtle btn-sm" aria-pressed={d.watching} onclick={toggleWatch} title={d.watching ? 'You get notified about changes. Click to stop.' : 'Get notified about changes'}>
@@ -429,6 +451,7 @@
 		{#if onclose}<button class="icon-btn size-7" aria-label="Close" onclick={onclose}><X size={18} /></button>{/if}
 	</div>
 
+	<AttachmentDropzone onfiles={(f) => att?.upload(f)} disabled={!canEdit} class="flex min-h-0 flex-1 flex-col">
 	<div class="min-h-0 flex-1 overflow-auto px-5 py-4">
 		<div class={mode === 'page' ? 'grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]' : 'flex flex-col gap-5'}>
 			<div class={mode === 'panel' ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
@@ -468,6 +491,8 @@
 									<button role="menuitem" class="menu-item" onclick={() => { close(); linking = 'blocking'; }}>Blocks…</button>
 								{/snippet}
 							</Menu>
+							<button class="btn btn-secondary btn-sm" onclick={() => filePicker?.click()}><Paperclip size={14} /> Attach</button>
+							<input bind:this={filePicker} type="file" multiple class="hidden" aria-label="Attach files" data-testid="attach-input" onchange={pickFiles} />
 							<button class="btn btn-subtle btn-sm" onclick={toggleFlag}><Flag size={14} />{isFlagged(it) ? 'Remove flag' : 'Flag'}</button>
 						</div>
 					{/if}
@@ -477,7 +502,7 @@
 				<section class="order-1">
 					<h2 class="mb-1 text-sm font-semibold">Description</h2>
 					{#if editingBody}
-						<MarkdownEditor bind:value={bodyDraft} {members} rows={8} label="Description" onsubmit={saveBody} />
+						<MarkdownEditor bind:value={bodyDraft} {members} rows={8} label="Description" onsubmit={saveBody} {paste} />
 						<div class="mt-2 flex gap-2">
 							<button class="btn btn-primary btn-sm" onclick={saveBody} disabled={savingBody}>{savingBody ? 'Saving…' : 'Save'}</button>
 							<button class="btn btn-subtle btn-sm" onclick={() => (editingBody = false)}>Cancel</button>
@@ -491,12 +516,16 @@
 								editingBody = true;
 							}}
 						>
-							{#if d.bodyHTML}{@html sanitize(d.bodyHTML)}{:else}<span class="text-muted">{canEdit ? 'Add a description…' : 'No description'}</span>{/if}
+							{#if d.bodyHTML}{@html renderBody(d.bodyHTML, attList)}{:else}<span class="text-muted">{canEdit ? 'Add a description…' : 'No description'}</span>{/if}
 						</button>
 					{:else}
 						<div class="skeleton h-16"></div>
 					{/if}
 				</section>
+
+				<div class="order-1">
+					<AttachmentList bind:this={att} itemId={iid} {sid} canWrite={canEdit} />
+				</div>
 
 				{#if d}
 					{#if d.children.length || addingChild}
@@ -559,7 +588,7 @@
 						<div class="mb-4 flex gap-2">
 							{#if ui.me}<Avatar user={ui.me.user} size={32} />{/if}
 							<div class="min-w-0 flex-1">
-								<MarkdownEditor bind:value={newComment} {members} rows={3} placeholder="Add a comment. Type @ to mention someone." label="New comment" onsubmit={postComment} />
+								<MarkdownEditor bind:value={newComment} {members} rows={3} placeholder="Add a comment. Type @ to mention someone." label="New comment" onsubmit={postComment} {paste} />
 								<div class="mt-2 flex items-center gap-2">
 									<button class="btn btn-primary btn-sm" onclick={postComment} disabled={posting || !newComment.trim()}>{posting ? 'Saving…' : 'Comment'}</button>
 									<span class="text-xs text-muted">Press M to jump here</span>
@@ -708,4 +737,5 @@
 			</div>
 		</div>
 	</div>
+	</AttachmentDropzone>
 {/if}

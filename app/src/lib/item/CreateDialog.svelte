@@ -12,6 +12,9 @@
 	import TypeIcon from '$lib/ui/TypeIcon.svelte';
 	import Avatar from '$lib/ui/Avatar.svelte';
 	import { goto } from '$app/navigation';
+	import AttachmentDropzone from '$lib/attachments/AttachmentDropzone.svelte';
+	import { attachmentsKey, formatBytes, uploadFiles } from '$lib/attachments/upload';
+	import { Paperclip, X } from '@lucide/svelte';
 
 	const qc = useQueryClient();
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
@@ -38,6 +41,17 @@
 	let saving = $state(false);
 	let error = $state('');
 	let parentError = $state('');
+	/** Files to attach once the item exists (uploaded right after it is created). */
+	let files = $state<File[]>([]);
+	let filePicker: HTMLInputElement | undefined = $state();
+	const addFiles = (f: File[]) => (files = [...files, ...f]);
+	async function uploadAfterCreate(itemId: string, key: string, list: File[]) {
+		if (!list.length) return;
+		const r = await uploadFiles(itemId, list, { sid });
+		qc.invalidateQueries({ queryKey: attachmentsKey(itemId) });
+		if (r.failed.length) toast(`${key}: ${r.failed.length} attachment${r.failed.length > 1 ? 's' : ''} could not be uploaded (${r.failed[0]!.error.message})`, 'error');
+		else toast(`${list.length} attachment${list.length > 1 ? 's' : ''} added to ${key}`, 'success', undefined, 2500);
+	}
 
 	// Default space: the one in the URL, else the first.
 	$effect(() => {
@@ -172,6 +186,9 @@
 			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, item));
 			if (parentId) qc.invalidateQueries({ queryKey: qk.item(parentId) });
 			toast(`${item.key} created`, 'success', { label: 'Open', run: () => goto(`/s/${sp.key}/item/${item.number}`) });
+			const toUpload = files;
+			files = [];
+			void uploadAfterCreate(item.id, item.key, toUpload);
 			reset();
 			if (!another) ui.createOpen = false;
 		} catch (err) {
@@ -223,6 +240,27 @@
 			<span class="field-label">Description</span>
 			<textarea class="textarea" rows={isBug ? 7 : 4} bind:value={body} placeholder="Markdown works here"></textarea>
 		</label>
+		<div>
+			<span class="field-label">Attachments</span>
+			<AttachmentDropzone onfiles={addFiles} disabled={!canWrite}>
+				<div class="flex flex-col gap-2 rounded-sm border border-dashed border-line p-3 text-sm" data-testid="create-attachments">
+					<p class="text-muted">
+						Drop files here or <button type="button" class="text-link hover:underline" onclick={() => filePicker?.click()}>browse</button>. They upload when the item is created.
+					</p>
+					<input bind:this={filePicker} type="file" multiple class="hidden" aria-label="Attach files to the new item" onchange={(e) => { addFiles(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ''; }} />
+					{#if files.length}
+						<ul class="flex flex-wrap gap-2">
+							{#each files as f, i (i)}
+								<li class="flex items-center gap-1 rounded-pill bg-sunken py-0.5 pr-1 pl-2">
+									<Paperclip size={12} aria-hidden="true" /> {f.name} <span class="text-muted">{formatBytes(f.size)}</span>
+									<button type="button" class="icon-btn size-5" aria-label="Remove {f.name}" onclick={() => (files = files.filter((_, j) => j !== i))}><X size={12} /></button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			</AttachmentDropzone>
+		</div>
 		{#if isBug}
 			<label>
 				<span class="field-label">Environment</span>

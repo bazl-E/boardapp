@@ -26,6 +26,7 @@ const config = {
 					'https://*.githubusercontent.com',
 					'https://github.com'
 				],
+				'media-src': ['self', 'blob:'],
 				'font-src': ['self'],
 				'connect-src': ['self'],
 				'worker-src': ['self'],

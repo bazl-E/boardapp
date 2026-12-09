@@ -25,6 +25,7 @@ export function appCsp(scriptHashes: string[] = []): string {
 		`script-src 'self'${scriptHashes.map((h) => ` '${h}'`).join('')}`,
 		"style-src 'self' 'unsafe-inline'",
 		`img-src 'self' data: blob: ${IMG_HOSTS.join(' ')}`,
+		"media-src 'self' blob:",
 		"font-src 'self'",
 		"connect-src 'self'",
 		"worker-src 'self'",

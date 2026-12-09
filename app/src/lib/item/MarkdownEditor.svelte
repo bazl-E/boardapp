@@ -1,8 +1,10 @@
-<!-- Markdown textarea with a Preview tab (rendered by /api/markdown) and @mention autocomplete. -->
+<!-- Markdown textarea with a Preview tab (rendered by /api/markdown) and @mention autocomplete.
+     With `paste`, pasted or dropped images, videos and files upload as attachments and insert Markdown at the cursor. -->
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
 	import { api } from '$lib/api';
-	import { sanitize } from './sanitize';
+	import { pasteUpload, type PasteUploadParams } from '$lib/attachments/pasteFiles';
+	import { renderBody } from './attachmentHtml';
 
 	let {
 		value = $bindable(''),
@@ -10,8 +12,9 @@
 		rows = 5,
 		placeholder = 'Write in Markdown',
 		label = 'Text',
-		onsubmit
-	}: { value?: string; members?: User[]; rows?: number; placeholder?: string; label?: string; onsubmit?: () => void } = $props();
+		onsubmit,
+		paste = undefined
+	}: { value?: string; members?: User[]; rows?: number; placeholder?: string; label?: string; onsubmit?: () => void; paste?: PasteUploadParams } = $props();
 
 	let tab = $state<'write' | 'preview'>('write');
 	let html = $state('');
@@ -72,7 +75,7 @@
 	</div>
 	{#if tab === 'write'}
 		<div class="relative">
-			<textarea bind:this={ta} class="block w-full resize-y bg-transparent p-2 text-base outline-none" {rows} {placeholder} aria-label={label} bind:value oninput={onInput} onkeydown={onKey}></textarea>
+			<textarea bind:this={ta} class="block w-full resize-y bg-transparent p-2 text-base outline-none" {rows} {placeholder} aria-label={label} bind:value oninput={onInput} onkeydown={onKey} use:pasteUpload={paste ?? { itemId: null }}></textarea>
 			{#if matches.length}
 				<ul class="z-dropdown absolute bottom-full left-2 mb-1 w-60 rounded-md border border-line bg-raised py-1 shadow-overlay" role="listbox" aria-label="People">
 					{#each matches as u (u.login)}
@@ -83,7 +86,7 @@
 		</div>
 	{:else}
 		<div class="prose-body min-h-20 p-2" aria-busy={loading}>
-			{#if loading}<div class="skeleton h-4 w-2/3"></div>{:else if previewError}<p role="alert">Preview failed: {previewError}</p>{:else if html}{@html sanitize(html)}{:else}<p class="text-muted">Nothing to preview</p>{/if}
+			{#if loading}<div class="skeleton h-4 w-2/3"></div>{:else if previewError}<p role="alert">Preview failed: {previewError}</p>{:else if html}{@html renderBody(html)}{:else}<p class="text-muted">Nothing to preview</p>{/if}
 		</div>
 	{/if}
 </div>

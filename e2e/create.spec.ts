@@ -121,11 +121,11 @@ test.describe('F08 create a work item', () => {
 		await page.keyboard.press('c');
 		const d = dialog(page);
 		await expect(d.getByLabel('Environment')).toHaveCount(0);
-		// Jira's order: Space, Work type, Status, Summary, Description, then the details.
+		// Jira's order: Space, Work type, Status, Summary, Description, Attachments, then the details.
 		const order = await d.locator('.field-label').allInnerTexts();
 		const names = order.map((t) => t.replace(/\s*\*$/, '').replace(' (required)', '').trim());
 		expect(names.slice(0, 5)).toEqual(['Space', 'Work type', 'Status', 'Summary', 'Description']);
-		expect(names.slice(5)).toEqual(['Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions']);
+		expect(names.slice(5)).toEqual(['Attachments', 'Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions']);
 		await d.getByLabel('Work type').selectOption('Bug');
 		await expect(d.getByLabel('Environment')).toBeVisible();
 		await d.getByLabel('Summary (required)').fill('Board scrolls to the top after a drag');
