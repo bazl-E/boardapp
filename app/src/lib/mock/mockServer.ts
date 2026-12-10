@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User, Version } from '@boardapp/shared';
-import { compileQuery, parseCover, parseQuery } from '@boardapp/shared';
+import { compileQuery, parseQuery } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
 import { isMoveAllowed } from '@boardapp/shared/workflow';
 import { workflowBlocked } from './workflow';
@@ -154,8 +154,7 @@ export class MockServer {
 		const kids = s.items.filter((x) => x.parentId === it.id);
 		// author, createdAt and watching stay: the Reporter, Created and Watching filters read them.
 		const { body: _b, blockedBy: _bb, related: _r, timeline: _t, ...rest } = it;
-		const cover = parseCover(it.body);
-		return clone({ ...rest, ...(cover ? { cover } : {}), position: inList ? rest.position : -1, subIssues: { total: kids.length, completed: kids.filter((k) => k.state === 'CLOSED').length } });
+		return clone({ ...rest, position: inList ? rest.position : -1, subIssues: { total: kids.length, completed: kids.filter((k) => k.state === 'CLOSED').length } });
 	}
 	ref(it: MockItem): ItemRef {
 		return { id: it.id, key: it.key, number: it.number, repoName: it.repoName, title: it.title, state: it.state, type: it.type, statusId: it.statusId };

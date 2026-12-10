@@ -1,6 +1,6 @@
-// Card covers: the cover picked for an item (a hidden marker in its body, shared/src/cover.ts: an image attachment,
-// a colour or gradient, or none), else its first image attachment. Read when its card scrolls into view
-// (GET /items/:iid/attachments, which returns the marker too), at most MAX_PARALLEL at a time, kept for the session.
+// Card covers: the cover picked for an item (the space settings' covers map, shared/src/cover.ts: an image
+// attachment, a colour or gradient, or none), else its first image attachment. Read when its card scrolls into view
+// (GET /items/:iid/attachments) only when an image is needed, at most MAX_PARALLEL at a time, kept for the session.
 import type { Attachment } from '@boardapp/shared/attachments';
 import type { CoverChoice, CoverColor } from '@boardapp/shared/cover';
 
@@ -59,9 +59,12 @@ function save() {
 	}
 }
 
-export function cachedCover(iid: string, now = Date.now()): Entry | undefined {
+/** Cache key: the item, plus the picked image when there is one (a new pick reads again). */
+const keyOf = (iid: string, picked?: CoverChoice | null) => (picked?.kind === 'image' ? `${iid}#${picked.id}` : iid);
+
+export function cachedCover(iid: string, now = Date.now(), picked: CoverChoice | null = null): Entry | undefined {
 	restore();
-	const e = memory.get(iid);
+	const e = memory.get(keyOf(iid, picked));
 	return e && now - e.at < COVER_TTL_MS ? e : undefined;
 }
 
@@ -70,7 +73,7 @@ const listeners = new Set<(iid: string) => void>();
 /** Drops an item's cached cover (after an image upload or an attachment delete); mounted cards read it again. */
 export function forgetCover(iid: string): void {
 	restore();
-	memory.delete(iid);
+	for (const k of [...memory.keys()]) if (k === iid || k.startsWith(`${iid}#`)) memory.delete(k);
 	save();
 	for (const fn of listeners) fn(iid);
 }
@@ -97,25 +100,29 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** The item's cover, from the cache or one attachments read. Errors count as "no cover" for this session. */
-export function loadCover(iid: string, read: (iid: string) => Promise<Att[] | { attachments: Att[]; cover?: CoverChoice | null }>): Promise<Entry['cover']> {
-	const hit = cachedCover(iid);
+/**
+ * The item's image cover, from the cache or one attachments read: the picked image (from the space settings) when
+ * it still exists, else the first image. Errors count as "no cover" for this session.
+ */
+export function loadCover(iid: string, read: (iid: string) => Promise<Att[] | { attachments: Att[] }>, picked: CoverChoice | null = null): Promise<Entry['cover']> {
+	const key = keyOf(iid, picked);
+	const hit = cachedCover(iid, Date.now(), picked);
 	if (hit) return Promise.resolve(hit.cover);
-	let p = pending.get(iid);
+	let p = pending.get(key);
 	if (!p) {
 		p = slot(async () => {
 			let cover: Entry['cover'] = null;
 			try {
 				const got = await read(iid);
-				cover = Array.isArray(got) ? coverOf(got) : coverOf(got.attachments, got.cover ?? null);
+				cover = coverOf(Array.isArray(got) ? got : got.attachments, picked);
 			} catch {
 				cover = null;
 			}
-			memory.set(iid, { cover, at: Date.now() });
+			memory.set(key, { cover, at: Date.now() });
 			save();
 			return cover;
-		}).finally(() => pending.delete(iid));
-		pending.set(iid, p);
+		}).finally(() => pending.delete(key));
+		pending.set(key, p);
 	}
 	return p;
 }

@@ -108,6 +108,25 @@ describe('card covers', () => {
 	});
 });
 
+describe('picked image covers (from the space settings)', () => {
+	it('uses the picked image, falls back to the first image, and a new pick reads again', async () => {
+		resetCovers();
+		const list = [
+			{ kind: 'image' as const, url: '/1.png', name: '1.png', id: 'one.png' },
+			{ kind: 'image' as const, url: '/2.png', name: '2.png', id: 'two.png' }
+		];
+		const read = vi.fn(async () => list);
+		expect(await loadCover('p', read, { kind: 'image', id: 'two.png' })).toEqual({ url: '/2.png', name: '2.png' });
+		expect(await loadCover('p', read, { kind: 'image', id: 'gone.png' })).toEqual({ url: '/1.png', name: '1.png' });
+		expect(await loadCover('p', read, { kind: 'image', id: 'two.png' })).toEqual({ url: '/2.png', name: '2.png' });
+		expect(read).toHaveBeenCalledTimes(2);
+		// Forgetting the item drops every cached pick of it.
+		forgetCover('p');
+		await loadCover('p', read, { kind: 'image', id: 'two.png' });
+		expect(read).toHaveBeenCalledTimes(3);
+	});
+});
+
 describe('card cover mode (polish: picked covers show without the automatic option)', () => {
 	it('a picked colour shows at once, a picked image loads, none hides, and no pick follows the option', () => {
 		expect(cardCoverMode(false, { kind: 'color', color: 'dusk' })).toEqual({ show: 'color', color: 'dusk' });

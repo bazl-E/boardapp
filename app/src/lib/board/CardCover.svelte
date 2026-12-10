@@ -21,14 +21,15 @@
 		if (mode.show !== 'load') return;
 		const node = el;
 		const id = iid;
-		const hit = cachedCover(id);
+		const pick = picked ?? null;
+		const hit = cachedCover(id, Date.now(), pick);
 		cover = hit?.cover ?? null;
 		if (!node || hit) return;
 		const io = new IntersectionObserver(
 			(entries) => {
 				if (!entries.some((e) => e.isIntersecting)) return;
 				io.disconnect();
-				void loadCover(id, (x) => api('GET /items/:iid/attachments', { params: { iid: x } })).then((c) => (cover = c));
+				void loadCover(id, (x) => api('GET /items/:iid/attachments', { params: { iid: x } }), pick).then((c) => (cover = c));
 			},
 			{ rootMargin: '200px' }
 		);

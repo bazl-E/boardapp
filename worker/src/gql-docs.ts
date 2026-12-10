@@ -27,7 +27,7 @@ fragment ProjectF on ProjectV2 {
 
 export const ISSUE_F = `
 fragment IssueF on Issue {
-  id number title state stateReason updatedAt createdAt closedAt body
+  id number title state stateReason updatedAt createdAt closedAt
   author { login avatarUrl }
   repository { id name nameWithOwner }
   issueType { name }
@@ -272,7 +272,9 @@ fragment DevPR on PullRequest { id number title url state isDraft repository { n
 	WatchAccess: `query WatchAccess($id: ID!) { node(id: $id) { ... on Issue { id } } }`,
 
 	/* attachments (handlers/attachments.ts) */
-	AttachmentIssue: `query AttachmentIssue($id: ID!) { node(id: $id) { ... on Issue { number body repository { name viewerPermission isEmpty defaultBranchRef { name } owner { login } } } } }`,
+	/** Card covers (handlers/items-cover.ts): which items of the covers map are still in the space's Project. */
+	CoverItems: `query CoverItems($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id projectItems(first: 20) { nodes { project { id } } } } } }`,
+	AttachmentIssue: `query AttachmentIssue($id: ID!) { node(id: $id) { ... on Issue { number repository { name viewerPermission isEmpty defaultBranchRef { name } owner { login } } } } }`,
 
 	/* live and search (handlers/live.ts) */
 	CanRead: `query CanRead($id: ID!) { node(id: $id) { ... on ProjectV2 { id } } }`,

@@ -6,7 +6,7 @@
 
 <script lang="ts">
 	import type { SpaceDetail } from '@boardapp/shared';
-	import { COVER_COLORS, COVER_GRADIENTS, isFieldLabel, withCover, type CoverChoice } from '@boardapp/shared';
+	import { COVER_COLORS, COVER_GRADIENTS, coverFor, isFieldLabel, type CoverChoice } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
@@ -14,7 +14,6 @@
 	import Modal from '#lib/ui/Modal.svelte';
 	import LabelPicker from '#lib/ui/LabelPicker.svelte';
 	import ItemSearch from '#lib/item/ItemSearch.svelte';
-	import { patchItem } from '#lib/item/actions.js';
 	import { LINK_KINDS, linkItems, setItemLabels, setParentOf, type LinkKind } from '#lib/item/quickActions.js';
 	import { uploadAttachment } from '#lib/attachments/upload.js';
 	import { forgetCover } from './covers';
@@ -75,16 +74,16 @@
 		enabled: dialog?.kind === 'cover'
 	}));
 	const images = $derived((attQ.data?.attachments ?? []).filter((a) => a.kind === 'image'));
-	const picked = $derived(attQ.data?.cover ?? null);
+	// The picked cover lives in the space settings (`covers`), not in the item.
+	const picked = $derived(it ? coverFor(space.config.covers, it.id) : null);
 	const isPicked = (c: CoverChoice | null) => JSON.stringify(c) === JSON.stringify(picked);
 	let busy = $state(false);
 	async function setCover(choice: CoverChoice | null) {
 		if (!it || busy) return;
 		busy = true;
 		try {
-			const d = await api('GET /items/:iid', { params: { iid: it.id }, query: { sid } });
-			const body = withCover(d.body, choice);
-			if (body !== d.body) await patchItem(qc, sid, it, { body }, {});
+			const r = await api('PUT /items/:iid/cover', { params: { iid: it.id }, body: { sid, cover: choice } });
+			qc.setQueryData<SpaceDetail>(qk.space(sid), (old) => (old ? { ...old, config: { ...old.config, rev: r.rev, covers: r.covers } } : old));
 			forgetCover(it.id);
 			qc.invalidateQueries({ queryKey: ['attachments', it.id] });
 			toast(choice?.kind === 'none' ? 'Cover removed' : choice ? 'Cover set' : 'The first image is the cover again');

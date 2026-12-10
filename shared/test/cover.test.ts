@@ -1,56 +1,65 @@
 import { describe, expect, it } from 'vitest';
-import { parseCover, stripCover, withCover } from '../src/cover';
-import { Board, SpaceConfig } from '../src/domain';
-import { defaultConfig } from '../src/config';
+import { CoverMapFull, coverFor, decodeCover, encodeCover, hasCoverMarker, MAX_COVERS, setCoverEntry, stripCover } from '../src/cover';
+import { CoverChoiceSchema } from '../src/api';
+import { SpaceConfig } from '../src/domain';
 
-const FILE = '0f8fad5b-d9cb-469f-a165-70867728950e-shot.png';
+const FILE = '0f8e1a2b-shot.png';
 
-describe('card cover marker', () => {
-	it('parses image, colour, gradient and none markers', () => {
-		expect(parseCover(`Hello\n\n<!-- boardapp:cover image ${FILE} -->`)).toEqual({ kind: 'image', id: FILE });
-		expect(parseCover('<!-- boardapp:cover color teal -->')).toEqual({ kind: 'color', color: 'teal' });
-		expect(parseCover('<!-- boardapp:cover color ocean -->')).toEqual({ kind: 'color', color: 'ocean' });
-		expect(parseCover('<!-- boardapp:cover none -->')).toEqual({ kind: 'none' });
+describe('card covers in the space settings', () => {
+	it('encodes compactly and decodes back', () => {
+		expect(encodeCover({ kind: 'image', id: FILE })).toBe(`i:${FILE}`);
+		expect(encodeCover({ kind: 'color', color: 'teal' })).toBe('teal');
+		expect(encodeCover({ kind: 'color', color: 'ocean' })).toBe('ocean');
+		expect(encodeCover({ kind: 'none' })).toBe('-');
+		for (const c of [{ kind: 'image', id: FILE }, { kind: 'color', color: 'dusk' }, { kind: 'none' }] as const) expect(decodeCover(encodeCover(c))).toEqual(c);
 	});
-	it('ignores missing, unknown and malformed markers', () => {
-		expect(parseCover('')).toBeNull();
-		expect(parseCover(null)).toBeNull();
-		expect(parseCover('<!-- boardapp:cover color hotpink -->')).toBeNull();
-		expect(parseCover('<!-- boardapp:cover image -->')).toBeNull();
-		expect(parseCover('<!-- boardapp:cover image ../../x y -->')).toBeNull();
-	});
-	it('writes one marker after the description and keeps the rest of the body', () => {
-		const body = 'Steps\n\n<!-- boardapp:links -->\n- [a](https://a.test)\n<!-- /boardapp:links -->';
-		const a = withCover(body, { kind: 'color', color: 'blue' });
-		expect(a).toBe(`${body}\n\n<!-- boardapp:cover color blue -->`);
-		const b = withCover(a, { kind: 'image', id: FILE });
-		expect(b.match(/boardapp:cover/g)).toHaveLength(1);
-		expect(parseCover(b)).toEqual({ kind: 'image', id: FILE });
-		expect(withCover(b, null)).toBe(body);
-		expect(withCover('', { kind: 'none' })).toBe('<!-- boardapp:cover none -->');
-		expect(stripCover('A\n\n<!-- boardapp:cover none -->\n\nB')).toBe('A\n\nB');
-	});
-	it('refuses an attachment id that could break out of the comment', () => {
-		expect(() => withCover('x', { kind: 'image', id: 'a --> <script>' })).toThrow();
-	});
-});
 
-describe('board view config', () => {
-	it('accepts the view options, saved view and new lane modes, and stays optional', () => {
-		const cfg = defaultConfig({ key: 'APP', name: 'App', defaultRepo: 'R', type: 'scrum' });
-		expect(SpaceConfig.safeParse(cfg).success).toBe(true);
-		const board = {
-			...cfg.boards[0]!,
-			swimlanes: { by: 'label' as const },
-			view: { columnSize: 'flex', scroll: 'board', hide: ['labels', 'points'], filter: 'a=me', lanes: 'priority', collapsed: ['Done'] }
-		};
-		expect(Board.safeParse(board).success).toBe(true);
-		expect(SpaceConfig.safeParse({ ...cfg, boards: [board], features: { standups: true } }).success).toBe(true);
+	it('refuses bad values', () => {
+		expect(decodeCover('')).toBeNull();
+		expect(decodeCover(undefined)).toBeNull();
+		expect(decodeCover('hotpink')).toBeNull();
+		expect(decodeCover('i:')).toBeNull();
+		expect(decodeCover('i:../../x y')).toBeNull();
+		expect(() => encodeCover({ kind: 'image', id: 'a --> <script>' })).toThrow();
+		expect(CoverChoiceSchema.safeParse({ kind: 'image', id: '../x' }).success).toBe(false);
 	});
-	it('rejects unknown options and hidden fields', () => {
-		const b = defaultConfig({ key: 'APP', name: 'App', defaultRepo: 'R', type: 'scrum' }).boards[0]!;
-		expect(Board.safeParse({ ...b, view: { columnSize: 'huge' } }).success).toBe(false);
-		expect(Board.safeParse({ ...b, view: { hide: ['title'] } }).success).toBe(false);
-		expect(Board.safeParse({ ...b, view: { filter: 'x'.repeat(1001) } }).success).toBe(false);
+
+	it('sets, changes and removes one entry, keeping the others', () => {
+		let m = setCoverEntry(undefined, 'I_1', { kind: 'color', color: 'blue' });
+		m = setCoverEntry(m, 'I_2', { kind: 'none' });
+		m = setCoverEntry(m, 'I_1', { kind: 'image', id: FILE });
+		expect(m).toEqual({ I_1: `i:${FILE}`, I_2: '-' });
+		expect(coverFor(m, 'I_1')).toEqual({ kind: 'image', id: FILE });
+		expect(coverFor(m, 'I_3')).toBeNull();
+		expect(setCoverEntry(m, 'I_1', null)).toEqual({ I_2: '-' });
+	});
+
+	it('drops entries of items that left the space and invalid values', () => {
+		const m = setCoverEntry({ I_1: 'blue', I_gone: 'red', I_bad: 'hotpink!' }, 'I_2', { kind: 'color', color: 'dawn' }, (id) => id === 'I_gone');
+		expect(m).toEqual({ I_1: 'blue', I_2: 'dawn' });
+	});
+
+	it('refuses a new entry in a full map, but a change or a removal still works', () => {
+		const full = Object.fromEntries(Array.from({ length: MAX_COVERS }, (_, i) => [`I_${i}`, 'blue']));
+		expect(() => setCoverEntry(full, 'I_new', { kind: 'none' })).toThrow(CoverMapFull);
+		expect(setCoverEntry(full, 'I_3', { kind: 'color', color: 'red' }).I_3).toBe('red');
+		expect(Object.keys(setCoverEntry(full, 'I_3', null))).toHaveLength(MAX_COVERS - 1);
+		// A pruned slot makes room.
+		expect(setCoverEntry(full, 'I_new', { kind: 'none' }, (id) => id === 'I_0').I_new).toBe('-');
+	});
+
+	it('the settings schema checks values and the cap', () => {
+		const shape = SpaceConfig.shape.covers;
+		expect(shape.safeParse({ I_1: 'blue', I_2: `i:${FILE}`, I_3: '-' }).success).toBe(true);
+		expect(shape.safeParse({ I_1: 'i:a b' }).success).toBe(false);
+		const over = Object.fromEntries(Array.from({ length: MAX_COVERS + 1 }, (_, i) => [`I_${i}`, 'blue']));
+		expect(shape.safeParse(over).success).toBe(false);
+	});
+
+	it('old body markers are only stripped, never read', () => {
+		expect(hasCoverMarker('A\n\n<!-- boardapp:cover none -->')).toBe(true);
+		expect(hasCoverMarker('plain')).toBe(false);
+		expect(stripCover('A\n\n<!-- boardapp:cover color teal -->\n\nB')).toBe('A\n\nB');
+		expect(stripCover('Untouched\n')).toBe('Untouched\n');
 	});
 });

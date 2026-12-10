@@ -15,7 +15,6 @@ import {
 	typeForName,
 	type UploadedAttachment
 } from '@boardapp/shared/attachments';
-import { parseCover } from '@boardapp/shared/cover';
 import type { Context } from 'hono';
 import { gh } from '../ctx';
 import type { AppEnv, Session } from '../env';
@@ -48,12 +47,10 @@ interface IssueRef {
 	empty: boolean;
 	/** Default branch name, null when unknown or missing (empty repo). */
 	defaultBranch: string | null;
-	/** Issue body (for the card cover marker). */
-	body: string;
 }
 
 async function resolveIssue(g: GitHub, iid: string): Promise<IssueRef> {
-	const d = await g.graphql<{ node: { number?: number; body?: string; repository?: { name: string; viewerPermission: string | null; isEmpty?: boolean; defaultBranchRef?: { name: string } | null; owner: { login: string } } } | null }>(
+	const d = await g.graphql<{ node: { number?: number; repository?: { name: string; viewerPermission: string | null; isEmpty?: boolean; defaultBranchRef?: { name: string } | null; owner: { login: string } } } | null }>(
 		DOCS.AttachmentIssue,
 		{ id: iid }
 	);
@@ -65,8 +62,7 @@ async function resolveIssue(g: GitHub, iid: string): Promise<IssueRef> {
 		number: n.number,
 		writable: WRITE_PERMISSIONS.has(n.repository.viewerPermission ?? ''),
 		empty: n.repository.isEmpty === true,
-		defaultBranch: n.repository.defaultBranchRef?.name ?? null,
-		body: n.body ?? ''
+		defaultBranch: n.repository.defaultBranchRef?.name ?? null
 	};
 }
 
@@ -227,17 +223,15 @@ implement('POST /items/:iid/attachments', async (c, { params, query, session }) 
 implement('GET /items/:iid/attachments', async (_c, { params, session }) => {
 	const g = gh(session);
 	const ref = await resolveIssue(g, params.iid);
-	// The cover marker comes with the issue lookup above: no extra subrequest.
-	const cover = parseCover(ref.body);
 	let list: { type: string; name: string; size: number }[];
 	try {
 		list = await g.rest<{ type: string; name: string; size: number }[]>('GET', `${contentsPath(ref, `items/${ref.number}`)}?ref=${ATTACHMENTS_BRANCH}`);
 	} catch (e) {
-		if (e instanceof GitHubError && e.status === 404) return { attachments: [], cover };
+		if (e instanceof GitHubError && e.status === 404) return { attachments: [] };
 		throw e;
 	}
 	const files = Array.isArray(list) ? list.filter((f) => f.type === 'file' && ATTACHMENT_FILE_RE.test(f.name)) : [];
-	return { attachments: files.map((f) => toAttachment(ref.owner, ref.repo, ref.number, f.name, f.size)), cover };
+	return { attachments: files.map((f) => toAttachment(ref.owner, ref.repo, ref.number, f.name, f.size)) };
 });
 
 implement('DELETE /items/:iid/attachments/:id', async (_c, { params, session }) => {
