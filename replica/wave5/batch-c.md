@@ -40,6 +40,6 @@ Rows 83, 84, 85, 86, 96, 98, 99, 100 from `replica/live-recon-gap.md`. Branch `w
 
 ## For the owner
 
-- **Lock folder:** the session could not create `/Users/bazie/Downloads/Books/boardapp/.e2e-lock` because that path is outside this worktree and the approval was refused. Playwright ran instead on a private port (4194) through an uncommitted local config copied from `playwright.config.ts`, so port 4174 was never used. That config has been deleted.
+- **Lock folder:** the session could not create `<main checkout>/.e2e-lock` because that path is outside this worktree and the approval was refused. Playwright ran instead on a private port (4194) through an uncommitted local config copied from `playwright.config.ts`, so port 4174 was never used. That config has been deleted.
 - **Text colour:** this is left out on purpose. GitHub cannot keep it. If colour matters, the only option is an emoji or a panel type, and both are already offered.
 - **Panel styling:** panels use GitHub alert syntax. GitHub renders it on github.com and in our preview (the preview goes through GitHub's Markdown API). The mock preview shows the panels as plain quotes.

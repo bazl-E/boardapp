@@ -46,6 +46,9 @@ export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /w
 /** Routes whose body is read raw by the handler (signature checks). */
 const RAW_BODY_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /items/:iid/attachments', 'POST /email/unsubscribe']);
 
+/** Largest JSON request body (bytes); uploads and the webhook read their raw body with their own limits. */
+export const MAX_JSON_BODY = 1024 * 1024;
+
 function zodDetails(e: z.ZodError) {
 	return e.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
 }
@@ -60,7 +63,11 @@ async function readInput<K extends RouteKey>(c: Context<AppEnv>, key: K, method:
 	if (RAW_BODY_ROUTES.has(key)) {
 		body = undefined; // handler reads c.req.raw itself
 	} else if (method !== 'GET' && method !== 'HEAD') {
+		// JSON bodies are small (a README config is at most 60,000 characters): refuse big ones before reading them.
+		const len = Number(c.req.header('content-length'));
+		if (Number.isFinite(len) && len > MAX_JSON_BODY) throw new HttpError(413, 'too_large', 'The request is too large');
 		const text = await c.req.text();
+		if (text.length > MAX_JSON_BODY) throw new HttpError(413, 'too_large', 'The request is too large');
 		if (text) {
 			try {
 				body = JSON.parse(text);

@@ -11,6 +11,8 @@ import { createSession, destroySession, GITHUB_TOKEN_URL, isLocalHttp, parseToke
 export const OAUTH_SCOPES = 'repo project read:org read:user user:email';
 export const OAUTH_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 const STATE_TTL_MS = 10 * 60_000;
+/** Bound into the sign-in state cookie's encryption (crypto.ts). */
+export const OAUTH_STATE_PURPOSE = 'oauth-state';
 
 /** The short-lived cookie holding state + PKCE verifier, AES-GCM encrypted (so also tamper-proof). */
 export function oauthCookieName(c: Context<AppEnv>): string {
@@ -57,7 +59,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 implement('GET /auth/login', async (c, { query }) => {
 	const st: OAuthState = { state: randomToken(24), verifier: randomToken(48), next: safeNext(query.next), exp: Date.now() + STATE_TTL_MS };
 	const challenge = await sha256B64url(st.verifier);
-	setCookie(c, oauthCookieName(c), await encryptString(JSON.stringify(st), c.env.SESSION_KEY), {
+	setCookie(c, oauthCookieName(c), await encryptString(JSON.stringify(st), c.env.SESSION_KEY, OAUTH_STATE_PURPOSE), {
 		path: '/',
 		httpOnly: true,
 		secure: !isLocalHttp(c),
@@ -83,7 +85,7 @@ implement('GET /auth/callback', async (c, { query }) => {
 	if (!raw) throw new HttpError(400, 'oauth_state', 'Sign-in expired; start again');
 	let st: OAuthState;
 	try {
-		st = JSON.parse(await decryptString(raw, c.env.SESSION_KEY)) as OAuthState;
+		st = JSON.parse(await decryptString(raw, c.env.SESSION_KEY, OAUTH_STATE_PURPOSE)) as OAuthState;
 	} catch {
 		throw new HttpError(400, 'oauth_state', 'Sign-in state is invalid; start again');
 	}

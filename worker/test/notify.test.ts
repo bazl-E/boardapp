@@ -254,7 +254,7 @@ describe('notify (D1)', () => {
 		const vap = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])) as CryptoKeyPair;
 		const vpub = new Uint8Array((await crypto.subtle.exportKey('raw', vap.publicKey)) as ArrayBuffer);
 		const vjwk = (await crypto.subtle.exportKey('jwk', vap.privateKey)) as JsonWebKey;
-		const e2 = { ...env, VAPID_PUBLIC_KEY: b64(vpub), VAPID_PRIVATE_KEY: vjwk.d!, VAPID_SUBJECT: 'mailto:support@pizazoo.com' };
+		const e2 = { ...env, VAPID_PUBLIC_KEY: b64(vpub), VAPID_PRIVATE_KEY: vjwk.d!, VAPID_SUBJECT: 'mailto:admin@example.com' };
 		for (const [id, ep] of [
 			['s-ok', 'https://push.example/ok'],
 			['s-gone', 'https://push.example/gone'],

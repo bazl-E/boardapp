@@ -403,7 +403,7 @@ export const routes = {
 	'DELETE /items/:iid/attachments/:id': r({ params: z.object({ iid: z.string(), id: z.string().regex(ATTACHMENT_FILE_RE) }), response: NoContent }),
 	// Streams the file (not JSON). Content-Type from the extension; inline for images and video, attachment otherwise.
 	'GET /attachments/:owner/:repo/:n/:file': r({
-		params: z.object({ owner: z.string().regex(/^[\w.-]+$/), repo: z.string().regex(/^[\w.-]+$/), n: z.coerce.number().int().positive(), file: z.string().regex(ATTACHMENT_FILE_RE) }),
+		params: z.object({ owner: z.string().regex(/^(?!\.{1,2}$)[\w.-]{1,100}$/), repo: z.string().regex(/^(?!\.{1,2}$)[\w.-]{1,100}$/), n: z.coerce.number().int().positive(), file: z.string().regex(ATTACHMENT_FILE_RE) }),
 		// download=1: Content-Disposition attachment (a real download with the original name).
 		query: z.object({ download: z.enum(['0', '1']).optional() }),
 		response: z.null()

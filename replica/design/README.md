@@ -39,7 +39,7 @@ Dense, calm, information-first. A Jira user should find the structure familiar (
 
 ## Contrast report
 
-`python3 /Users/bazie/.claude/skills/replica-design/contrast.py replica/design/tokens.json`, final run, exit code 0. `light-` and `dark-` prefixes are the two themes; `ui` rows are icons, input borders and focus rings (3:1 needed); all other rows are text (4.5:1 needed).
+`python3 <replica-design skill>/contrast.py replica/design/tokens.json`, final run, exit code 0. `light-` and `dark-` prefixes are the two themes; `ui` rows are icons, input borders and focus rings (3:1 needed); all other rows are text (4.5:1 needed).
 
 ```
   AAA   17.44:1  light-text               on light-bg             

@@ -46,7 +46,7 @@ All motion is CSS that runs on open only, so closing is instant and tests are no
 
 ## Note on the Playwright lock
 
-This session could not create `/Users/bazie/Downloads/Books/boardapp/.e2e-lock`: the folder is outside the session's allowed paths and the permission prompt cannot be answered in this run. So Playwright ran on a private port, 4193, through a temporary config in `e2e/artifacts/` (not committed, deleted afterwards). It never used the shared port 4174.
+This session could not create `<main checkout>/.e2e-lock`: the folder is outside the session's allowed paths and the permission prompt cannot be answered in this run. So Playwright ran on a private port, 4193, through a temporary config in `e2e/artifacts/` (not committed, deleted afterwards). It never used the shared port 4174.
 
 ## For the owner
 

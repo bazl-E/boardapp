@@ -94,8 +94,15 @@ export function webhookItemIds(p: WebhookPayload): string[] {
 	return [...new Set(ids)];
 }
 
+/** GitHub caps webhook payloads at 25 MB; anything bigger is not from GitHub. */
+const MAX_WEBHOOK_BODY = 25 * 1024 * 1024;
+
 implement('POST /webhooks/github', async (c) => {
+	const len = Number(c.req.header('content-length'));
+	if (!c.req.header('x-hub-signature-256')?.startsWith('sha256=')) throw new HttpError(401, 'bad_signature', 'Invalid webhook signature');
+	if (Number.isFinite(len) && len > MAX_WEBHOOK_BODY) throw new HttpError(413, 'too_large', 'The delivery is too large');
 	const raw = await c.req.arrayBuffer();
+	if (raw.byteLength > MAX_WEBHOOK_BODY) throw new HttpError(413, 'too_large', 'The delivery is too large');
 	if (!(await verifyHmacSha256(c.env.WEBHOOK_SECRET, raw, c.req.header('x-hub-signature-256')))) throw new HttpError(401, 'bad_signature', 'Invalid webhook signature');
 	const delivery = c.req.header('x-github-delivery');
 	const event = c.req.header('x-github-event') ?? 'unknown';

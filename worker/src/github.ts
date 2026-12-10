@@ -131,7 +131,9 @@ export class GitHub {
 
 	/** Raw request; does not throw. Use for streaming a response straight through. */
 	raw(method: string, path: string, body?: unknown, init: { headers?: HeadersInit; signal?: AbortSignal } = {}): Promise<Response> {
-		const url = path.startsWith('http') ? path : this.base + path;
+		// The token goes only to the GitHub API: an absolute URL (pagination links) must be on the API's own origin.
+		const url = /^https?:/i.test(path) ? path : this.base + path;
+		if (new URL(url).origin !== new URL(this.base).origin) return Promise.reject(new Error('Refusing to send the GitHub token to another host'));
 		const headers = this.headers(init.headers);
 		if (body !== undefined) headers.set('content-type', 'application/json');
 		const payload = body === undefined ? undefined : body instanceof RawJson ? body.text : JSON.stringify(body);

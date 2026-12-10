@@ -42,7 +42,7 @@ async function newVapid() {
 	const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
 	const pub = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
 	const jwk = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey;
-	return { keys: { publicKey: b64urlEncode(pub), privateKey: jwk.d!, subject: 'mailto:support@pizazoo.com' }, verifyKey: pair.publicKey };
+	return { keys: { publicKey: b64urlEncode(pub), privateKey: jwk.d!, subject: 'mailto:admin@example.com' }, verifyKey: pair.publicKey };
 }
 
 describe('VAPID (RFC 8292)', () => {
@@ -52,7 +52,7 @@ describe('VAPID (RFC 8292)', () => {
 		const jwt = await vapidJwt('https://push.example.net', keys, now);
 		const [h, c, s] = jwt.split('.');
 		expect(JSON.parse(new TextDecoder().decode(b64urlDecode(h!)))).toEqual({ typ: 'JWT', alg: 'ES256' });
-		expect(JSON.parse(new TextDecoder().decode(b64urlDecode(c!)))).toEqual({ aud: 'https://push.example.net', exp: now / 1000 + 12 * 3600, sub: 'mailto:support@pizazoo.com' });
+		expect(JSON.parse(new TextDecoder().decode(b64urlDecode(c!)))).toEqual({ aud: 'https://push.example.net', exp: now / 1000 + 12 * 3600, sub: 'mailto:admin@example.com' });
 		// Verify with a key imported from the public key alone, as a push service would.
 		const pub = await crypto.subtle.importKey('raw', b64urlDecode(keys.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
 		const sig = b64urlDecode(s!);

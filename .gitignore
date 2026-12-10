@@ -9,3 +9,13 @@ test-results
 *.log
 .claude/
 .e2e-lock
+playwright-report
+blob-report
+.dev.vars.*
+.env
+.env.*
+*.pem
+*.p8
+*.p12
+*.key
+.DS_Store
