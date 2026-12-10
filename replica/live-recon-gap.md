@@ -2,7 +2,7 @@
 
 Source: the second Jira recon in `/Users/bazie/Downloads/Books/screen_shot/replica` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
 
-Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option), so 35 missing and 5 ask.
+Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option) and to skip row 140 (global fields table), so 35 missing, 6 skip and 4 ask.
 
 Path shorthands used in the table:
 
@@ -168,7 +168,7 @@ Path shorthands used in the table:
 | 137 | Work types with icons and levels | partial | SF Work types (level); app/src/lib/settings/OrgWorkTypes.svelte; app/src/lib/ui/TypeIcon.svelte fixed icons | Pick an icon (our own set) per work type, stored in the config. | S |
 | 138 | Work type field layout: sections / hide when empty / required | partial | app/src/lib/item/FieldLayoutSection.svelte (order and hidden per type) | Required (checked in create and on transitions), Hide when empty, and main column vs Details placement. | M |
 | 139 | Custom fields of 13 types | partial | SF: text, number, date, single select (GitHub Project field types) | Paragraph, checkbox, URL, people, multi labels, formula, dependent dropdown and time stamp, stored as Project TEXT fields with a type hint in the config. | L |
-| 140 | Global fields table | ask | fields are per space (per GitHub Project) | Unclear the owner needs a cross-space field view. | |
+| 140 | Global fields table | skip | fields are per space (per GitHub Project) | Owner decided 2026-12-10: skip. GitHub Project fields belong to one Project, so a table could only list and copy fields; each space's Fields page covers it. Revisit if there are many spaces. | |
 | 141 | Feature toggles: sprints / estimation / standups | partial | SD Features section (backlog, sprints, estimation, releases, components) | Stand-ups toggle that turns on stand-up mode (row 33). | S |
 | 142 | Popover motion: slide up 8 px + fade 150 ms | missing | app/src/lib/ui/Menu.svelte and FP have no enter animation | 150 ms fade plus 8 px rise for menus and popovers using the motion tokens; none with reduced motion. | S |
 | 143 | Modal motion: backdrop fade + scale 95 to 100 percent | missing | app/src/lib/ui/Modal.svelte has no transition | Backdrop fade and 95 to 100 percent scale in 250 ms, off with reduced motion. | S |
@@ -297,6 +297,5 @@ Tests: shared unit tests for field type parsing (checkbox, URL, people, formula,
 |---|---|
 | 91 | Time tracking was excluded at the start: should the History area get a Work log tab after all? |
 | 110 | Bulk merge (fold several items into one): wanted, given GitHub has no merge and we would close the others as duplicates? |
-| 140 | A cross-space "global fields" table: useful, or are per-space fields enough? |
 | 148 | Onboarding spotlight cards for first-time users: wanted? |
 | 189 | Log work dialog (time spent / remaining): build it, and if so in D1 or as comments? |
