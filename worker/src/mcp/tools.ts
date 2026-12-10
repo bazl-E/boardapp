@@ -100,7 +100,9 @@ export const TOOLS: ToolDef[] = [
 		args: ['did']
 	}),
 	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
-	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters. Run one with search_items using its query.'),
+	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters and the ones shared with you (access: owner, edit or view), with name, description and query. Run one with search_items using its query.'),
+	t('list_stars', 'GET /me/stars', 'read', 'List starred spaces and items', 'Spaces and items you starred, newest first (kind, targetId, spaceId, key, title).'),
+	t('list_space_attachments', 'GET /spaces/:sid/attachments', 'read', 'List attachments in a space', 'Every attachment of the items in the space (name, size, kind, repo and issue number). partial = true when GitHub cut the list short.'),
 
 	// ---- items (write)
 	t('create_item', 'POST /spaces/:sid/items', 'write', 'Create an item', 'Create an item in the space. body: the create-item fields (title, type, status, assignees...).', W),

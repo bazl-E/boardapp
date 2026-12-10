@@ -1,4 +1,4 @@
-import { componentsOf, filterItems, isFieldLabel, type Item, type SpaceDetail } from '@boardapp/shared';
+import { componentsOf, filterItems, isFieldLabel, isFlagged, type Item, type SpaceDetail } from '@boardapp/shared';
 import { compileMiniQuery } from '#lib/board.js';
 import type { UrlFilter } from '#lib/filterUrl.js';
 
@@ -39,4 +39,43 @@ export function facets(items: Item[], allItems: Item[] = items) {
 		reporters: [...reporters.values()].sort((a, b) => a.login.localeCompare(b.login)),
 		epics: allItems.filter((i) => i.type === 'Epic')
 	};
+}
+
+export type CountFacet = 'types' | 'priorities' | 'statuses' | 'assignees' | 'labels' | 'parents' | 'components' | 'versions' | 'sprints' | 'reporters' | 'flagged';
+export type ValueCounts = Record<CountFacet, Map<string, number>>;
+const COUNT_FACETS: CountFacet[] = ['types', 'priorities', 'statuses', 'assignees', 'labels', 'parents', 'components', 'versions', 'sprints', 'reporters', 'flagged'];
+
+/**
+ * How many items in `items` each Basic tab value matches on its own (the number next to the value).
+ * Keys follow the URL filter values: option ids, logins plus `me` and `unassigned`, `none` for empty,
+ * names and logins in lower case (as the filter compares them), and `true` / `false` for flagged.
+ * Read them with `countOf`.
+ */
+export function valueCounts(items: Item[], me?: string): ValueCounts {
+	const c = Object.fromEntries(COUNT_FACETS.map((k) => [k, new Map<string, number>()])) as ValueCounts;
+	const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+	const mine = me?.toLowerCase();
+	for (const it of items) {
+		add(c.types, it.type ? it.type.toLowerCase() : 'none');
+		add(c.priorities, it.priorityId ?? 'none');
+		if (it.statusId) add(c.statuses, it.statusId);
+		if (!it.assignees.length) add(c.assignees, 'unassigned');
+		for (const a of new Set(it.assignees.map((x) => x.login.toLowerCase()))) add(c.assignees, a);
+		if (mine && it.assignees.some((a) => a.login.toLowerCase() === mine)) add(c.assignees, 'me');
+		for (const l of new Set(it.labels.map((x) => x.name.toLowerCase()))) add(c.labels, l);
+		add(c.parents, it.parentId ?? 'none');
+		for (const comp of new Set(componentsOf(it).map((x) => x.toLowerCase()))) add(c.components, comp);
+		add(c.versions, it.milestone ? it.milestone.toLowerCase() : 'none');
+		add(c.sprints, it.sprintId ?? 'none');
+		if (it.author) add(c.reporters, it.author.login.toLowerCase());
+		if (mine && it.author?.login.toLowerCase() === mine) add(c.reporters, 'me');
+		add(c.flagged, String(isFlagged(it)));
+	}
+	return c;
+}
+
+const CASELESS: CountFacet[] = ['types', 'assignees', 'labels', 'components', 'versions', 'reporters'];
+/** The count for one value, matching case the way the filter does. */
+export function countOf(c: ValueCounts, facet: CountFacet, value: string): number {
+	return c[facet].get(CASELESS.includes(facet) && value !== 'me' ? value.toLowerCase() : value) ?? 0;
 }

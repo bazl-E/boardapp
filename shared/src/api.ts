@@ -28,6 +28,7 @@ import { dashboardRouteShapes } from './reports/dashboards';
 import { emailRouteShapes } from './email';
 import { notifyRuleRouteShapes } from './notifyRules';
 import { templateRouteShapes } from './templates';
+import { Login, MAX_FILTER_SHARES, navRouteShapes } from './nav';
 import { orgTypeRouteShapes } from './orgTypes';
 import { automationRuleRouteShapes } from './automationRules';
 
@@ -50,6 +51,11 @@ export const AutomationState = z.object({
 });
 export type AutomationState = z.infer<typeof AutomationState>;
 const Iid = z.object({ iid: z.string() });
+/** Saved filter fields a person sends; `viewers` and `editors` replace the share lists (owner only). */
+const SavedFilterInput = SavedFilter.omit({ id: true, owner: true, access: true }).extend({
+	viewers: z.array(Login).max(MAX_FILTER_SHARES).optional(),
+	editors: z.array(Login).max(MAX_FILTER_SHARES).optional()
+});
 const FieldOptionInput = z.object({ id: z.string().optional(), name: z.string().min(1).max(100), color: z.string().optional() });
 export const FieldInput = z.object({
 	name: z.string().trim().min(1).max(100),
@@ -435,8 +441,9 @@ export const routes = {
 		response: z.object({ results: z.array(SearchResult), cursor: z.string().nullable(), partial: z.boolean() })
 	}),
 	'GET /filters': r({ response: z.object({ filters: z.array(SavedFilter) }) }),
-	'POST /filters': r({ body: SavedFilter.omit({ id: true }).partial({ starred: true }), response: SavedFilter }),
-	'PATCH /filters': r({ body: SavedFilter.partial().extend({ id: z.string() }), response: SavedFilter }),
+	'POST /filters': r({ body: SavedFilterInput.partial({ starred: true }), response: SavedFilter }),
+	// The owner may change everything; an editor only name, description and query (403 otherwise); a viewer nothing.
+	'PATCH /filters': r({ body: SavedFilterInput.partial().extend({ id: z.string() }), response: SavedFilter }),
 	'DELETE /filters': r({ body: z.object({ id: z.string() }), response: NoContent }),
 	'GET /notifications': r({ query: Cursor, response: z.object({ items: z.array(Notification), cursor: z.string().nullable(), unread: z.number().int() }) }),
 	'POST /notifications/read': r({ body: z.object({ ids: z.array(z.string()).optional(), all: z.boolean().optional() }), response: Ok }),
@@ -453,7 +460,8 @@ export const routes = {
 	...notifyRuleRouteShapes,
 	...templateRouteShapes,
 	...orgTypeRouteShapes,
-	...automationRuleRouteShapes
+	...automationRuleRouteShapes,
+	...navRouteShapes
 } as const;
 
 export type Routes = typeof routes;

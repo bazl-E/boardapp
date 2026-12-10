@@ -36,6 +36,12 @@
   --ba-duration-fast: 120ms;
   --ba-duration-base: 180ms;
   --ba-duration-slow: 260ms;
+  /* named motions (rows 142 to 144): hover tint, colour change, popover enter, modal enter */
+  --ba-duration-hover: 50ms;
+  --ba-duration-color: 150ms;
+  --ba-duration-popover: 150ms;
+  --ba-duration-modal: 250ms;
+  --ba-rise-popover: 8px;
   --ba-ease: cubic-bezier(.2,.8,.2,1);
   --ba-ease-in: cubic-bezier(.4,0,1,1);
   --ba-ease-out: cubic-bezier(0,0,.2,1);
@@ -318,6 +324,11 @@
     --ba-duration-fast: 1ms;
     --ba-duration-base: 1ms;
     --ba-duration-slow: 1ms;
+    --ba-duration-hover: 1ms;
+    --ba-duration-color: 1ms;
+    --ba-duration-popover: 1ms;
+    --ba-duration-modal: 1ms;
+    --ba-rise-popover: 0px;
   }
 }
 

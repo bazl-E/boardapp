@@ -61,6 +61,16 @@
 	}
 	const patch = (p: Partial<UrlFilter>) => set({ ...f, ...p });
 	let t: ReturnType<typeof setTimeout> | undefined;
+	let searchEl: HTMLInputElement | undefined = $state();
+	/** The x in the search box: clears only the text, keeps the other filters, and keeps focus in the box. */
+	function clearText() {
+		clearTimeout(t);
+		t = undefined;
+		text = '';
+		sent = urlText ? '' : undefined;
+		patch({ text: undefined });
+		searchEl?.focus();
+	}
 	function onText() {
 		clearTimeout(t);
 		t = setTimeout(() => {
@@ -74,7 +84,10 @@
 <div class="flex flex-wrap items-center gap-2 py-2">
 	<div class="relative w-48 max-sm:w-full" role="search">
 		<Search size={14} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
-		<input class="input h-7 pl-7 text-sm" placeholder="Search this board" aria-label="Search this board" bind:value={text} oninput={onText} />
+		<input bind:this={searchEl} class="input h-7 pl-7 text-sm {text ? 'pr-7' : ''}" placeholder="Search this board" aria-label="Search this board" bind:value={text} oninput={onText} />
+		{#if text}
+			<button type="button" class="absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-xs text-muted hover:bg-hover hover:text-fg" aria-label="Clear search text" onclick={clearText}><X size={12} /></button>
+		{/if}
 	</div>
 
 	<button class="btn btn-sm sm:hidden {active ? 'bg-selected text-link' : 'btn-secondary'}" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>

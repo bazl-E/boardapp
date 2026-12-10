@@ -1,4 +1,4 @@
-import { RESOLUTIONS, isDateFilter, parsePoints, type BoardFilter, type DueFilter, type ResolutionFilter } from '@boardapp/shared';
+import { RESOLUTIONS, decodeRule, encodeRule, isDateFilter, parsePoints, type BoardFilter, type DueFilter, type ResolutionFilter } from '@boardapp/shared';
 
 /**
  * Board and backlog filters in the URL query, so links keep them.
@@ -6,6 +6,7 @@ import { RESOLUTIONS, isDateFilter, parsePoints, type BoardFilter, type DueFilte
  *   ?q=login&a=me,unassigned&type=Bug&label=ux&prio=pr_high&epic=I_1&status=st_todo
  *   &comp=auth&ver=v0.1&sprint=it_1&flag=1&due=overdue&recent=1&cf=cf1,cf2
  *   &rep=me,riya-k&created=last7&updated=2026-12-01..2026-12-05&res=done,unresolved&watch=1&pts=2..5
+ *   &fr=<field~op~value>,... (custom field rules from the Advanced tab)
  */
 export interface UrlFilter extends BoardFilter {
 	custom?: string[]; // custom filter ids from the board config
@@ -34,7 +35,7 @@ const SINGLES: [keyof UrlFilter, string][] = [
 	['query', 'jq']
 ];
 
-export const FILTER_PARAMS = ['q', 'flag', 'recent', 'watch', ...LISTS.map(([, p]) => p), ...SINGLES.map(([, p]) => p)];
+export const FILTER_PARAMS = ['q', 'flag', 'recent', 'watch', 'fr', ...LISTS.map(([, p]) => p), ...SINGLES.map(([, p]) => p)];
 
 const enc = (vals: string[]) => vals.map(encodeURIComponent).join(',');
 const dec = (s: string) =>
@@ -59,6 +60,7 @@ export function encodeFilter(f: UrlFilter, into: URLSearchParams = new URLSearch
 	if (f.flagged !== undefined) into.set('flag', f.flagged ? '1' : '0');
 	if (f.recentlyUpdated) into.set('recent', '1');
 	if (f.watching) into.set('watch', '1');
+	if (f.fieldRules?.length) into.set('fr', enc(f.fieldRules.map(encodeRule)));
 	for (const [k, p] of SINGLES) {
 		const v = f[k] as string | undefined;
 		if (v) into.set(p, v);
@@ -80,6 +82,11 @@ export function decodeFilter(sp: Pick<URLSearchParams, 'get'>): UrlFilter {
 	if (flag === '0') f.flagged = false;
 	if (sp.get('recent') === '1') f.recentlyUpdated = true;
 	if (sp.get('watch') === '1') f.watching = true;
+	const fr = sp.get('fr');
+	if (fr) {
+		const rules = dec(fr).map(decodeRule).filter((r) => r !== null);
+		if (rules.length) f.fieldRules = rules;
+	}
 	if (f.resolutions) {
 		f.resolutions = f.resolutions.filter((r): r is ResolutionFilter => (RESOLUTIONS as string[]).includes(r));
 		if (!f.resolutions.length) delete f.resolutions;
@@ -104,7 +111,8 @@ export function menuFilterCount(f: UrlFilter): number {
 		(f.created ? 1 : 0) +
 		(f.updated ? 1 : 0) +
 		(f.points ? 1 : 0) +
-		(f.watching ? 1 : 0)
+		(f.watching ? 1 : 0) +
+		(f.fieldRules?.length ? 1 : 0)
 	);
 }
 

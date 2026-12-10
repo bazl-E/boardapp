@@ -136,6 +136,8 @@
 @utility motion-instant { transition-duration: var(--ba-duration-instant); transition-timing-function: var(--ba-ease); }
 @utility motion-fast { transition-duration: var(--ba-duration-fast); transition-timing-function: var(--ba-ease); }
 @utility motion-base { transition-duration: var(--ba-duration-base); transition-timing-function: var(--ba-ease); }
+@utility motion-hover { transition-duration: var(--ba-duration-hover); transition-timing-function: var(--ba-ease); }
+@utility motion-color { transition-duration: var(--ba-duration-color); transition-timing-function: var(--ba-ease); }
 @utility motion-slow { transition-duration: var(--ba-duration-slow); transition-timing-function: var(--ba-ease); }
 @utility bg-overlay { background-color: var(--ba-overlay); }
 @utility focus-ring { outline: 2px solid var(--ba-focus); outline-offset: 2px; }
@@ -155,7 +157,7 @@
 
 /* app building blocks (Button and input variants from components.md) */
 @layer components {
-  .btn { @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-sm px-3 text-base font-medium whitespace-nowrap transition-colors motion-fast disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-10; }
+  .btn { @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-sm px-3 text-base font-medium whitespace-nowrap transition-colors motion-color disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-10; }
   .btn-sm { @apply h-7 px-2 text-sm; }
   .btn-primary { @apply bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-pressed; }
   .btn-secondary { @apply bg-btn-secondary text-fg hover:bg-btn-secondary-hover; }
@@ -174,7 +176,7 @@
   .settings-actions { @apply ml-auto flex flex-wrap items-center gap-2; }
   .settings-section { @apply mb-8; }
   .settings-section > h2 { @apply mb-1 text-md; }
-  .menu-item { @apply flex w-full items-center gap-2 px-3 py-1.5 text-left text-base text-fg hover:bg-hover focus-visible:bg-hover; }
+  .menu-item { @apply flex w-full items-center gap-2 px-3 py-1.5 text-left text-base text-fg transition-colors motion-hover hover:bg-hover focus-visible:bg-hover; }
   .skeleton { @apply animate-pulse rounded-sm bg-sunken; }
   .prose-body :where(p, ul, ol, pre, blockquote, h3, h4, h5) { margin: 0 0 0.5rem; }
   .prose-body :where(ul) { list-style: disc; padding-left: 1.25rem; }
@@ -192,3 +194,18 @@
 @keyframes live-flash { from { background-color: var(--ba-live-flash); } to { background-color: var(--ba-surface-raised); } }
 .live-flash { animation: live-flash 1200ms var(--ba-ease) 1; }
 @media (prefers-reduced-motion: reduce) { .live-flash { animation: none; } }
+
+/*
+ * Enter motion (rows 142, 143). Menus and popovers fade in and rise 8px; modals fade the backdrop and scale the
+ * dialog from 95 to 100 percent. CSS animations only run on enter, so closing stays instant. They animate
+ * `transform` and `opacity`, never the `translate` property that positions some panels.
+ */
+@keyframes ba-pop-in { from { opacity: 0; transform: translateY(var(--ba-rise-popover)); } to { opacity: 1; transform: none; } }
+@keyframes ba-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ba-modal-in { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: none; } }
+.motion-pop { animation: ba-pop-in var(--ba-duration-popover) var(--ba-ease-out) both; }
+.motion-backdrop { animation: ba-fade-in var(--ba-duration-modal) var(--ba-ease-out) both; }
+.motion-modal { animation: ba-modal-in var(--ba-duration-modal) var(--ba-ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .motion-pop, .motion-backdrop, .motion-modal { animation: none; }
+}

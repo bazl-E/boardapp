@@ -51,7 +51,7 @@
 </script>
 
 {#if open}
-	<div class="bg-overlay z-overlay fixed inset-0" aria-hidden="true" onclick={close}></div>
+	<div class="motion-backdrop bg-overlay z-overlay fixed inset-0" aria-hidden="true" onclick={close}></div>
 	<div class="z-modal pointer-events-none fixed inset-0 flex items-start justify-center p-4 pt-[8vh] max-md:p-0 max-md:pt-0">
 		<div
 			bind:this={box}
@@ -60,7 +60,7 @@
 			aria-label={title}
 			tabindex="-1"
 			onkeydown={onKey}
-			class="pointer-events-auto flex max-h-[84vh] w-full flex-col rounded-lg bg-raised shadow-overlay max-md:h-full max-md:max-h-none max-md:rounded-none {width}"
+			class="motion-modal pointer-events-auto flex max-h-[84vh] w-full flex-col rounded-lg bg-raised shadow-overlay max-md:h-full max-md:max-h-none max-md:rounded-none {width}"
 		>
 			<div class="flex items-center justify-between gap-2 px-6 pt-5 pb-3">
 				<h2 class="text-lg">{title}</h2>

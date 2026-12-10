@@ -15,8 +15,8 @@
 	import SaveAsTemplate from '#lib/settings/SaveAsTemplate.svelte';
 	import WorkingDaysSummary from '#lib/settings/WorkingDaysSummary.svelte';
 	import SpaceRepos from '#lib/settings/SpaceRepos.svelte';
-	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '#lib/settings/tabs.js';
-	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
+	import { availableTabs, cleanLabels, OPTIONAL_TABS, TAB_IDS, TAB_LABEL_MAX, tabLabel, TAB_LABELS, type TabId } from '#lib/settings/tabs.js';
+	import { ArrowDown, ArrowUp, Lock, Plus, X } from '@lucide/svelte';
 
 	const COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'red', 'orange', 'yellow', 'gray'];
 	const FEATURES = [
@@ -41,6 +41,9 @@
 	let features = $state<Features>({});
 	let order = $state<TabId[]>([]);
 	let hidden = $state<string[]>([]);
+	let added = $state<string[]>([]);
+	let defaultTabId = $state<TabId>('board');
+	let labels = $state<Record<string, string>>({});
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedFrom: SpaceConfig | null = null;
@@ -54,6 +57,9 @@
 		const saved = (c.tabs?.order ?? []).filter((t): t is TabId => (TAB_IDS as readonly string[]).includes(t));
 		order = [...saved, ...TAB_IDS.filter((t) => !saved.includes(t))];
 		hidden = [...(c.tabs?.hidden ?? [])];
+		added = [...(c.tabs?.added ?? [])];
+		defaultTabId = (TAB_IDS as readonly string[]).includes(c.tabs?.default ?? '') ? (c.tabs!.default as TabId) : 'board';
+		labels = Object.fromEntries(TAB_IDS.map((t) => [t, tabLabel(c, t)]));
 		dirty = false;
 		loadedFrom = c;
 	}
@@ -75,7 +81,7 @@
 	}
 	function moveTab(i: number, d: number) {
 		const j = i + d;
-		if (j < 0 || j >= order.length) return;
+		if (j < 0 || j >= order.length || d === 0) return;
 		const next = [...order];
 		[next[i], next[j]] = [next[j]!, next[i]!];
 		order = next;
@@ -85,13 +91,43 @@
 		hidden = hidden.includes(t) ? hidden.filter((x) => x !== t) : [...hidden, t];
 		touch();
 	}
-	const allowed = $derived(new Set(availableTabs({ ...space.config, features })));
+	const allowed = $derived(new Set(availableTabs({ ...space.config, features, tabs: { order, hidden, added } })));
+	// Optional tabs (Archived items, Attachments) list only once added; the rest always list.
+	const listed = $derived(order.filter((t) => !OPTIONAL_TABS.includes(t) || added.includes(t)));
+	const addable = $derived(OPTIONAL_TABS.filter((t) => !added.includes(t)));
+	/** Move a listed tab one place among the listed tabs (unlisted optional tabs keep their place in `order`). */
+	function moveListed(i: number, d: number) {
+		const a = listed[i];
+		const b = listed[i + d];
+		if (!a || !b) return;
+		moveTab(order.indexOf(a), order.indexOf(b) - order.indexOf(a));
+	}
+	function addTab(t: TabId) {
+		added = [...added, t];
+		hidden = hidden.filter((x) => x !== t);
+		touch();
+	}
+	function removeTab(t: TabId) {
+		added = added.filter((x) => x !== t);
+		if (defaultTabId === t) defaultTabId = 'board';
+		touch();
+	}
+	function setDefault(t: TabId) {
+		defaultTabId = t;
+		hidden = hidden.filter((x) => x !== t);
+		touch();
+	}
+	function tabsPatch(): NonNullable<SpaceConfig['tabs']> {
+		const named = cleanLabels(labels, { ...space.config, features });
+		const def = defaultTabId !== 'board' && allowed.has(defaultTabId) && !hidden.includes(defaultTabId) ? defaultTabId : undefined;
+		return { order, hidden, ...(added.length ? { added } : {}), ...(def ? { default: def } : {}), ...(Object.keys(named).length ? { labels: named } : {}) };
+	}
 
 	async function save() {
 		saving = true;
 		const keyChanged = key !== space.config.key;
 		try {
-			const patch: Partial<SpaceConfig> = { name: name.trim(), key, description: description.trim(), color, features, tabs: { order, hidden } };
+			const patch: Partial<SpaceConfig> = { name: name.trim(), key, description: description.trim(), color, features, tabs: tabsPatch() };
 			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch } });
 			dirty = false;
 			await Promise.all([qc.invalidateQueries({ queryKey: qk.space(sid) }), qc.invalidateQueries({ queryKey: qk.spaces })]);
@@ -194,21 +230,45 @@
 
 	<section class="mb-8 max-w-xl" aria-labelledby="sd-tabs">
 		<h2 id="sd-tabs" class="mb-2 text-base font-semibold">Tabs</h2>
-		<p class="mb-2 text-sm text-muted">Order and show or hide the space tabs. The board always shows.</p>
+		<p class="mb-2 text-sm text-muted">Name, order and show or hide the space tabs, and pick the tab the space opens on. The board always shows.</p>
 		<ol class="flex flex-col gap-1" aria-label="Space tabs">
-			{#each order as t, i (t)}
-				<li class="flex items-center gap-2 rounded-md border border-line bg-raised px-2 py-1">
-					<span class="flex-1 text-sm {allowed.has(t) ? '' : 'text-muted line-through'}">{TAB_LABELS[t]}{allowed.has(t) ? '' : ' (feature off)'}</span>
+			{#each listed as t, i (t)}
+				<li class="flex flex-wrap items-center gap-2 rounded-md border border-line bg-raised px-2 py-1">
+					{#if admin}
+						<input
+							class="input h-7 min-w-0 flex-1 basis-32 {allowed.has(t) ? '' : 'text-muted line-through'}"
+							maxlength={TAB_LABEL_MAX}
+							aria-label={`Name of the ${TAB_LABELS[t]} tab`}
+							bind:value={labels[t]}
+							oninput={touch}
+						/>
+					{:else}
+						<span class="flex-1 text-sm {allowed.has(t) ? '' : 'text-muted line-through'}">{labels[t]}</span>
+					{/if}
+					{#if !allowed.has(t)}<span class="text-xs text-muted">(feature off)</span>{/if}
 					<label class="flex items-center gap-1 text-xs">
-						<input type="checkbox" checked={!hidden.includes(t)} disabled={!admin || t === 'board'} onchange={() => toggleHidden(t)} aria-label={`Show ${TAB_LABELS[t]} tab`} /> Show
+						<input type="radio" name="sd-default-tab" checked={defaultTabId === t} disabled={!admin || !allowed.has(t)} onchange={() => setDefault(t)} aria-label={`Open the space on the ${TAB_LABELS[t]} tab`} /> Default
+					</label>
+					<label class="flex items-center gap-1 text-xs">
+						<input type="checkbox" checked={!hidden.includes(t)} disabled={!admin || t === 'board' || defaultTabId === t} onchange={() => toggleHidden(t)} aria-label={`Show ${TAB_LABELS[t]} tab`} /> Show
 					</label>
 					{#if admin}
-						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab up`} disabled={i === 0} onclick={() => moveTab(i, -1)}><ArrowUp size={14} /></button>
-						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab down`} disabled={i === order.length - 1} onclick={() => moveTab(i, 1)}><ArrowDown size={14} /></button>
+						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab up`} disabled={i === 0} onclick={() => moveListed(i, -1)}><ArrowUp size={14} /></button>
+						<button class="icon-btn size-7" aria-label={`Move ${TAB_LABELS[t]} tab down`} disabled={i === listed.length - 1} onclick={() => moveListed(i, 1)}><ArrowDown size={14} /></button>
+						{#if OPTIONAL_TABS.includes(t)}
+							<button class="icon-btn size-7" aria-label={`Remove the ${TAB_LABELS[t]} tab`} onclick={() => removeTab(t)}><X size={14} /></button>
+						{/if}
 					{/if}
 				</li>
 			{/each}
 		</ol>
+		{#if admin && addable.length}
+			<div class="mt-2 flex flex-wrap gap-2">
+				{#each addable as t (t)}
+					<button class="btn btn-subtle h-7" onclick={() => addTab(t)}><Plus size={14} />Add the {TAB_LABELS[t]} tab</button>
+				{/each}
+			</div>
+		{/if}
 	</section>
 
 	<SaveAsTemplate {sid} spaceName={space.name} />

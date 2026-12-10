@@ -1,7 +1,7 @@
 import type { NotificationKind, NotificationPrefs, SavedFilter } from '@boardapp/shared/domain';
 import { deleteCookie } from 'hono/cookie';
 import { routeFromKey } from '@boardapp/shared/keys';
-import { HttpError, notFound } from '../errors';
+import { forbidden, HttpError, notFound } from '../errors';
 import { implement } from '../routes';
 import { cookieName, isLocalHttp } from '../session';
 import { loadSpace, requireIssue, requireProjectItem } from '../space';
@@ -49,48 +49,143 @@ implement('DELETE /items/:iid/watch', async (c, { params, session }) => {
 
 /* ---------- saved filters ---------- */
 
+// A filter belongs to its owner. The owner can share it with people by login (saved_filter_shares): a viewer runs it,
+// an editor may also change its name, description and query. Only the owner stars, moves, shares or deletes it.
+
 interface FilterRow {
 	id: string;
+	user_id: string;
 	name: string;
 	query: string;
 	space_id: string | null;
 	starred: number;
+	description: string | null;
+	owner_login: string;
+	can_edit?: number | null;
 }
-const toFilter = (r: FilterRow): SavedFilter => ({ id: r.id, name: r.name, query: r.query, spaceId: r.space_id, starred: !!r.starred });
+type ShareRow = { login: string; can_edit: number };
+const FILTER_COLS = 'f.id, f.user_id, f.name, f.query, f.space_id, f.starred, f.description, u.login as owner_login';
+
+function toFilter(r: FilterRow, me: string, shares?: ShareRow[]): SavedFilter {
+	const mine = r.user_id === me;
+	const out: SavedFilter = {
+		id: r.id,
+		name: r.name,
+		query: r.query,
+		spaceId: r.space_id,
+		// Someone else's filter is never starred for the viewer: the star is the owner's.
+		starred: mine && !!r.starred,
+		description: r.description,
+		owner: r.owner_login,
+		access: mine ? 'owner' : r.can_edit ? 'edit' : 'view'
+	};
+	if (mine) {
+		out.viewers = (shares ?? []).filter((s) => !s.can_edit).map((s) => s.login);
+		out.editors = (shares ?? []).filter((s) => !!s.can_edit).map((s) => s.login);
+	}
+	return out;
+}
 
 function uniqueName(e: unknown): never {
 	if (String(e).includes('UNIQUE')) throw new HttpError(409, 'conflict', 'You already have a filter with that name');
 	throw e;
 }
 
+/** Share rows of the given filters, by filter id. */
+async function sharesOf(db: D1Database, ids: string[]): Promise<Map<string, ShareRow[]>> {
+	const out = new Map<string, ShareRow[]>();
+	if (!ids.length) return out;
+	const r = await db
+		.prepare('select filter_id, login, can_edit from saved_filter_shares where filter_id in (select value from json_each(?1)) order by login')
+		.bind(JSON.stringify(ids))
+		.all<ShareRow & { filter_id: string }>();
+	for (const s of r.results) out.set(s.filter_id, [...(out.get(s.filter_id) ?? []), { login: s.login, can_edit: s.can_edit }]);
+	return out;
+}
+
+/** Replace the share lists: editors win when a login is in both; the owner is never listed. */
+export function shareStatements(db: D1Database, id: string, owner: string, viewers: string[] | undefined, editors: string[] | undefined): D1PreparedStatement[] {
+	if (viewers === undefined && editors === undefined) return [];
+	const lc = (s: string) => s.toLowerCase();
+	const ed = new Map((editors ?? []).filter((l) => lc(l) !== lc(owner)).map((l) => [lc(l), l]));
+	const vw = new Map((viewers ?? []).filter((l) => lc(l) !== lc(owner) && !ed.has(lc(l))).map((l) => [lc(l), l]));
+	return [
+		db.prepare('delete from saved_filter_shares where filter_id = ?1').bind(id),
+		...[...vw.values()].map((l) => db.prepare('insert into saved_filter_shares (filter_id, login, can_edit) values (?1, ?2, 0)').bind(id, l)),
+		...[...ed.values()].map((l) => db.prepare('insert into saved_filter_shares (filter_id, login, can_edit) values (?1, ?2, 1)').bind(id, l))
+	];
+}
+
+/** The filter as the caller may see it (their own, or shared with their login), or null. */
+async function filterFor(db: D1Database, id: string, user: { id: string; login: string }): Promise<FilterRow | null> {
+	return db
+		.prepare(
+			`select ${FILTER_COLS}, sh.can_edit from saved_filters f join users u on u.id = f.user_id
+			   left join saved_filter_shares sh on sh.filter_id = f.id and sh.login = ?3 collate nocase
+			  where f.id = ?1 and (f.user_id = ?2 or sh.login is not null)`
+		)
+		.bind(id, user.id, user.login)
+		.first<FilterRow>();
+}
+
 implement('GET /filters', async (c, { session }) => {
-	const r = await c.env.DB.prepare('select id, name, query, space_id, starred from saved_filters where user_id = ?1 order by name').bind(session.user.id).all<FilterRow>();
-	return { filters: r.results.map(toFilter) };
+	const db = c.env.DB;
+	const own = await db.prepare(`select ${FILTER_COLS} from saved_filters f join users u on u.id = f.user_id where f.user_id = ?1 order by f.name`).bind(session.user.id).all<FilterRow>();
+	const shared = await db
+		.prepare(
+			`select ${FILTER_COLS}, sh.can_edit from saved_filters f join users u on u.id = f.user_id
+			   join saved_filter_shares sh on sh.filter_id = f.id
+			  where sh.login = ?1 collate nocase and f.user_id != ?2 order by f.name`
+		)
+		.bind(session.user.login, session.user.id)
+		.all<FilterRow>();
+	const shares = await sharesOf(db, own.results.map((r) => r.id));
+	return { filters: [...own.results.map((r) => toFilter(r, session.user.id, shares.get(r.id))), ...shared.results.map((r) => toFilter(r, session.user.id))] };
 });
 
 implement('POST /filters', async (c, { body, session }) => {
+	const db = c.env.DB;
 	const id = crypto.randomUUID();
-	await c.env.DB.prepare('insert into saved_filters (id, user_id, space_id, name, query, starred) values (?1, ?2, ?3, ?4, ?5, ?6)')
-		.bind(id, session.user.id, body.spaceId ?? null, body.name, body.query, body.starred === false ? 0 : 1)
-		.run()
+	await db
+		.batch([
+			db
+				.prepare('insert into saved_filters (id, user_id, space_id, name, query, starred, description) values (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+				.bind(id, session.user.id, body.spaceId ?? null, body.name, body.query, body.starred === false ? 0 : 1, body.description?.trim() || null),
+			...shareStatements(db, id, session.user.login, body.viewers, body.editors)
+		])
 		.catch(uniqueName);
-	return { id, name: body.name, query: body.query, spaceId: body.spaceId ?? null, starred: body.starred !== false };
+	const row = await filterFor(db, id, session.user);
+	return toFilter(row!, session.user.id, (await sharesOf(db, [id])).get(id));
 });
 
 implement('PATCH /filters', async (c, { body, session }) => {
-	const cur = await c.env.DB.prepare('select id, name, query, space_id, starred from saved_filters where id = ?1 and user_id = ?2').bind(body.id, session.user.id).first<FilterRow>();
+	const db = c.env.DB;
+	const cur = await filterFor(db, body.id, session.user);
 	if (!cur) throw notFound('Filter not found');
-	const next = { ...toFilter(cur), ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) } as SavedFilter;
-	await c.env.DB.prepare(
-		"update saved_filters set name = ?1, query = ?2, space_id = ?3, starred = ?4, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?5 and user_id = ?6"
-	)
-		.bind(next.name, next.query, next.spaceId, next.starred ? 1 : 0, body.id, session.user.id)
-		.run()
+	const mine = cur.user_id === session.user.id;
+	if (!mine) {
+		if (!cur.can_edit) throw forbidden('You can run this filter but not change it. Ask its owner to make you an editor.');
+		if ((['starred', 'spaceId', 'viewers', 'editors'] as const).some((k) => body[k] !== undefined)) throw forbidden('Only the owner can star, move or share this filter');
+	}
+	const description = body.description === undefined ? cur.description : body.description?.trim() || null;
+	const spaceId = body.spaceId === undefined ? cur.space_id : body.spaceId;
+	const starred = body.starred === undefined ? !!cur.starred : body.starred;
+	await db
+		.batch([
+			db
+				.prepare(
+					"update saved_filters set name = ?1, query = ?2, space_id = ?3, starred = ?4, description = ?5, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') where id = ?6"
+				)
+				.bind(body.name ?? cur.name, body.query ?? cur.query, spaceId, starred ? 1 : 0, description, body.id),
+			...(mine ? shareStatements(db, body.id, session.user.login, body.viewers, body.editors) : [])
+		])
 		.catch(uniqueName);
-	return next;
+	const row = await filterFor(db, body.id, session.user);
+	return toFilter(row!, session.user.id, mine ? (await sharesOf(db, [body.id])).get(body.id) : undefined);
 });
 
 implement('DELETE /filters', async (c, { body, session }) => {
+	// Only the owner deletes; for anyone else this matches nothing.
 	await c.env.DB.prepare('delete from saved_filters where id = ?1 and user_id = ?2').bind(body.id, session.user.id).run();
 	return null;
 });

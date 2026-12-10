@@ -1,4 +1,5 @@
-<!-- S18 saved filters: your personal filters, with star, rename, copy, share and delete; filters shared in your spaces. -->
+<!-- S18 saved filters: built-in filters, your personal filters (star, rename, details, copy, share, delete), filters people
+     shared with you (editors may change them, viewers run them) and filters shared in your spaces. -->
 <script lang="ts">
 	import { ApiRequestError, type SavedFilter, type SpaceDetail } from '@boardapp/shared';
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -10,7 +11,10 @@
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import Modal from '#lib/ui/Modal.svelte';
 	import FilterSubscribeButton from '#lib/notifications/FilterSubscribeButton.svelte';
-	import { Columns3, Copy, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
+	import LoginList from '#lib/filters/LoginList.svelte';
+	import { defaultFilterHref, defaultFilters } from '#lib/filters/defaults.js';
+	import { recentViews } from '#lib/foryou/recent.js';
+	import { Columns3, Copy, FileText, Pencil, Search, Share2, Star, Trash2 } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 
 	const qc = useQueryClient();
@@ -21,6 +25,47 @@
 		sortFilters(filters.data?.filters ?? []).filter((f) => !find.trim() || f.name.toLowerCase().includes(find.trim().toLowerCase()) || f.query.toLowerCase().includes(find.trim().toLowerCase()))
 	);
 	const spaceKey = (id: string | null) => spaces.data?.spaces.find((s) => s.id === id)?.key;
+	const builtIn = defaultFilters(recentViews().map((r) => r.key));
+	const own = (f: SavedFilter) => !f.access || f.access === 'owner';
+	const canChange = (f: SavedFilter) => own(f) || f.access === 'edit';
+
+	/* details: name, description and (owner) who may run or change it */
+	let detailsOf = $state<SavedFilter | null>(null);
+	let detailsOpen = $state(false);
+	let dName = $state('');
+	let dDesc = $state('');
+	let dViewers = $state<string[]>([]);
+	let dEditors = $state<string[]>([]);
+	let dError = $state('');
+	let dBusy = $state(false);
+	function startDetails(f: SavedFilter) {
+		detailsOf = f;
+		dName = f.name;
+		dDesc = f.description ?? '';
+		dViewers = [...(f.viewers ?? [])];
+		dEditors = [...(f.editors ?? [])];
+		dError = '';
+		detailsOpen = true;
+	}
+	async function saveDetails(e: SubmitEvent) {
+		e.preventDefault();
+		const f = detailsOf;
+		if (!f) return;
+		if (!dName.trim()) return void (dError = 'Give the filter a name.');
+		dBusy = true;
+		try {
+			const body = { id: f.id, name: dName.trim(), description: dDesc.trim() || null, ...(own(f) ? { viewers: dViewers, editors: dEditors } : {}) };
+			const next = await api('PATCH /filters', { body });
+			qc.setQueryData<{ filters: SavedFilter[] }>(savedFiltersKey, (d) => d && { filters: d.filters.map((x) => (x.id === f.id ? next : x)) });
+			detailsOpen = false;
+			toast('Filter details saved', 'success');
+		} catch (err) {
+			if (err instanceof ApiRequestError && err.status === 409) dError = 'You already have a filter with that name.';
+			else toastError(err, 'Could not save the filter details');
+		} finally {
+			dBusy = false;
+		}
+	}
 	const details = createQueries(() => ({
 		queries: (spaces.data?.spaces ?? []).slice(0, 12).map((s) => ({ queryKey: qk.space(s.id), queryFn: () => fetchSpace(s.id), staleTime: 60_000 }))
 	}));
@@ -154,6 +199,14 @@
 		<a class="btn btn-secondary btn-sm ml-auto" href="/search?mode=query"><Search size={14} /> New query</a>
 	</div>
 	<p class="mb-4 text-sm text-muted">Searches and board filters you saved. Starred ones show in the sidebar of every space.</p>
+	<section class="mb-6" aria-labelledby="default-h">
+		<h2 id="default-h" class="mb-2 text-md">Default filters</h2>
+		<ul class="flex flex-wrap gap-2" aria-label="Default filters">
+			{#each builtIn as f (f.id)}
+				<li><a class="btn btn-secondary btn-sm" href={defaultFilterHref(f)} title={f.query}>{f.name}</a></li>
+			{/each}
+		</ul>
+	</section>
 	<input class="input mb-4 max-w-xs" placeholder="Find a filter" aria-label="Find a filter" bind:value={find} />
 	{#if filters.isPending}
 		<div class="flex flex-col gap-2">{#each [1, 2, 3] as i (i)}<div class="skeleton h-12"></div>{/each}</div>
@@ -178,9 +231,11 @@
 					{#each list as f (f.id)}
 						<tr class="hover:bg-hover">
 							<td class="px-3 py-2">
-								<button class="icon-btn" aria-label={f.starred ? `Unstar ${f.name}` : `Star ${f.name}`} aria-pressed={f.starred} onclick={() => toggleStar(f)}>
-									<Star size={16} class={f.starred ? 'fill-current text-priority-medium' : 'text-muted'} />
-								</button>
+								{#if own(f)}
+									<button class="icon-btn" aria-label={f.starred ? `Unstar ${f.name}` : `Star ${f.name}`} aria-pressed={f.starred} onclick={() => toggleStar(f)}>
+										<Star size={16} class={f.starred ? 'fill-current text-priority-medium' : 'text-muted'} />
+									</button>
+								{/if}
 							</td>
 							<td class="px-3 py-2">
 								{#if editing === f.id}
@@ -192,17 +247,28 @@
 								{:else}
 									<a class="font-semibold text-link hover:underline" href={savedFilterHref(f, spaces.data?.spaces ?? [])}>{f.name}</a>
 								{/if}
+								{#if f.description}<div class="max-w-80 truncate text-xs text-muted" title={f.description}>{f.description}</div>{/if}
+								{#if !own(f)}
+									<div class="text-xs text-muted">Shared by @{f.owner} · {f.access === 'edit' ? 'you can edit' : 'you can view'}</div>
+								{:else if f.viewers?.length || f.editors?.length}
+									<div class="text-xs text-muted">Shared with {(f.viewers?.length ?? 0) + (f.editors?.length ?? 0)} {(f.viewers?.length ?? 0) + (f.editors?.length ?? 0) === 1 ? 'person' : 'people'}</div>
+								{/if}
 							</td>
 							<td class="px-3 py-2 text-muted">{isBoardFilter(f) ? `Board${spaceKey(f.spaceId) ? ` · ${spaceKey(f.spaceId)}` : ''}` : 'Search'}</td>
 							<td class="max-w-80 truncate px-3 py-2 font-mono text-xs text-muted" title={f.query}>{f.query}</td>
 							<td class="px-3 py-2">
 								<div class="flex justify-end gap-1">
-									<button class="icon-btn" aria-label={`Rename ${f.name}`} onclick={() => startRename(f)}><Pencil size={15} /></button>
+									{#if canChange(f)}
+										<button class="icon-btn" aria-label={`Rename ${f.name}`} onclick={() => startRename(f)}><Pencil size={15} /></button>
+										<button class="icon-btn" aria-label={`Details of ${f.name}`} title="Description and sharing" onclick={() => startDetails(f)}><FileText size={15} /></button>
+									{/if}
 									<button class="icon-btn" aria-label={`Copy ${f.name}`} onclick={() => copyFilter(f)}><Copy size={15} /></button>
-									{#if shareable(f.query)}<button class="icon-btn" aria-label={`Share ${f.name}`} onclick={() => { sharing = f; shareTo = loaded[0]?.id ?? ''; shareOpen = true; }}><Share2 size={15} /></button>{/if}
+									{#if own(f) && shareable(f.query)}<button class="icon-btn" aria-label={`Share ${f.name}`} onclick={() => { sharing = f; shareTo = loaded[0]?.id ?? ''; shareOpen = true; }}><Share2 size={15} /></button>{/if}
 									{#if !isBoardFilter(f)}<button class="icon-btn" aria-label={`Create board from ${f.name}`} title="Create board from this filter" onclick={() => startBoard(f)}><Columns3 size={15} /></button>{/if}
-									<FilterSubscribeButton filter={f} />
-									<button class="icon-btn" aria-label={`Delete ${f.name}`} onclick={() => { deleting = f; confirmOpen = true; }}><Trash2 size={15} /></button>
+									{#if own(f)}
+										<FilterSubscribeButton filter={f} />
+										<button class="icon-btn" aria-label={`Delete ${f.name}`} onclick={() => { deleting = f; confirmOpen = true; }}><Trash2 size={15} /></button>
+									{/if}
 								</div>
 							</td>
 						</tr>
@@ -258,6 +324,30 @@
 	{#snippet footer()}
 		<button class="btn btn-secondary" onclick={() => (boardOpen = false)}>Cancel</button>
 		<button class="btn btn-primary" disabled={!boardTarget} onclick={makeBoard}>Open board settings</button>
+	{/snippet}
+</Modal>
+
+<Modal bind:open={detailsOpen} title="Filter details">
+	<form id="filter-details" class="flex flex-col gap-3" onsubmit={saveDetails}>
+		<label class="flex flex-col gap-1 text-sm">
+			<span class="font-semibold">Name</span>
+			<input class="input" bind:value={dName} maxlength="120" aria-invalid={!!dError} oninput={() => (dError = '')} />
+			{#if dError}<span class="text-xs text-danger-text">{dError}</span>{/if}
+		</label>
+		<label class="flex flex-col gap-1 text-sm">
+			<span class="font-semibold">Description</span>
+			<textarea class="input h-auto min-h-16 py-1" bind:value={dDesc} maxlength="500" rows="3"></textarea>
+		</label>
+		{#if detailsOf && own(detailsOf)}
+			<LoginList label="Viewers (can run it)" bind:value={dViewers} />
+			<LoginList label="Editors (can also change it)" bind:value={dEditors} />
+		{:else if detailsOf}
+			<p class="text-xs text-muted">@{detailsOf.owner} owns this filter and decides who it is shared with.</p>
+		{/if}
+	</form>
+	{#snippet footer()}
+		<button class="btn btn-secondary" onclick={() => (detailsOpen = false)}>Cancel</button>
+		<button class="btn btn-primary" type="submit" form="filter-details" disabled={dBusy}>{dBusy ? 'Saving…' : 'Save'}</button>
 	{/snippet}
 </Modal>
 

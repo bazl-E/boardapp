@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/domain';
-import { displayLabels, filterItems, isDateFilter, isFieldLabel, isFilterEmpty, parsePoints, resolutionOf, weekRange } from '../src/filters';
+import {
+	decodeRule,
+	displayLabels,
+	encodeRule,
+	filterItems,
+	isDateFilter,
+	isFieldLabel,
+	isFilterEmpty,
+	parsePoints,
+	resolutionOf,
+	ruleMatches,
+	weekRange,
+	type FieldRule
+} from '../src/filters';
 
 const NOW = new Date('2026-12-09T12:00:00Z'); // a Wednesday
 let n = 0;
@@ -146,5 +159,47 @@ describe('field labels are not label chips', () => {
 		expect(isFieldLabel('typeface')).toBe(false);
 		const ls = [{ name: 'type:Story' }, { name: 'ux' }, { name: 'component:billing' }, { name: 'flagged' }];
 		expect(displayLabels(ls).map((l) => l.name)).toEqual(['ux']);
+	});
+});
+
+describe('custom field rules (Advanced tab, wave 5)', () => {
+	const x = mk({ custom: { F_env: 'Production EU', F_n: 5, F_d: '2026-12-05', F_team: 'o_web' } });
+	const y = mk({ custom: { F_env: 'staging', F_n: 2 } });
+	const z = mk({});
+	const list = [x, y, z];
+	const run = (r: FieldRule) => keys(filterItems(list, { fieldRules: [r] }, ctx));
+
+	it('each operator', () => {
+		expect(run({ field: 'F_env', op: 'contains', value: 'prod' })).toEqual([x.id]);
+		expect(run({ field: 'F_env', op: 'notContains', value: 'prod' })).toEqual([y.id, z.id]);
+		expect(run({ field: 'F_env', op: 'is', value: 'STAGING' })).toEqual([y.id]);
+		expect(run({ field: 'F_env', op: 'isNot', value: 'staging' })).toEqual([x.id, z.id]);
+		expect(run({ field: 'F_n', op: 'gt', value: '3' })).toEqual([x.id]);
+		expect(run({ field: 'F_n', op: 'lt', value: '3' })).toEqual([y.id]);
+		expect(run({ field: 'F_n', op: 'gt', value: 'abc' })).toEqual([]);
+		expect(run({ field: 'F_d', op: 'before', value: '2026-12-06' })).toEqual([x.id]);
+		expect(run({ field: 'F_d', op: 'after', value: '2026-12-05' })).toEqual([]);
+		expect(run({ field: 'F_d', op: 'after', value: '2026-12-04' })).toEqual([x.id]);
+		expect(run({ field: 'F_team', op: 'empty' })).toEqual([y.id, z.id]);
+		expect(run({ field: 'F_team', op: 'notEmpty' })).toEqual([x.id]);
+	});
+
+	it('rules are ANDed and count as a filter', () => {
+		expect(isFilterEmpty({ fieldRules: [] })).toBe(true);
+		expect(isFilterEmpty({ fieldRules: [{ field: 'F_n', op: 'empty' }] })).toBe(false);
+		const both: FieldRule[] = [
+			{ field: 'F_n', op: 'notEmpty' },
+			{ field: 'F_env', op: 'contains', value: 'stag' }
+		];
+		expect(keys(filterItems(list, { fieldRules: both }, ctx))).toEqual([y.id]);
+		expect(ruleMatches(undefined, { field: 'a', op: 'is', value: '' })).toBe(false);
+	});
+
+	it('round-trips through the URL form', () => {
+		const r: FieldRule = { field: 'F~x', op: 'contains', value: 'a,b~c' };
+		expect(decodeRule(encodeRule(r))).toEqual(r);
+		expect(decodeRule(encodeRule({ field: 'F', op: 'empty' }))).toEqual({ field: 'F', op: 'empty' });
+		expect(decodeRule('F~bogus~1')).toBeNull();
+		expect(decodeRule('nope')).toBeNull();
 	});
 });
