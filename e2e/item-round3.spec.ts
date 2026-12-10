@@ -17,7 +17,9 @@ test.describe('item view round 3', () => {
 		await openPage(page, 9);
 		await page.getByRole('button', { name: /^Status: To Do, change status/ }).click();
 		const menu = page.getByRole('menu');
-		await expect(menu.getByRole('menuitem')).toHaveCount(2);
+		// Two status moves, then (wave 5) the View workflow and Add or edit statuses links.
+		await expect(menu.getByRole('menuitem')).toHaveCount(4);
+		await expect(menu.getByRole('menuitem', { name: 'View workflow' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'In Progress' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'Done' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'In Review' })).toHaveCount(0);
@@ -40,7 +42,9 @@ test.describe('item view round 3', () => {
 		await openPage(page, 9);
 		const src = await mockItem(page, 'APP-9');
 		await page.getByRole('button', { name: 'More actions' }).click();
-		await page.getByRole('menuitem', { name: 'Clone' }).click();
+		await page.getByRole('menuitem', { name: 'Clone…' }).click();
+		// Clone opens the options dialog (wave 5); the defaults copy the fields.
+		await page.getByRole('dialog', { name: 'Clone APP-9' }).getByRole('button', { name: 'Clone' }).click();
 		await expect(page.getByText(/^Cloned as APP-\d+/)).toBeVisible();
 		const key = (await page.getByText(/^Cloned as APP-\d+/).textContent())!.match(/APP-\d+/)![0];
 		const copy = await mockItem(page, key);

@@ -97,6 +97,7 @@
 		{disabled}
 		bind:value={q}
 		onfocus={() => (open = true)}
+		onclick={() => (open = true)}
 		oninput={() => ((open = true), (active = 0))}
 		onblur={() => setTimeout(() => (open = false), 150)}
 		onkeydown={onKey}

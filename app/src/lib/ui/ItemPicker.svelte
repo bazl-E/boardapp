@@ -102,6 +102,7 @@
 		{disabled}
 		bind:value={q}
 		onfocus={() => (open = true)}
+		onclick={() => (open = true)}
 		oninput={() => ((open = true), (active = 0))}
 		onkeydown={onKey}
 	/>
