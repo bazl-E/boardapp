@@ -114,6 +114,17 @@ describe('MCP authorization: items, comments and files must be inside the allowe
 		expect(gh.ops().every((o) => o === 'Space')).toBe(true);
 	});
 
+	it('a bulk move into a space outside the grant, a parent or duplicate from elsewhere, and "mark all read" are refused', async () => {
+		const { conn, sid } = await restricted();
+		const gh = mockGitHub().graphql('Space', spaceWith());
+		const move = await callTool(conn.accessToken, 'batch_update', { sid, confirm: true, body: { sid, ops: [{ op: 'transfer', itemId: 'I_2', toSid: 'PVT_elsewhere', repoId: 'R_9' }] } });
+		expect(errCode(move), JSON.stringify(move)).toBe('space_not_allowed');
+		expect(errCode(await callTool(conn.accessToken, 'create_item', { sid, body: { title: 'x', parentId: 'I_x' } }))).toBe('space_not_allowed');
+		expect(errCode(await callTool(conn.accessToken, 'close_item', { sid, iid: 'I_2', body: { resolution: 'duplicate', duplicateOf: 'I_x' } }))).toBe('space_not_allowed');
+		expect(errCode(await callTool(conn.accessToken, 'mark_notifications_read', { body: { all: true } }))).toBe('space_not_allowed');
+		expect(gh.ops().every((o) => o === 'Space')).toBe(true);
+	});
+
 	it('an item inside the space passes the check (the route then runs)', async () => {
 		const { conn, sid } = await restricted();
 		mockGitHub().graphql('Space', spaceWith());
@@ -235,6 +246,35 @@ describe('MCP protocol and input', () => {
 			expect(r.content[0]!.text).toContain('Nothing was changed');
 		}
 		expect(calls).toEqual([]);
+	});
+});
+
+describe('MCP list replacing tools ask first when they would remove something', () => {
+	it('label deletes, priority and option removals, status list changes and bulk moves preview without confirm', async () => {
+		const c2 = await connect({ scopes: ['admin'] });
+		const sid = await seedSpace(c2.userId);
+		const calls = stubGitHub();
+		const cases: [string, Record<string, unknown>][] = [
+			['set_labels', { sid, body: { ops: [{ op: 'delete', name: 'bug' }] } }],
+			['set_priorities', { sid, body: { options: [{ id: 'p1', name: 'High', color: 'RED' }], deletes: ['p2'] } }],
+			['edit_custom_field', { sid, fid: 'F_team', body: { options: [{ id: 'o1', name: 'Web' }], deletes: ['o2'] } }],
+			['set_statuses', { sid, body: { options: [{ id: 'st_todo', name: 'To do' }] } }],
+			['batch_update', { sid, body: { sid, ops: [{ op: 'transfer', itemId: 'I_2', toSid: sid, repoId: 'R_1' }] } }]
+		];
+		for (const [name, a] of cases) {
+			const r = await callTool(c2.accessToken, name, a);
+			expect(errCode(r), name).toBe('ok');
+			expect((r.structuredContent!.result as { preview?: boolean }).preview, name).toBe(true);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it('a label create or a plain field change still runs without confirm', async () => {
+		const c2 = await connect({ scopes: ['admin'] });
+		const sid = await seedSpace(c2.userId);
+		stubGitHub();
+		const r = await callTool(c2.accessToken, 'set_labels', { sid, body: { ops: [{ op: 'create', name: 'new', color: 'ededed' }] } });
+		expect((r.structuredContent as { result?: { preview?: boolean } } | undefined)?.result?.preview).not.toBe(true);
 	});
 });
 

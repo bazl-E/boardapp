@@ -22,6 +22,8 @@ export interface ToolDef {
 	/** Accepts a `body` object (validated by the route's own schema). */
 	body?: boolean;
 	destructive?: boolean;
+	/** Destructive only for some bodies (deleting options or labels, moving items to another space): then it needs `confirm` too. */
+	destructiveWhen?: (body: Record<string, unknown>) => boolean;
 	/** Custom runner name in server.ts instead of the plain route call. */
 	custom?: 'upload' | 'download' | 'summary' | 'report' | 'dashboards' | 'rules';
 	/** Extra id arguments a custom runner takes besides the route's path parameters. */
@@ -125,7 +127,7 @@ export const TOOLS: ToolDef[] = [
 	t('unwatch_item', 'DELETE /items/:iid/watch', 'write', 'Stop watching', 'Stop notifications for an item.'),
 	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),
 	t('create_branch', 'POST /items/:iid/branch', 'write', 'Create a branch', 'Create a development branch for an item.', W),
-	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app). Set notify to false to skip boardapp\'s in-app, push and email notices; GitHub\'s own notifications still go out.', { body: true, space: 'required' }),
+	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app). Set notify to false to skip boardapp\'s in-app, push and email notices; GitHub\'s own notifications still go out.', { body: true, space: 'required', destructiveWhen: (b) => Array.isArray(b.ops) && b.ops.some((o) => (o as { op?: unknown } | null)?.op === 'transfer') }),
 	t('log_work', 'POST /items/:iid/worklog', 'write', 'Log work', 'Log time on an item. body: minutes (whole minutes, 2h 30m = 150), started (YYYY-MM-DD), note (optional), remaining (optional minutes: set the remaining time; left out, it goes down by the time logged). The entry is a comment on the issue; the Time spent and Remaining fields are recounted. Needs write access to the space; the time fields are made on first use.', W),
 	t('set_estimate', 'PUT /items/:iid/estimate', 'write', 'Set the original estimate', 'body.minutes: the original estimate in minutes, or null to clear it. Remaining is recounted from it.', W),
 	t('upload_attachment', 'POST /items/:iid/attachments', 'write', 'Upload an attachment', 'Attach a file: name, contentType and base64 content (10 MB at most; executables and scripts are refused).', { custom: 'upload' }),
@@ -156,12 +158,12 @@ export const TOOLS: ToolDef[] = [
 
 	// ---- admin
 	t('update_space_config', 'PATCH /spaces/:sid/config', 'admin', 'Change space settings', 'Change space and board settings (columns, workflow, card layout...). body: { rev, patch }.', W),
-	t('set_statuses', 'PUT /spaces/:sid/statuses', 'admin', 'Set workflow statuses', 'Replace the status list (board columns).', W),
-	t('set_priorities', 'PUT /spaces/:sid/priorities', 'admin', 'Set priorities', 'Replace the priority list.', W),
-	t('set_labels', 'PUT /spaces/:sid/labels', 'admin', 'Set labels', 'Create, rename or recolor labels.', W),
+	t('set_statuses', 'PUT /spaces/:sid/statuses', 'admin', 'Set workflow statuses', 'Replace the status list (board columns); items on a removed status move to body.moves[id].', { ...W, destructive: true }),
+	t('set_priorities', 'PUT /spaces/:sid/priorities', 'admin', 'Set priorities', 'Replace the priority list. body.deletes names the priorities to remove (items lose that value); removing needs confirm.', { ...W, destructiveWhen: (b) => Array.isArray(b.deletes) && b.deletes.length > 0 }),
+	t('set_labels', 'PUT /spaces/:sid/labels', 'admin', 'Set labels', 'Create, rename, recolor or delete labels in every repository of the space (body.ops). A delete removes the label from every issue and needs confirm.', { ...W, destructiveWhen: (b) => Array.isArray(b.ops) && b.ops.some((o) => (o as { op?: unknown } | null)?.op === 'delete') }),
 	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space.', W),
 	t('create_custom_field', 'POST /spaces/:sid/fields', 'admin', 'Create a custom field', 'Create a custom field: dataType TEXT, NUMBER, DATE or SINGLE_SELECT (with options), or a kind of our own (paragraph, checkbox, url, people, labels with optional choices, formula with formula like "{Story points} * 2", cascade with tree { parent: [children] }, timestamp).', W),
-	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options, formula, dependent dropdown tree or label choices.', W),
+	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options, formula, dependent dropdown tree or label choices.', { ...W, destructiveWhen: (b) => Array.isArray(b.deletes) && b.deletes.length > 0 }),
 	t('list_automation_rules', 'GET /spaces/:sid/automation-rules', 'admin', 'List automation rules', 'Automation rules of the space (when an event happens, if a query matches, then act), with who changed them last.'),
 	t('create_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Create an automation rule', 'Add a rule. body: { id? (made up when left out), name, enabled, trigger: { event: created, status_changed (toStatus?), assigned, field_changed (field), commented, pr_opened or pr_merged }, condition (query, \'\' for every item), actions (1 to 5: set_field, assign, add_label, comment, transition), triggersOthers? }. Try it first with dry_run_automation_rule. A space has 20 rules at most.', { body: true, custom: 'rules' }),
 	t('update_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Change an automation rule', 'Change the rule ruleId: body holds the fields to change (name, enabled, trigger, condition, actions, triggersOthers); the rest stays.', {
