@@ -75,7 +75,9 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
 		out.headers.set('content-security-policy', appCsp(await inlineScriptHashes(html)));
 	} else {
 		out = new Response(res.body, res);
-		out.headers.set('content-security-policy', isApi ? API_CSP : appCsp());
+		// A 304 has no body to hash: a policy on it would replace the cached page's (with its script hash) and block
+		// the page's own inline script. The cached policy stays.
+		if (isApi || res.status !== 304) out.headers.set('content-security-policy', isApi ? API_CSP : appCsp());
 	}
 	for (const [k, v] of Object.entries(COMMON_HEADERS)) out.headers.set(k, v);
 	if (url.protocol === 'https:') out.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
