@@ -245,7 +245,7 @@
 </script>
 
 {#if selected.size > 0}
-	<div transition:rise class="z-sticky fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
+	<div transition:rise class="z-panel fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
 		<span class="text-sm font-semibold">{selected.size} selected</span>
 		<label class="flex items-center gap-1 text-sm" title={NOTIFY_HINT}>
 			<input type="checkbox" bind:checked={notify} aria-describedby="bulk-notify-hint" />Send notifications
