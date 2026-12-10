@@ -240,7 +240,24 @@ describe('attachments', () => {
 		mockGitHub()
 			.graphql('AttachmentIssue', ISSUE('READ'))
 			.on('GET', /contents\/items\/7/, new Response('{"message":"Not Found"}', { status: 404 }));
-		expect(await (await call('/api/items/I_7/attachments', { cookie })).json()).toEqual({ attachments: [] });
+		expect(await (await call('/api/items/I_7/attachments', { cookie })).json()).toEqual({ attachments: [], cover: null });
+	});
+
+	it('returns the card cover marker from the issue body read by the same lookup (no extra subrequest)', async () => {
+		const { cookie } = await signIn('att9c');
+		const issue = ISSUE();
+		Object.assign(issue.node, { body: `Text\n\n<!-- boardapp:cover image ${FILE} -->` });
+		const gh = mockGitHub()
+			.graphql('AttachmentIssue', issue)
+			.on('GET', `/repos/acme/web/contents/items/7?ref=${ATTACHMENTS_BRANCH}`, [{ type: 'file', name: FILE, size: 12 }]);
+		const out = (await (await call('/api/items/I_7/attachments', { cookie })).json()) as { cover: unknown };
+		expect(out.cover).toEqual({ kind: 'image', id: FILE });
+		expect(gh.ops()).toEqual(['AttachmentIssue', `GET /repos/acme/web/contents/items/7`]);
+
+		const colored = ISSUE();
+		Object.assign(colored.node, { body: '<!-- boardapp:cover color dusk -->' });
+		mockGitHub().graphql('AttachmentIssue', colored).on('GET', /contents\/items\/7/, new Response('{"message":"Not Found"}', { status: 404 }));
+		expect(await (await call('/api/items/I_7/attachments', { cookie })).json()).toEqual({ attachments: [], cover: { kind: 'color', color: 'dusk' } });
 	});
 
 	it('deletes with a commit on the attachments branch', async () => {

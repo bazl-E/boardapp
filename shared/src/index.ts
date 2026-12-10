@@ -7,3 +7,4 @@ export * from './keys';
 export * from './attachments';
 export * from './query';
 export * from './workflow';
+export * from './cover';
