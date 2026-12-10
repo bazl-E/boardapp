@@ -7,6 +7,10 @@
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
+  /* Fixed colors for overlays on media (the viewer and video controls stay dark in both themes). The reset
+     above removes Tailwind's own white and black, so without these bg-white/25 and friends draw nothing. */
+  --color-white: #fff;
+  --color-black: #000;
 
   --color-canvas: var(--ba-bg);
   --color-surface: var(--ba-surface);
