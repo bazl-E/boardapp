@@ -190,6 +190,47 @@ describe('spaces', () => {
 		expect(decodeConfig(p.readme).rev).toBe(4);
 	});
 
+	it('PATCH config with a new name renames the GitHub Project too (the space list shows Project titles)', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		const gh = mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return { updateProjectV2: { projectV2: { id: PID } } };
+			})
+			.graphql('RenameProject', (c) => {
+				p.title = (c as GqlCall).variables.title as string;
+				return { updateProjectV2: { projectV2: { id: PID, title: p.title } } };
+			});
+		const res = await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 3, patch: { name: ' Connection detector ' } }) });
+		expect(res.status).toBe(200);
+		expect(gh.gqlCalls('RenameProject')[0]!.variables).toEqual({ pid: PID, title: 'Connection detector' });
+		// Same name as the Project already has, or no name in the patch: no rename.
+		await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 4, patch: { name: 'Connection detector' } }) });
+		await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 5, patch: { description: 'x' } }) });
+		expect(gh.gqlCalls('RenameProject')).toHaveLength(1);
+	});
+
+	it('PATCH config still saves when renaming the Project fails', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const p = project();
+		mockGitHub()
+			.graphql('Space', () => ({ project: structuredClone(p), issues: [] }))
+			.graphql('ProjectReadme', () => ({ node: { id: 'PVT_p1', readme: p.readme } }))
+			.graphql('UpdateReadme', (c) => {
+				p.readme = (c as GqlCall).variables.readme as string;
+				return { updateProjectV2: { projectV2: { id: PID } } };
+			})
+			.graphql('RenameProject', new Response(JSON.stringify({ errors: [{ message: 'nope' }] })));
+		const res = await call(`/api/spaces/${sid}/config`, { method: 'PATCH', cookie, body: json({ rev: 3, patch: { name: 'Renamed' } }) });
+		expect(res.status).toBe(200);
+		expect(decodeConfig(p.readme).name).toBe('Renamed');
+	});
+
 	it('PUT statuses: deleting a status needs moveTo, then moves items before removing it', async () => {
 		const { cookie, userId } = await signIn();
 		const sid = await seedSpace(userId);

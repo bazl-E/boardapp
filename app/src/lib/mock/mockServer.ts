@@ -336,6 +336,8 @@ export class MockServer {
 			// Like the Worker: automation.actor only changes through /automation/actor.
 			if (patch.automation) patch.automation = { ...patch.automation, actor: s.config.automation.actor ?? null };
 			s.config = { ...s.config, ...patch, rev: s.config.rev + 1 };
+			// Like the Worker: a new name also renames the Project, whose title the space list shows.
+			if (typeof patch.name === 'string' && patch.name.trim()) s.space.name = patch.name.trim();
 			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
 			return { config: clone(s.config) };
 		},

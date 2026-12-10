@@ -87,6 +87,8 @@ ${PROJECT_F}${ISSUE_F}${VALUES_F}`,
 ${ISSUE_F}${VALUES_F}`,
 	/** Fresh README read right before and after a config write (REV-07). */
 	ProjectReadme: `query ProjectReadme($pid: ID!) { node(id: $pid) { ... on ProjectV2 { id readme } } }`,
+	/** The space name is also the GitHub Project's title (the space list reads titles, not every README). */
+	RenameProject: `mutation RenameProject($pid: ID!, $title: String!) { updateProjectV2(input: { projectId: $pid, title: $title }) { projectV2 { id title } } }`,
 	UpdateReadme: `mutation UpdateReadme($pid: ID!, $readme: String!) { updateProjectV2(input: { projectId: $pid, readme: $readme }) { projectV2 { id } } }`,
 
 	/* spaces (handlers/spaces.ts) */

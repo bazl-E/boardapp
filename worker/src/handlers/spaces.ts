@@ -411,6 +411,11 @@ implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {
 		body.rev
 	);
 	if (body.patch.key && body.patch.key !== s.row.key) await c.env.DB.prepare('update spaces set key = ?1 where id = ?2').bind(body.patch.key, s.row.id).run();
+	// Renaming the space renames the GitHub Project too: the space list shows Project titles (one cheap read for all
+	// spaces), so without this a renamed space kept its old name there (found in use). Compared with the Project's
+	// title, not the old config name, so a save also repairs an earlier mismatch. Best effort: the settings are saved.
+	const name = body.patch.name?.trim();
+	if (name && name !== s.project.title) await s.github.graphql(DOCS.RenameProject, { pid: s.project.id, title: name }).catch(() => undefined);
 	return { config };
 });
 

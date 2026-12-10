@@ -149,7 +149,10 @@
 
 	<section class="mb-8 flex max-w-xl flex-col gap-3" aria-labelledby="sd-basic">
 		<h2 id="sd-basic" class="text-base font-semibold">Space</h2>
-		<label class="block"><span class="field-label">Name</span><input class="input" bind:this={nameEl} bind:value={name} oninput={touch} disabled={!admin} maxlength="80" /></label>
+		<div>
+			<label class="block"><span class="field-label">Name</span><input class="input" bind:this={nameEl} bind:value={name} oninput={touch} disabled={!admin} maxlength="80" aria-describedby="sd-name-hint" /></label>
+			<p id="sd-name-hint" class="mt-1 text-xs text-muted">Also renames the space's GitHub Project.</p>
+		</div>
 		<label class="block">
 			<span class="field-label">Key</span>
 			<input class="input w-40 uppercase" bind:value={key} oninput={() => ((key = key.toUpperCase()), touch())} disabled={!admin} maxlength="10" />
