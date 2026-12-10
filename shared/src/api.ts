@@ -182,7 +182,8 @@ export const routes = {
 	'POST /spaces/:sid/fields': r({ params: Sid, body: FieldInput, response: CustomField }),
 	'PATCH /spaces/:sid/fields/:fid': r({ params: z.object({ sid: z.string(), fid: z.string() }), body: FieldPatch, response: CustomField }),
 	'DELETE /spaces/:sid/fields/:fid': r({ params: z.object({ sid: z.string(), fid: z.string() }), response: NoContent }),
-	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1) }), response: z.object({ repos: z.array(Repo) }) }),
+	// Space admins only. Repos must belong to the Project's owner (GitHub links only those). At most 20: ProjectF reads 20.
+	'PUT /spaces/:sid/repos': r({ params: Sid, body: z.object({ repoIds: z.array(z.string()).min(1).max(20) }), response: z.object({ repos: z.array(Repo) }) }),
 	'PUT /spaces/:sid/statuses': r({
 		params: Sid,
 		// cursor: send back the `cursor` of the previous answer while pendingMoves > 0 (the scan continues from there).

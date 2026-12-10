@@ -339,6 +339,22 @@ export class MockServer {
 			this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
 			return { config: clone(s.config) };
 		},
+		// Like the Worker: admins only, same owner as the Project, the default repo moves to the first when it is removed.
+		'PUT /spaces/:sid/repos': ({ params, body }) => {
+			const s = this.st(params.sid!);
+			if (s.permission !== 'admin') throw new MockError(403, 'forbidden', "Only space admins can change the space's repositories");
+			const ids: string[] = [...new Set<string>(body.repoIds)];
+			const repos = ids.map((id) => REPOS.find((r) => r.id === id));
+			if (repos.some((r) => !r)) throw new MockError(404, 'not_found', 'Some repositories were not found');
+			const other = repos.filter((r) => r!.owner.toLowerCase() !== s.space.ownerLogin.toLowerCase());
+			if (other.length) throw new MockError(400, 'invalid', `Only repositories owned by ${s.space.ownerLogin} can be linked to this space (not ${other.map((r) => r!.fullName).join(', ')})`);
+			s.repos = repos.map((r) => clone(r!));
+			if (!ids.includes(s.config.defaultRepo)) {
+				s.config = { ...s.config, defaultRepo: ids[0]!, rev: s.config.rev + 1 };
+				this.emit(s.space.id, { t: 'config', rev: s.config.rev, by: ME.login, at: nowIso() });
+			}
+			return { repos: clone(s.repos) };
+		},
 		'PUT /spaces/:sid/statuses': ({ params, body }) => {
 			const s = this.st(params.sid!);
 			if (s.permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change statuses');

@@ -1,10 +1,10 @@
 import { DOCS } from '../gql-docs';
 import type { Component, Version } from '@boardapp/shared/domain';
 import { gh, itemsHint, mapLimit } from '../ctx';
-import { invalid, notFound } from '../errors';
+import { forbidden, invalid, notFound } from '../errors';
 import { GitHubError, type GitHub } from '../github';
 import { implement } from '../routes';
-import { fetchItem, getSpaceRow, loadSpace, requireIssue, requireProjectItem, toRepo, type GhRepo, type RepoRow } from '../space';
+import { fetchItem, getSpaceRow, loadSpace, permissionOf, requireIssue, requireProjectItem, toRepo, type GhRepo, type RepoRow } from '../space';
 import { updateConfig } from './spaces';
 
 const enc = encodeURIComponent;
@@ -159,14 +159,20 @@ implement('DELETE /spaces/:sid/components', async (c, { params, body, session })
 
 implement('PUT /spaces/:sid/repos', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
+	if (permissionOf(s.project, session) !== 'admin') throw forbidden("Only space admins can change the space's repositories");
+	const ids = [...new Set(body.repoIds)];
 	const linked = new Set(s.project.repositories.nodes.map((r) => r.id));
-	const want = new Set(body.repoIds);
+	const want = new Set(ids);
 	const d = await s.github.graphql<{ nodes: (GhRepo | null)[] }>(
 		DOCS.ReposById,
-		{ ids: body.repoIds }
+		{ ids }
 	);
 	const repos = d.nodes.filter((r): r is GhRepo => !!r?.id);
-	if (repos.length !== body.repoIds.length) throw notFound('Some repositories were not found');
+	if (repos.length !== ids.length) throw notFound('Some repositories were not found');
+	// GitHub links a Project only to repositories of the same owner; say so instead of GitHub's own error.
+	const owner = s.project.owner.login.toLowerCase();
+	const other = repos.filter((r) => r.owner.login.toLowerCase() !== owner);
+	if (other.length) throw invalid(`Only repositories owned by ${s.project.owner.login} can be linked to this space (not ${other.map((r) => r.nameWithOwner).join(', ')})`);
 	for (const r of repos)
 		if (!linked.has(r.id))
 			await s.github.graphql(DOCS.LinkRepo, {
@@ -179,12 +185,12 @@ implement('PUT /spaces/:sid/repos', async (c, { params, body, session }) => {
 				pid: s.project.id,
 				rid: id
 			});
-	const stmts = [c.env.DB.prepare('delete from space_repos where space_id = ?1 and repo_node_id not in (select value from json_each(?2))').bind(s.row.id, JSON.stringify(body.repoIds))];
+	const stmts = [c.env.DB.prepare('delete from space_repos where space_id = ?1 and repo_node_id not in (select value from json_each(?2))').bind(s.row.id, JSON.stringify(ids))];
 	for (const r of repos) stmts.push(c.env.DB.prepare('insert or ignore into space_repos (space_id, repo_node_id, repo_full_name) values (?1, ?2, ?3)').bind(s.row.id, r.id, r.nameWithOwner));
 	await c.env.DB.batch(stmts);
 	if (!want.has(s.config.defaultRepo))
 		await updateConfig(c, s, (cfg) => {
-			cfg.defaultRepo = body.repoIds[0]!;
+			cfg.defaultRepo = ids[0]!;
 			return cfg;
 		});
 	return { repos: repos.map(toRepo) };

@@ -1,5 +1,5 @@
-<!-- Space settings: details (name, key, description, colour), agile feature toggles, tab order and visibility,
-     and removing the space from the app. Admin only. -->
+<!-- Space settings: details (name, key, description, colour), linked repositories, agile feature toggles, tab order
+     and visibility, and removing the space from the app. Admin only. -->
 <script lang="ts">
 	import type { SpaceConfig } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -14,6 +14,7 @@
 	import Modal from '#lib/ui/Modal.svelte';
 	import SaveAsTemplate from '#lib/settings/SaveAsTemplate.svelte';
 	import WorkingDaysSummary from '#lib/settings/WorkingDaysSummary.svelte';
+	import SpaceRepos from '#lib/settings/SpaceRepos.svelte';
 	import { availableTabs, TAB_IDS, TAB_LABELS, type TabId } from '#lib/settings/tabs.js';
 	import { ArrowDown, ArrowUp, Lock } from '@lucide/svelte';
 
@@ -131,7 +132,7 @@
 	<SettingsTabs spaceKey={ctx.key} />
 	<div class="settings-head" class:pinned={dirty}>
 		<h1>Details</h1>
-		<p class="settings-desc">The space name, key and description, which features it uses, and which tabs it shows.</p>
+		<p class="settings-desc">The space name, key and description, its repositories, which features it uses, and which tabs it shows.</p>
 		{#if admin}
 			<span class="settings-actions">
 				{#if dirty}<span class="text-sm text-muted">Unsaved changes</span><button class="btn btn-subtle" onclick={load}>Discard</button>{/if}
@@ -168,6 +169,8 @@
 			</div>
 		</fieldset>
 	</section>
+
+	<SpaceRepos {space} {admin} />
 
 	<section class="mb-8 max-w-xl" aria-labelledby="sd-features">
 		<h2 id="sd-features" class="mb-2 text-base font-semibold">Features</h2>
