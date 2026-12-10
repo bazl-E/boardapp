@@ -169,7 +169,8 @@
 			</span>
 		{/if}
 	</div>
-	<nav aria-label="Spaces">
+	<!-- Sections sit 20px apart: under the space name (12px padding + mt-2) and before Starred filters (mt-5). -->
+	<nav aria-label="Spaces" class="mt-2">
 		{#if !collapsed}<div class="px-4 pb-1 text-xs font-semibold whitespace-nowrap text-muted uppercase" transition:fold>Spaces</div>{/if}
 		<ul class="flex flex-col gap-0.5 px-2">
 			{#each spaces.data?.spaces ?? [] as sp (sp.id)}
@@ -181,7 +182,7 @@
 						title={collapsed ? sp.name : undefined}
 						class="flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'}"
 					>
-						<span class="flex size-5 shrink-0 items-center justify-center rounded-xs bg-accent-subtle font-mono text-[10px] font-semibold text-link">{sp.key.slice(0, 2)}</span>
+						<span class="flex h-5 min-w-6 shrink-0 items-center justify-center rounded-xs bg-accent-subtle px-0.5 font-mono text-[10px] font-semibold text-link">{sp.key.slice(0, 3)}</span>
 						{#if !collapsed}<span class="truncate whitespace-nowrap" transition:fadeQuick>{sp.name}</span>{/if}
 					</a>
 				</li>
@@ -190,7 +191,7 @@
 	</nav>
 	{#if !collapsed}
 		<!-- Starred personal filters: search ones everywhere, board ones in their own space. -->
-		<div class="mt-4 px-2 whitespace-nowrap" transition:fadeQuick>
+		<div class="mt-5 px-2 whitespace-nowrap" transition:fadeQuick>
 			<div class="flex items-center px-2 pb-1 text-xs font-semibold text-muted uppercase">
 				<span>Starred filters</span>
 				<a class="ml-auto font-normal normal-case text-link hover:underline" href="/filters">All</a>
