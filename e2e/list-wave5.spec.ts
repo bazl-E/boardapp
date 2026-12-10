@@ -40,11 +40,11 @@ test('LW-1 column options menu sorts and moves a column; the resize handle widen
 test('LW-2 the row menu flags, sends to the bottom and adds a sub-task', async ({ page }) => {
 	await openList(page);
 	const [first] = await keys(page);
-	await page.getByRole('button', { name: `Actions for ${first}` }).click();
+	await page.getByRole('button', { name: `Actions for ${first}`, exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Add flag' }).click();
 	await expect.poll(async () => (await mockItem(page, first!)).flagged).toBe(true);
 
-	await page.getByRole('button', { name: `Actions for ${first}` }).click();
+	await page.getByRole('button', { name: `Actions for ${first}`, exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Send to bottom' }).click();
 	await expect.poll(async () => (await keys(page)).at(-1)).toBe(first);
 
@@ -58,8 +58,8 @@ test('LW-2 the row menu flags, sends to the bottom and adds a sub-task', async (
 test('LW-3 inline edits: summary, due date, labels, start date column', async ({ page }) => {
 	await openList(page);
 	const [k] = await keys(page);
-	await page.getByRole('button', { name: `Edit summary of ${k}` }).click();
-	const box = page.getByRole('textbox', { name: `Summary of ${k}` });
+	await page.getByRole('button', { name: `Edit summary of ${k}`, exact: true }).click();
+	const box = page.getByRole('textbox', { name: `Summary of ${k}`, exact: true });
 	await box.fill('Renamed from the list');
 	await box.press('Enter');
 	await expect.poll(async () => (await mockItem(page, k!)).title).toBe('Renamed from the list');
@@ -67,19 +67,19 @@ test('LW-3 inline edits: summary, due date, labels, start date column', async ({
 	// Add the due date and labels columns.
 	await page.getByRole('button', { name: 'Choose columns' }).click();
 	await page.getByRole('textbox', { name: 'Find a field' }).fill('due');
-	await page.getByRole('checkbox', { name: 'Due date' }).check();
+	await page.getByRole('checkbox', { name: 'Due', exact: true }).check();
 	await page.getByRole('textbox', { name: 'Find a field' }).fill('labels');
-	await page.getByRole('checkbox', { name: 'Labels' }).check();
+	await page.getByRole('checkbox', { name: 'Labels', exact: true }).check();
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: `Change due date of ${k}` }).click();
-	const due = page.getByLabel(`Due date of ${k}`);
+	await page.getByRole('button', { name: `Change due date of ${k}`, exact: true }).click();
+	const due = page.getByLabel(`Due date of ${k}`, { exact: true });
 	await due.fill('2026-12-24');
 	await due.press('Enter');
 	await expect.poll(async () => (await mockItem(page, k!)).dueDate).toBe('2026-12-24');
 
-	await page.getByRole('button', { name: `Change labels of ${k}` }).click();
-	const labels = page.getByRole('combobox', { name: `Labels of ${k}, separated by commas` });
+	await page.getByRole('button', { name: `Change labels of ${k}`, exact: true }).click();
+	const labels = page.getByRole('combobox', { name: `Labels of ${k}, separated by commas`, exact: true });
 	await labels.fill('frontend, list-made');
 	await labels.press('Enter');
 	await expect
@@ -90,7 +90,7 @@ test('LW-3 inline edits: summary, due date, labels, start date column', async ({
 test('LW-4 save the view for me, reset it, and save it for everyone', async ({ page }) => {
 	await openList(page);
 	await page.getByRole('button', { name: 'Choose columns' }).click();
-	await page.getByRole('checkbox', { name: 'Points' }).uncheck();
+	await page.getByRole('checkbox', { name: 'Points', exact: true }).uncheck();
 	await page.keyboard.press('Escape');
 	await expect(header(page, 'points')).toHaveCount(0);
 	const changed = page.getByTestId('view-changed');
@@ -99,19 +99,20 @@ test('LW-4 save the view for me, reset it, and save it for everyone', async ({ p
 	await expect(changed).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Choose columns' }).click();
-	await page.getByRole('checkbox', { name: 'Points' }).uncheck();
+	await page.getByRole('checkbox', { name: 'Points', exact: true }).uncheck();
 	await page.keyboard.press('Escape');
 	await changed.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('List view saved for you')).toBeVisible();
 	await page.reload();
 	await expect(page.getByTestId('list-row').first()).toBeVisible();
 	await expect(header(page, 'points')).toHaveCount(0);
-	await page.getByRole('button', { name: 'List view' }).click();
+	await page.getByRole('button', { name: 'List view', exact: true }).click();
 	await expect(page.getByTestId('view-source')).toHaveText('Showing your saved view');
 
 	await page.getByRole('menuitem', { name: 'Save view for everyone' }).click();
-	await expect.poll(async () => ((await mockConfig(page)).config.listView?.columns ?? []) as string[]).not.toContain('points');
-	expect((await mockConfig(page)).config.listView.columns).toContain('title');
+	// Wait for the save itself: before it lands the config has no listView at all.
+	await expect.poll(async () => ((await mockConfig(page)).config.listView?.columns ?? null) as string[] | null).toEqual(expect.arrayContaining(['key', 'title']));
+	expect((await mockConfig(page)).config.listView.columns).not.toContain('points');
 });
 
 test('LW-5 a format rule colours matching rows', async ({ page }) => {
