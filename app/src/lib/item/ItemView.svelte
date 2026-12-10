@@ -1,6 +1,7 @@
 <!-- S13: one work item, laid out like Jira's work item view. Left: breadcrumb, summary, actions, description, children,
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
+	import { archiveItem, linkItems, setFlag, setItemLabels, setParentOf } from './quickActions';
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
@@ -157,9 +158,7 @@
 	}
 	function setLabels(names: string[]) {
 		if (!it) return;
-		const known = labelsQ.data?.labels ?? [];
-		const labels = names.map((n) => known.find((l) => l.name === n) ?? { name: n, color: 'ededed' });
-		patchItem(qc, sid, it, { labels: names }, { labels, flagged: names.includes('flagged') });
+		setItemLabels(qc, sid, it, names, labelsQ.data?.labels ?? []);
 	}
 	/** Components are `component:<name>` labels; `type:*` and `flagged` are other fields. The Labels field shows the rest
 	 *  (the same `isFieldLabel` rule as the board) and keeps the hidden ones when it writes. */
@@ -287,21 +286,7 @@
 	}
 	async function archiveIt() {
 		if (!it) return;
-		const target = it;
-		try {
-			await api('POST /items/:iid/archive', { params: { iid: target.id }, body: { sid } });
-			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== target.id));
-			toast(`${target.key} archived`, 'info', {
-				label: 'Undo',
-				run: async () => {
-					await api('DELETE /items/:iid/archive', { params: { iid: target.id }, query: { sid } });
-					refreshList();
-				}
-			});
-			onclose?.();
-		} catch (e) {
-			toastError(e, 'Could not archive');
-		}
+		if (await archiveItem(qc, sid, it)) onclose?.();
 	}
 	async function rankEdge(where: 'top' | 'bottom') {
 		if (!it) return;
@@ -392,15 +377,7 @@
 	async function confirmFlag() {
 		if (!it) return;
 		flagOpen = false;
-		setLabels([...it.labels.map((l) => l.name), 'flagged']);
-		const note = flagNote.trim();
-		if (!note) return;
-		try {
-			const c = await api('POST /items/:iid/comments', { params: { iid: it.id }, body: { sid, body: `:triangular_flag_on_post: Flag added\n\n${note}` } });
-			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => ({ items: [...(old?.items ?? []), c], cursor: old?.cursor ?? null }));
-		} catch (e) {
-			toastError(e, 'Flagged, but could not add the comment');
-		}
+		await setFlag(qc, sid, it, true, flagNote, labelsQ.data?.labels ?? []);
 	}
 
 	/* Move to another repository linked to the space (GitHub transferIssue). */
@@ -428,14 +405,7 @@
 	}
 	async function setParent(pid: string) {
 		if (!it) return;
-		try {
-			if (pid) await api('POST /items/:iid/children', { params: { iid: pid }, body: { sid, childId: it.id } });
-			else if (it.parentId) await api('DELETE /items/:iid/children/:cid', { params: { iid: it.parentId, cid: it.id }, query: { sid } });
-			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.map((x) => (x.id === it!.id ? { ...x, parentId: pid || null } : x)));
-			qc.invalidateQueries({ queryKey: qk.item(it.id) });
-		} catch (e) {
-			toastError(e, 'Could not change the parent');
-		}
+		await setParentOf(qc, sid, it, pid || null);
 	}
 
 	/* children */
@@ -490,16 +460,7 @@
 		if (!it) return;
 		const kind = linking;
 		linking = null;
-		try {
-			if (isRel(kind)) await setRel(qc, sid, it, kind, target, 'add');
-			else if (kind === 'relates') await api('POST /items/:iid/relates', { params: { iid: it.id }, body: { sid, issueId: target.id } });
-			else if (kind === 'blockedBy') await api('POST /items/:iid/blocked-by', { params: { iid: it.id }, body: { sid, issueId: target.id } });
-			else await api('POST /items/:iid/blocked-by', { params: { iid: target.id }, body: { sid, issueId: it.id } });
-			qc.invalidateQueries({ queryKey: qk.item(it.id) });
-			qc.invalidateQueries({ queryKey: qk.item(target.id) });
-		} catch (e) {
-			toastError(e, 'Could not add the link');
-		}
+		if (kind) await linkItems(qc, sid, it, kind, target);
 	}
 	async function removeLink(kind: 'blockedBy' | 'blocking', ref: ItemRef) {
 		if (!it) return;
