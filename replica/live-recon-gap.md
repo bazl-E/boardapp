@@ -2,7 +2,7 @@
 
 Source: the second Jira recon in `/Users/bazie/Downloads/Books/screen_shot/replica` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
 
-Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows).
+Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option), so 35 missing and 5 ask.
 
 Path shorthands used in the table:
 
@@ -82,7 +82,7 @@ Path shorthands used in the table:
 | 51 | Share a space and see space access | partial | SL:235 copy board link | Share dialog that lists who has access with their repo role (members route) and links to the GitHub access page. | S |
 | 52 | Keyboard shortcuts dialog (?) | done | app/src/lib/shell/ShortcutsDialog.svelte; e2e keyboard.spec.ts | | |
 | 53 | Keyboard C / slash / J K / O / A / I / M / D / W / L / . | done | IV:319-370; BP:283-308; e2e KB-1, KB-2 (status is s here) | | |
-| 54 | Work item opens in a modal from the board | ask | we open a side panel (app/src/lib/item/ItemPanel.svelte) | Owner question: offer a modal layout as a per-person choice? | |
+| 54 | Work item opens in a modal from the board | missing | we open a side panel (app/src/lib/item/ItemPanel.svelte) | Owner decided 2026-12-10: add a per-person layout choice, side panel (default) or a centered modal over a dimmed board; built after batch B merges, since both touch ItemPanel. | S |
 | 55 | Work item sidebar (resizable) with new tab / expand / close | partial | ItemPanel.svelte fixed width; IV:995-997 GitHub, full page, close | Drag handle to resize the panel, width saved per person. | S |
 | 56 | Work item full page at /browse/KEY | done | app/src/routes/browse/[key]; e2e F06-H12 | | |
 | 57 | Inline-editable title | done | IV:115-131; e2e F06-H5, F06-E3 | | |
@@ -295,7 +295,6 @@ Tests: shared unit tests for field type parsing (checkbox, URL, people, formula,
 
 | # | question |
 |---|---|
-| 54 | Jira opens a work item in a modal; we use a side panel. Do you want a modal layout as a per-person option? |
 | 91 | Time tracking was excluded at the start: should the History area get a Work log tab after all? |
 | 110 | Bulk merge (fold several items into one): wanted, given GitHub has no merge and we would close the others as duplicates? |
 | 140 | A cross-space "global fields" table: useful, or are per-space fields enough? |
