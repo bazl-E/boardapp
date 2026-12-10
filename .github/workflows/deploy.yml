@@ -53,6 +53,8 @@ jobs:
           BOARDAPP_D1_ID: ${{ vars.BOARDAPP_D1_ID }}
           BOARDAPP_KV_ID: ${{ vars.BOARDAPP_KV_ID }}
           BOARDAPP_DOMAIN: ${{ vars.BOARDAPP_DOMAIN }}
+          BOARDAPP_MAIL_PROVIDER: ${{ vars.BOARDAPP_MAIL_PROVIDER }}
+          BOARDAPP_MAIL_FROM: ${{ vars.BOARDAPP_MAIL_FROM }}
           CI: "true"
       - name: Deploy the website
         run: scripts/deploy-site.sh

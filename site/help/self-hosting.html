@@ -191,13 +191,21 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
 
 <section id="email">
   <h2>Email (optional)</h2>
-  <p>Without email, people still get the in-app inbox and browser push. To send email (notifications people opt into, daily digests and saved-filter subscriptions):</p>
+  <p>Without email, people still get the in-app inbox and browser push. To send email (notifications people opt into, daily digests and saved-filter subscriptions), use <strong>Brevo</strong> or <strong>Resend</strong>; both have a free plan.</p>
+  <h3>Brevo</h3>
+  <ol>
+    <li>Create a Brevo account. Under <strong>Senders, Domains and Dedicated IPs</strong>, add the domain you send from. A subdomain such as <code>board.example.com</code> keeps the app's sending reputation apart from your own mailbox.</li>
+    <li>Add the DNS records Brevo shows (a <code>brevo-code</code> TXT record, two DKIM records and a DMARC record if the domain has none) and wait until Brevo says the domain is authenticated.</li>
+    <li>Under <strong>SMTP &amp; API</strong>, create an API key and store it: <code>npx wrangler secret put BREVO_API_KEY --env production</code></li>
+    <li>Deploy with the provider and the sender: <code>BOARDAPP_MAIL_PROVIDER=brevo BOARDAPP_MAIL_FROM="boardapp &lt;notifications@board.example.com&gt;" scripts/deploy.sh</code> (or set <code>MAIL_PROVIDER</code> and <code>MAIL_FROM</code> under <code>env.production.vars</code>).</li>
+  </ol>
+  <h3>Resend</h3>
   <ol>
     <li>Create a Resend account and verify a sending domain there.</li>
     <li><code>npx wrangler secret put RESEND_API_KEY --env production</code></li>
-    <li>Set <code>MAIL_FROM</code>, either under <code>env.production.vars</code> in <code>wrangler.jsonc</code> or as a secret.</li>
+    <li>Set <code>MAIL_FROM</code> (with <code>BOARDAPP_MAIL_FROM</code> when you deploy, or under <code>env.production.vars</code>). <code>MAIL_PROVIDER</code> is already <code>resend</code> in <code>env.production</code>.</li>
   </ol>
-  <p><code>MAIL_PROVIDER</code> is already <code>resend</code> in <code>env.production</code>. If the key or the sender is missing, the app says email is off and keeps working.</p>
+  <p>If the key or the sender is missing, the app says email is off and keeps working. Every message carries a one-click unsubscribe link, and mail only goes to addresses their owners confirmed.</p>
 </section>
 
 <section id="deploy">

@@ -20,6 +20,8 @@ WRANGLER=(npx --no-install wrangler)
 # BOARDAPP_DOMAIN (for example app.example.com, a zone on the same Cloudflare account) serves the app on that
 # custom domain: Cloudflare creates the DNS record and certificate, APP_URL defaults to https://<domain>, and the
 # workers.dev address is turned off.
+# BOARDAPP_MAIL_PROVIDER (resend or brevo) and BOARDAPP_MAIL_FROM ("Name <address>") choose the email provider and
+# sender; the provider's API key stays a Worker secret (RESEND_API_KEY or BREVO_API_KEY).
 CONFIG=wrangler.jsonc
 DOMAIN_ARGS=()
 if [ -n "${BOARDAPP_DOMAIN:-}" ]; then
@@ -28,7 +30,7 @@ if [ -n "${BOARDAPP_DOMAIN:-}" ]; then
 	export BOARDAPP_APP_URL
 	DOMAIN_ARGS=(--domain "$BOARDAPP_DOMAIN")
 fi
-if [ -n "${BOARDAPP_D1_ID:-}${BOARDAPP_KV_ID:-}${BOARDAPP_APP_URL:-}" ]; then
+if [ -n "${BOARDAPP_D1_ID:-}${BOARDAPP_KV_ID:-}${BOARDAPP_APP_URL:-}${BOARDAPP_MAIL_PROVIDER:-}${BOARDAPP_MAIL_FROM:-}" ]; then
 	CONFIG=.wrangler.production.jsonc
 	trap 'rm -f .wrangler.production.jsonc' EXIT
 	node -e '
@@ -41,8 +43,13 @@ if [ -n "${BOARDAPP_D1_ID:-}${BOARDAPP_KV_ID:-}${BOARDAPP_APP_URL:-}" ]; then
 		if (kv) t = t.replace("REPLACE-WITH-PRODUCTION-KV-ID", kv);
 		if (url) t = t.replace("https://boardapp.REPLACE-SUBDOMAIN.workers.dev", url);
 		if (process.env.BOARDAPP_DOMAIN) t = t.replace(/("production"[\s\S]*?)"workers_dev":\s*true/, "$1\"workers_dev\": false");
+		const mp = (process.env.BOARDAPP_MAIL_PROVIDER || "").trim().toLowerCase(), mf = (process.env.BOARDAPP_MAIL_FROM || "").trim();
+		if (mp && !["resend", "brevo"].includes(mp)) throw new Error("BOARDAPP_MAIL_PROVIDER must be resend or brevo");
+		if (mf && !/^([^"\\<>]*<[^\s"\\<>]+@[^\s"\\<>]+>|[^\s"\\<>]+@[^\s"\\<>]+)$/.test(mf)) throw new Error("BOARDAPP_MAIL_FROM must look like Name <address@example.com>");
+		if (mp) t = t.replace(/("production"[\s\S]*?"MAIL_PROVIDER":\s*)"[^"]*"/, `$1"${mp}"`);
+		if (mf) t = t.replace(/("production"[\s\S]*?"MAIL_PROVIDER":\s*"[^"]*")/, `$1, "MAIL_FROM": "${mf}"`);
 		require("fs").writeFileSync(".wrangler.production.jsonc", t);
-	' || fail "could not fill in the production ids from BOARDAPP_D1_ID, BOARDAPP_KV_ID and BOARDAPP_APP_URL."
+	' || fail "could not fill in the production settings from the BOARDAPP_* variables (see the message above)."
 	echo "using production ids from the environment"
 fi
 

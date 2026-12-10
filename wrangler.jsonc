@@ -44,7 +44,8 @@
       "vars": {
         // REPLACE: your workers.dev URL, no trailing slash (or the custom domain later).
         "APP_URL": "https://boardapp.REPLACE-SUBDOMAIN.workers.dev",
-        // Email through Resend: needs the RESEND_API_KEY secret and MAIL_FROM; without them email stays off.
+        // Email through Resend (RESEND_API_KEY secret) or Brevo (BREVO_API_KEY secret, BOARDAPP_MAIL_PROVIDER=brevo when
+        // deploying), sending as MAIL_FROM (BOARDAPP_MAIL_FROM); without a key and a sender email stays off.
         "MAIL_PROVIDER": "resend"
       },
       "d1_databases": [

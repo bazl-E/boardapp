@@ -22,7 +22,7 @@ export const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[
 export const EmailSettings = z.object({
 	/** Email can be sent from this server at all. */
 	available: z.boolean(),
-	provider: z.enum(['log', 'resend']).nullable(),
+	provider: z.enum(['log', 'resend', 'brevo']).nullable(),
 	/** Why email is off (shown on the settings page), null when available. */
 	reason: z.string().nullable(),
 	address: z.string().nullable(),

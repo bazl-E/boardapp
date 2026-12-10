@@ -23,6 +23,8 @@ export interface Env {
 	MAIL_PROVIDER?: string;
 	/** Resend API key (secret). Without it the `resend` provider is off. */
 	RESEND_API_KEY?: string;
+	/** Brevo (MAIL_PROVIDER=brevo): an API key from Brevo, SMTP & API, API keys. */
+	BREVO_API_KEY?: string;
 	/** Sender, e.g. `boardapp <notifications@example.com>` (a domain verified at Resend). */
 	MAIL_FROM?: string;
 	/**

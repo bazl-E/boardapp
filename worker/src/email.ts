@@ -11,7 +11,9 @@ import { redactText } from './redact';
  *
  * - Provider from `MAIL_PROVIDER`: `log` stores each message (with its bodies) in D1 for the dev-only mail
  *   catcher at /dev/mail and works only with DEV_MODE; `resend` posts to Resend's HTTP API with
- *   `RESEND_API_KEY` and `MAIL_FROM`. Anything else, or a missing key, means email is off.
+ *   `RESEND_API_KEY`, and `brevo` to Brevo's transactional email API with `BREVO_API_KEY`, both sending as
+ *   `MAIL_FROM` ("Name <address>" or a bare address, on a domain verified with the provider). Anything else, or a
+ *   missing key, means email is off.
  * - Mail goes only to an address its owner confirmed through a signed link sent to that address.
  * - Every message has an unsubscribe link (a signed token naming the user and what to turn off, never a session
  *   or GitHub token) and RFC 8058 one-click headers.
@@ -20,6 +22,7 @@ import { redactText } from './redact';
  */
 
 export const RESEND_URL = 'https://api.resend.com/emails';
+export const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 export const MAX_PER_USER_HOUR = 12;
 export const MAX_PER_EVENT = 10;
 export const MAX_PER_RUN = 30;
@@ -29,7 +32,7 @@ const CONFIRM_DAYS = 2;
 
 export interface MailStatus {
 	available: boolean;
-	provider: 'log' | 'resend' | null;
+	provider: 'log' | 'resend' | 'brevo' | null;
 	reason: string | null;
 }
 
@@ -44,7 +47,22 @@ export function mailStatus(env: Env): MailStatus {
 		if (!env.MAIL_FROM) return { available: false, provider: null, reason: 'Email is off: this server has no sender address (MAIL_FROM) yet.' };
 		return { available: true, provider: 'resend', reason: null };
 	}
+	if (p === 'brevo') {
+		if (!env.BREVO_API_KEY) return { available: false, provider: null, reason: 'Email is off: this server has no Brevo API key yet.' };
+		if (!env.MAIL_FROM) return { available: false, provider: null, reason: 'Email is off: this server has no sender address (MAIL_FROM) yet.' };
+		if (!senderOf(env.MAIL_FROM)) return { available: false, provider: null, reason: 'Email is off: the sender address (MAIL_FROM) is not an email address.' };
+		return { available: true, provider: 'brevo', reason: null };
+	}
 	return { available: false, provider: null, reason: 'Email is not set up on this server, so only the inbox and browser push are used.' };
+}
+
+/** `Name <address>` or a bare `address`, as Brevo's { name, email } sender; null when it is not an address. */
+export function senderOf(from: string): { name?: string; email: string } | null {
+	const m = /^\s*(?:"?([^"<]*?)"?\s*<([^<>\s]+@[^<>\s]+)>|([^<>\s]+@[^<>\s]+))\s*$/.exec(from);
+	if (!m) return null;
+	const email = (m[2] ?? m[3])!;
+	const name = m[1]?.trim();
+	return name ? { name, email } : { email };
 }
 
 /* ---------------- signed tokens (unsubscribe, confirm) ---------------- */
@@ -250,12 +268,32 @@ export async function sendMail(env: Env, m: OutgoingMail, now = Date.now()): Pro
 	const st = mailStatus(env);
 	if (!st.available || !st.provider) return 'failed';
 	let outcome: SendOutcome = 'sent';
-	if (st.provider === 'resend') {
-		const headers: Record<string, string> = {};
-		if (m.unsubscribeApiUrl) {
-			headers['List-Unsubscribe'] = `<${m.unsubscribeApiUrl}>`;
-			headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+	const headers: Record<string, string> = {};
+	if (m.unsubscribeApiUrl) {
+		headers['List-Unsubscribe'] = `<${m.unsubscribeApiUrl}>`;
+		headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+	}
+	if (st.provider === 'brevo') {
+		try {
+			const res = await fetch(BREVO_URL, {
+				method: 'POST',
+				headers: { 'api-key': env.BREVO_API_KEY!, accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
+				body: JSON.stringify({
+					sender: senderOf(env.MAIL_FROM!),
+					to: [{ email: m.to }],
+					subject: m.subject,
+					textContent: m.text,
+					htmlContent: m.html,
+					...(Object.keys(headers).length ? { headers } : {})
+				})
+			});
+			outcome = res.ok ? 'sent' : res.status === 429 ? 'limited' : 'failed';
+			if (!res.ok) console.warn('mail: brevo answered', res.status);
+		} catch {
+			outcome = 'failed';
 		}
+	}
+	if (st.provider === 'resend') {
 		try {
 			const res = await fetch(RESEND_URL, {
 				method: 'POST',

@@ -69,7 +69,7 @@ Settings, Environments, **New environment** `production`.
 | Required reviewers | `bazl-E` | Every deploy waits until the owner approves the run. |
 | Deployment branches and tags | Selected branches: `main` | Another branch, a tag or a fork's branch can never deploy, even if a workflow is changed. |
 | Environment secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Only jobs in this environment (after approval) can read them. Never add them as repository secrets. |
-| Environment variables | `BOARDAPP_D1_ID`, `BOARDAPP_KV_ID`, `BOARDAPP_DOMAIN` (the app's custom domain), `BOARDAPP_SITE_DOMAIN` (the website's) | Identifiers, not credentials. `scripts/deploy.sh` and `scripts/deploy-site.sh` read them, so `wrangler.jsonc` keeps its placeholders for forks. |
+| Environment variables | `BOARDAPP_D1_ID`, `BOARDAPP_KV_ID`, `BOARDAPP_DOMAIN` (the app's custom domain), `BOARDAPP_SITE_DOMAIN` (the website's), `BOARDAPP_MAIL_PROVIDER` and `BOARDAPP_MAIL_FROM` (email) | Identifiers, not credentials. `scripts/deploy.sh` and `scripts/deploy-site.sh` read them, so `wrangler.jsonc` keeps its placeholders for forks. |
 
 The Cloudflare API token: Cloudflare dashboard, My Profile, API Tokens, **Create Token**, custom token limited to
 this account, with **Account: Workers Scripts: Edit**, **Account: D1: Edit**, **Account: Workers KV Storage: Edit**

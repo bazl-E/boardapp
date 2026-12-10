@@ -9,6 +9,7 @@ import {
 	mailStatus,
 	MAX_PER_USER_HOUR,
 	readMailToken,
+	senderOf,
 	renderEventEmail,
 	runDigests,
 	signMailToken
@@ -20,7 +21,7 @@ import { call, json, mockGitHub, signIn } from './helpers';
 
 const uniq = (p: string) => `${p}${Math.floor(Math.random() * 1e8)}`;
 const E = env as unknown as Record<string, string | undefined>;
-const saved = { MAIL_PROVIDER: E.MAIL_PROVIDER, RESEND_API_KEY: E.RESEND_API_KEY, MAIL_FROM: E.MAIL_FROM, DEV_MODE: E.DEV_MODE };
+const saved = { MAIL_PROVIDER: E.MAIL_PROVIDER, RESEND_API_KEY: E.RESEND_API_KEY, BREVO_API_KEY: E.BREVO_API_KEY, MAIL_FROM: E.MAIL_FROM, DEV_MODE: E.DEV_MODE };
 
 beforeEach(() => {
 	E.MAIL_PROVIDER = 'log';
@@ -59,6 +60,11 @@ describe('provider settings', () => {
 		expect(mailStatus({ ...env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: undefined }).reason).toMatch(/no Resend API key/);
 		expect(mailStatus({ ...env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_x', MAIL_FROM: undefined }).reason).toMatch(/MAIL_FROM/);
 		expect(mailStatus({ ...env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_x', MAIL_FROM: 'a <a@b.co>' }).provider).toBe('resend');
+		// Brevo: the same rules, plus a sender that is really an address.
+		expect(mailStatus({ ...env, MAIL_PROVIDER: 'brevo', BREVO_API_KEY: undefined }).reason).toMatch(/no Brevo API key/);
+		expect(mailStatus({ ...env, MAIL_PROVIDER: 'Brevo', BREVO_API_KEY: 'xkeysib-x', MAIL_FROM: undefined }).reason).toMatch(/MAIL_FROM/);
+		expect(mailStatus({ ...env, MAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'xkeysib-x', MAIL_FROM: 'boardapp' }).reason).toMatch(/not an email address/);
+		expect(mailStatus({ ...env, MAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'xkeysib-x', MAIL_FROM: 'notify@b.co' }).provider).toBe('brevo');
 		expect(mailStatus({ ...env, MAIL_PROVIDER: undefined }).reason).toMatch(/not set up/);
 	});
 });
@@ -250,6 +256,81 @@ describe('immediate emails', () => {
 		const rows = (await Promise.all([a, b, c].map((u) => messages(u.userId)))).flat();
 		expect(rows.map((m) => m.status).sort()).toEqual(['failed', 'sent']);
 		expect(rows.every((m) => m.provider === 'resend' && m.text_body === null && m.html_body === null)).toBe(true);
+	});
+});
+
+describe('Brevo', () => {
+	const ev = (sid: string, iid: string, actor: string, over: Partial<NotifyEvent>): NotifyEvent => ({
+		kind: 'assigned',
+		spaceId: sid,
+		spaceKey: 'APP',
+		issueId: iid,
+		issueKey: 'APP-5',
+		number: 5,
+		actor,
+		summary: 'assigned you APP-5: Tidy the release notes',
+		...over
+	});
+
+	it('reads the sender as a name and an address', () => {
+		expect(senderOf('boardapp <notify@board.example>')).toEqual({ name: 'boardapp', email: 'notify@board.example' });
+		expect(senderOf('"Board App" <notify@board.example>')).toEqual({ name: 'Board App', email: 'notify@board.example' });
+		expect(senderOf('notify@board.example')).toEqual({ email: 'notify@board.example' });
+		expect(senderOf('boardapp')).toBeNull();
+		expect(senderOf('a <b>')).toBeNull();
+	});
+
+	it('posts with the api-key header, our sender, text and HTML and one-click unsubscribe headers; a 429 stops the batch', async () => {
+		E.MAIL_PROVIDER = 'brevo';
+		E.BREVO_API_KEY = 'xkeysib-test';
+		E.MAIL_FROM = 'boardapp <notify@board.example>';
+		const sent: { key: string | null; auth: string | null; body: Record<string, unknown> }[] = [];
+		const gh = mockGitHub().on('POST', 'api.brevo.com/v3/smtp/email', new Response('{"messageId":"<m1@smtp-relay>"}', { status: 201 }), new Response('{}', { status: 429 }));
+		const inner = gh.fetch;
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(input as RequestInfo, init);
+			if (req.url.startsWith('https://api.brevo.com/')) sent.push({ key: req.headers.get('api-key'), auth: req.headers.get('authorization'), body: (await req.clone().json()) as Record<string, unknown> });
+			return inner(input, init);
+		});
+		const actor = uniq('act');
+		const a = await verifiedUser(uniq('ba'));
+		const b = await verifiedUser(uniq('bb'));
+		const c = await verifiedUser(uniq('bc'));
+		const sid = await seedSpace(a.userId);
+		const users = [a, b, c].map((u, i) => ({ id: u.userId, login: `y${i}` }));
+		const n = await emailForEvent(env, ev(sid, uniq('I_'), actor, {}), users, []);
+		expect(n).toBe(1);
+		expect(sent).toHaveLength(2); // the third is not tried after the 429
+		expect(sent[0]!.key).toBe('xkeysib-test');
+		expect(sent[0]!.auth).toBeNull();
+		expect(sent[0]!.body).toMatchObject({
+			sender: { name: 'boardapp', email: 'notify@board.example' },
+			to: [{ email: expect.stringContaining('@') }],
+			subject: expect.stringContaining('[APP-5]'),
+			textContent: expect.any(String),
+			htmlContent: expect.stringContaining('<!doctype html>')
+		});
+		const headers = sent[0]!.body.headers as Record<string, string>;
+		expect(headers['List-Unsubscribe']).toMatch(/^<http:\/\/localhost:8787\/api\/email\/unsubscribe\?token=[\w.-]+>$/);
+		expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+		// No bodies kept in D1, as with Resend; the refused one is recorded as failed.
+		const rows = (await Promise.all([a, b, c].map((u) => messages(u.userId)))).flat();
+		expect(rows.map((m) => m.status).sort()).toEqual(['failed', 'sent']);
+		expect(rows.every((m) => m.provider === 'brevo' && m.text_body === null && m.html_body === null)).toBe(true);
+	});
+
+	it('a refused key (401) fails the message without stopping the batch', async () => {
+		E.MAIL_PROVIDER = 'brevo';
+		E.BREVO_API_KEY = 'xkeysib-bad';
+		E.MAIL_FROM = 'notify@board.example';
+		mockGitHub().on('POST', 'api.brevo.com/v3/smtp/email', new Response('{"code":"unauthorized"}', { status: 401 }));
+		const a = await verifiedUser(uniq('bd'));
+		const b = await verifiedUser(uniq('be'));
+		const sid = await seedSpace(a.userId);
+		const n = await emailForEvent(env, ev(sid, uniq('I_'), uniq('act'), {}), [a, b].map((u, i) => ({ id: u.userId, login: `z${i}` })), []);
+		expect(n).toBe(0);
+		const rows = (await Promise.all([a, b].map((u) => messages(u.userId)))).flat();
+		expect(rows.map((m) => m.status)).toEqual(['failed', 'failed']);
 	});
 });
 
