@@ -180,7 +180,7 @@
 						href={`/s/${sp.key}`}
 						aria-current={here ? 'true' : undefined}
 						title={collapsed ? sp.name : undefined}
-						class="flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'}"
+						class="flex items-center gap-2 rounded-sm py-1.5 pr-2.5 pl-2 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'}"
 					>
 						<span class="flex h-5 min-w-6 shrink-0 items-center justify-center rounded-xs bg-accent-subtle px-0.5 font-mono text-[10px] font-semibold text-link">{sp.key.slice(0, 3)}</span>
 						{#if !collapsed}<span class="truncate whitespace-nowrap" transition:fadeQuick>{sp.name}</span>{/if}
