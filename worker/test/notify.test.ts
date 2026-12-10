@@ -15,7 +15,7 @@ import {
 	type ItemFacts,
 	type NotifyEvent
 } from '../src/notify';
-import { seedSpace } from './fixtures';
+import { issue, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -287,14 +287,40 @@ describe('handlers send notifications', () => {
 		gh.graphql('AddComment', {
 			addComment: { commentEdge: { node: { id: 'IC_1', author: { login: aliceLogin, avatarUrl: null }, body: 'x', bodyHTML: 'x', createdAt: now, updatedAt: now, viewerCanUpdate: true, viewerCanDelete: true } } }
 		});
-		gh.graphql('NotifyIssue', { node: { id: 'I_c1', number: 12, title: 'Login fails', author: { login: aliceLogin }, assignees: { nodes: [{ login: bobLogin }] }, repository: { id: 'R_1' } } });
-		const res = await call('/api/items/I_c1/comments', { method: 'POST', cookie: alice.cookie, body: json({ sid, body: `thoughts @${carolLogin}?` }) });
+		gh.graphql('Space', { project: project(), issues: [issue(12)] });
+		gh.graphql('NotifyIssue', { node: { id: 'I_12', number: 12, title: 'Login fails', author: { login: aliceLogin }, assignees: { nodes: [{ login: bobLogin }] }, repository: { id: 'R_1' } } });
+		const res = await call('/api/items/I_12/comments', { method: 'POST', cookie: alice.cookie, body: json({ sid, body: `thoughts @${carolLogin}?` }) });
 		expect(res.status).toBe(200);
 		expect(await rows(bob.userId)).toMatchObject([{ kind: 'commented', actor_login: aliceLogin }]);
 		expect(await rows(carol.userId)).toMatchObject([{ kind: 'mentioned' }]);
 		expect(await rows(alice.userId)).toEqual([]);
 		const list = (await (await call('/api/notifications', { cookie: bob.cookie })).json()) as { items: { spaceKey: string; number: number; issueKey: string }[] };
 		expect(list.items[0]).toMatchObject({ spaceKey: 'APP', number: 12, issueKey: 'APP-12' });
+	});
+
+	it('a comment on an issue that is not in the named space sends no notices under that space (spoofing)', async () => {
+		const mallory = await signIn(uniq('mal'));
+		const malLogin = (await env.DB.prepare('select login from users where id = ?1').bind(mallory.userId).first<{ login: string }>())!.login;
+		const victimLogin = uniq('vic');
+		const victim = await signIn(victimLogin);
+		const owner = await signIn(uniq('own'));
+		const sid = await seedSpace(owner.userId);
+		const gh = mockGitHub();
+		const now = new Date().toISOString();
+		gh.graphql('AddComment', {
+			addComment: { commentEdge: { node: { id: 'IC_9', author: { login: malLogin, avatarUrl: null }, body: 'x', bodyHTML: 'x', createdAt: now, updatedAt: now, viewerCanUpdate: true, viewerCanDelete: true } } }
+		});
+		// Mallory's own issue, readable but not in the space's Project; the space itself is not readable either.
+		const outside = { ...issue(77), id: 'I_77', projectItems: { nodes: [] } };
+		gh.graphql('Space', { project: project(), issues: [outside] }, { project: null, issues: [outside] });
+		gh.graphql('NotifyIssue', { node: { id: 'I_77', number: 77, title: 'Mine', author: { login: malLogin }, assignees: { nodes: [] }, repository: { id: 'R_1' } } });
+		for (let i = 0; i < 2; i++) {
+			const res = await call('/api/items/I_77/comments', { method: 'POST', cookie: mallory.cookie, body: json({ sid, body: `urgent @${victimLogin}` }) });
+			expect(res.status).toBe(200);
+		}
+		await new Promise((r) => setTimeout(r, 50));
+		expect(await rows(victim.userId)).toEqual([]);
+		expect(gh.gqlCalls('NotifyIssue')).toHaveLength(0);
 	});
 
 	it('GET /push/vapid-key returns the public key or null', async () => {

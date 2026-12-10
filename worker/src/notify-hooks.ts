@@ -5,7 +5,7 @@ import type { AppEnv, Session } from './env';
 import { DOCS } from './gql-docs';
 import { GitHub } from './github';
 import { assigneeEvents, commentEvents, createdEvent, fieldEvent, mentionEvent, newMentions, notifyLater, sprintEvent, type ItemFacts, type NotifyEvent } from './notify';
-import { priorities, sprints, statuses, toKeyRepos, type RepoRow, type SpaceCtx, type SpaceRow } from './space';
+import { priorities, projectItemOf, sprints, statuses, toKeyRepos, type RepoRow, type SpaceCtx, type SpaceRow } from './space';
 import { rulesLater, type RuleEventInput } from './automation-rules';
 
 /**
@@ -112,7 +112,8 @@ export function notifyBatch(c: Context<AppEnv>, s: SpaceCtx, ops: BatchOp[]): vo
 	const events: (NotifyEvent | null)[] = [];
 	for (const op of ops) {
 		const issue = s.issues[op.itemId];
-		if (!issue) continue;
+		// Only items of this space: a notice must never name a space for an issue that is not in it.
+		if (!issue || !projectItemOf(s, issue)) continue;
 		const f: ItemFacts = {
 			spaceId: s.row.id,
 			spaceKey: s.row.key,
