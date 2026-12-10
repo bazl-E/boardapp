@@ -1070,7 +1070,7 @@
 </div>
 
 {#if ctx.sid}
-	<BulkBar sid={ctx.sid} {space} {selected} {people} items={scope} canDelete={ctx.isAdmin} />
+	<BulkBar sid={ctx.sid} {space} {selected} {people} items={scope} canDelete={ctx.isAdmin} canMerge={ctx.canWrite} />
 {/if}
 
 {#if menu}

@@ -72,6 +72,7 @@
 
 <a
 	{href}
+	data-tour-item
 	draggable="false"
 	onclick={onopen}
 	aria-label={aria}

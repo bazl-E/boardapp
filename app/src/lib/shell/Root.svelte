@@ -11,6 +11,7 @@
 	import CreateDialog from '#lib/item/CreateDialog.svelte';
 	import ShortcutsDialog from './ShortcutsDialog.svelte';
 	import CommandPalette from './CommandPalette.svelte';
+	import Tour from './Tour.svelte';
 	import { installChunkReload } from './chunkReload';
 	import { isSingleKeyShortcut, shortcuts } from './shortcuts.svelte';
 	import { toast } from '#lib/toast.svelte.js';
@@ -98,6 +99,7 @@
 	<CreateDialog />
 	<ShortcutsDialog />
 	<CommandPalette bind:open={paletteOpen} />
+	<Tour />
 {/if}
 
 <Toaster />

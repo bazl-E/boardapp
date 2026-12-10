@@ -5,6 +5,7 @@
 	import { api, MOCK, mockSetSignedIn } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
 	import { openCreate, ui } from '#lib/ui.svelte.js';
+	import { startTour } from './tourState.svelte';
 	import { toastError } from '#lib/toast.svelte.js';
 	import Menu from '#lib/ui/Menu.svelte';
 	import Avatar from '#lib/ui/Avatar.svelte';
@@ -168,10 +169,11 @@
 	<SearchBox spaces={spaces.data?.spaces ?? []} />
 	<a href="/search" class="icon-btn ml-auto sm:hidden" aria-label="Search"><Search size={20} /></a>
 
-	<button class="btn btn-primary max-sm:px-2" onclick={() => openCreate()} aria-keyshortcuts="c"><Plus size={16} /><span class="max-sm:hidden">Create</span></button>
+	<button class="btn btn-primary max-sm:px-2" onclick={() => openCreate()} aria-keyshortcuts="c" data-tour="create"><Plus size={16} /><span class="max-sm:hidden">Create</span></button>
 
 	<NotificationBell />
 
+	<span class="flex" data-tour="profile">
 	<Menu label="Your profile and settings" align="right" triggerClass="rounded-pill">
 		{#snippet trigger()}
 			<Avatar user={ui.me?.user} size={28} />
@@ -184,6 +186,7 @@
 			<a role="menuitem" class="menu-item" href="/settings/notifications" onclick={close}>Notification settings</a>
 			<a role="menuitem" class="menu-item" href="/settings/connected-apps" onclick={close}>Connected apps</a>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); ui.shortcutsOpen = true; }}>Keyboard shortcuts</button>
+			<button role="menuitem" class="menu-item" onclick={() => { close(); startTour(); }}>Take the tour</button>
 			<div class="border-t border-line px-3 pt-2 pb-1 text-xs font-semibold text-muted" id="theme-group-label">Theme</div>
 			<div role="group" aria-labelledby="theme-group-label">
 				{#each THEMES as [t, name] (t)}
@@ -196,4 +199,5 @@
 			<button role="menuitem" class="menu-item" onclick={() => { close(); signOut(); }}>Sign out</button>
 		{/snippet}
 	</Menu>
+	</span>
 </header>

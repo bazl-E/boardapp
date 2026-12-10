@@ -81,7 +81,7 @@
 	}
 </script>
 
-<div class="flex flex-wrap items-center gap-2 py-2">
+<div class="flex flex-wrap items-center gap-2 py-2" data-tour="filters">
 	<div class="relative w-48 max-sm:w-full" role="search">
 		<Search size={14} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
 		<input bind:this={searchEl} class="input h-7 pl-7 text-sm {text ? 'pr-7' : ''}" placeholder="Search this board" aria-label="Search this board" bind:value={text} oninput={onText} />
