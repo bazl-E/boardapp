@@ -31,6 +31,7 @@
 	import { workingDaysOf } from '@boardapp/shared/reports/workdays';
 	import BurndownChart from '#lib/reports/BurndownChart.svelte';
 	import Dashboards from '#lib/reports/Dashboards.svelte';
+	import TimeReport from '#lib/reports/TimeReport.svelte';
 	import { buildCsv, buildZip, download, EXPORTS, type ExportInput } from '#lib/reports/export.js';
 	import FilterChip from '#lib/reports/FilterChip.svelte';
 	import ChartCard from '#lib/reports/ChartCard.svelte';
@@ -45,8 +46,8 @@
 	// The latest choice wins while its navigation is still running, so quick changes in a row all stick.
 	let pending = $state<ReportState | null>(null);
 	const rs = $derived(pending ?? decodeState(page.url.searchParams));
-	// Overview (fixed charts) or Dashboards (configurable), by `?view=dashboards`.
-	const view = $derived(page.url.searchParams.get('view') === 'dashboards' ? 'dashboards' : 'overview');
+	// Overview (fixed charts), Dashboards (configurable, `?view=dashboards`) or Time (work logged, `?view=time`).
+	const view = $derived(page.url.searchParams.get('view') === 'dashboards' ? 'dashboards' : page.url.searchParams.get('view') === 'time' ? 'time' : 'overview');
 
 	/* ---- history ---- */
 	let history = $state<ItemHistory[] | null>(null);
@@ -172,6 +173,7 @@
 		<nav class="no-print flex items-center gap-1" aria-label="Report views">
 			<a href="?" class="view-tab" aria-current={view === 'overview' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-reset="false">Overview</a>
 			<a href="?view=dashboards" class="view-tab" aria-current={view === 'dashboards' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-reset="false">Dashboards</a>
+			<a href="?view=time" class="view-tab" aria-current={view === 'time' ? 'page' : undefined} data-sveltekit-replacestate data-sveltekit-reset="false">Time</a>
 		</nav>
 		{#if view === 'overview'}<span class="text-sm text-muted" data-testid="report-range">{fmtRange(range)}</span>{/if}
 		<div class="no-print ml-auto flex items-center gap-2" class:hidden={view !== 'overview'}>
@@ -212,7 +214,9 @@
 		</button>
 	</div>
 
-	{#if loadError}
+	{#if view === 'time'}
+		{#if space && ctx.sid}<TimeReport sid={ctx.sid} {space} />{/if}
+	{:else if loadError}
 		<div class="rounded-md border border-line p-4 text-sm" role="alert">
 			Could not read the history: {loadError}. <button type="button" class="btn btn-secondary btn-sm" onclick={reload}>Try again</button>
 		</div>

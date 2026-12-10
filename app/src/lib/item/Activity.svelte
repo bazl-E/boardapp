@@ -1,6 +1,7 @@
-<!-- The Activity section of a work item: All / Comments / History, newest or oldest first (saved per person),
-     the comment box with reply starters and suggested mentions, comments with replies indented under them, and
-     History rows with old and new values. -->
+<!-- The Activity section of a work item: All / Comments / History / Work log, newest or oldest first (saved per
+     person), the comment box with reply starters and suggested mentions, comments with replies indented under them,
+     History rows with old and new values, and the work log (its entries are comments with a hidden marker, so they
+     are left out of the comment list). -->
 <script lang="ts">
 	import type { Attachment, Comment, Item, ItemDetail, SpaceDetail, User } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -19,9 +20,12 @@
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import { renderBody } from './attachmentHtml';
 	import type { SmartRef, SmartTarget } from './smartLinks';
-	import { activityOrderKey, historyRows, loadOrder, rowText, shown, sortByTime, type ActivityOrder, type HistoryRow } from './history';
+	import { activityOrderKey, historyRows, loadOrder, rowText, shown, sortByTime, type ActivityOrder, type ActivityTab, type HistoryRow } from './history';
 	import { mentionSuggestions, replyBody, replyStart, STARTERS, threads, withMention } from './replies';
-	import { ArrowDownUp, AtSign, Reply, SmilePlus } from '@lucide/svelte';
+	import { formatDuration, isWorklogBody, parseWorklog, shortDate } from '@boardapp/shared';
+	import WorkLog from './WorkLog.svelte';
+	import { timeFieldIds } from './worklog';
+	import { ArrowDownUp, AtSign, Clock, Reply, SmilePlus } from '@lucide/svelte';
 
 	let {
 		sid,
@@ -48,10 +52,12 @@
 		paste: PasteUploadParams;
 		attachments: Attachment[];
 		findRef: (r: SmartRef) => SmartTarget | null;
-		tab?: 'all' | 'comments' | 'history';
+		tab?: ActivityTab;
 	} = $props();
 
 	const qc = useQueryClient();
+	const fieldsQ = createQuery(() => ({ queryKey: ['custom-fields', sid], queryFn: () => api('GET /spaces/:sid/custom-fields', { params: { sid } }), staleTime: 300_000 }));
+	const timeIds = $derived(timeFieldIds(fieldsQ.data?.fields ?? []));
 	const commentsQ = createQuery(() => ({ queryKey: qk.comments(iid), queryFn: () => api('GET /items/:iid/comments', { params: { iid }, query: {} }) }));
 	type Page = { items: Comment[]; cursor: string | null };
 
@@ -192,7 +198,7 @@
 		const id = decodeURIComponent(hash.slice('#comment-'.length));
 		if (!items.some((c) => c.id === id)) return;
 		anchorDone = hash;
-		if (tab === 'history') tab = 'comments';
+		if (tab === 'history' || tab === 'worklog') tab = 'comments';
 		highlighted = id;
 		setTimeout(() => document.getElementById(`comment-${id}`)?.scrollIntoView({ block: 'center' }));
 		setTimeout(() => (highlighted = null), 4000);
@@ -205,22 +211,34 @@
 	const history = $derived<HistoryRow[]>(detail ? historyRows({ timeline: detail.timeline, events: detail.events }, (v) => statusName(v)) : []);
 	const created = $derived<HistoryRow | null>(detail ? { at: detail.createdAt, actor: detail.author, kind: 'status', field: '', from: null, to: null } : null);
 
-	/* the All tab: comment threads and history rows in one time line */
-	type Entry = { at: string; thread?: ReturnType<typeof threads<Comment>>[number]; row?: HistoryRow; created?: boolean };
+	/* the All tab: comment threads, history rows and work log entries in one time line */
+	type Logged = { author: Comment['author']; minutes: number; started: string; note: string };
+	type Entry = { at: string; thread?: ReturnType<typeof threads<Comment>>[number]; row?: HistoryRow; created?: boolean; logged?: Logged };
+	// Work log entries are comments with a marker: they show in the Work log tab (and All), never as comments.
+	const comments = $derived((commentsQ.data?.items ?? []).filter((c) => !isWorklogBody(c.body)));
+	const loggedRows = $derived(
+		(commentsQ.data?.items ?? []).flatMap((c) => {
+			const p = parseWorklog(c.body);
+			return p ? [{ at: c.createdAt, logged: { author: c.author, minutes: p.meta.m, started: p.meta.d, note: p.note } }] : [];
+		})
+	);
+	const year = new Date().getFullYear();
 	const entries = $derived.by((): Entry[] => {
-		const ts = threads(commentsQ.data?.items ?? [], order);
+		const ts = threads(comments, order);
 		const list: Entry[] = [];
-		if (tab !== 'history') list.push(...ts.map((t) => ({ at: t.comment.createdAt, thread: t })));
-		if (tab !== 'comments') {
+		if (tab === 'all' || tab === 'comments') list.push(...ts.map((t) => ({ at: t.comment.createdAt, thread: t })));
+		if (tab === 'all' || tab === 'history') {
 			list.push(...history.map((r) => ({ at: r.at, row: r })));
 			if (created) list.push({ at: created.at, created: true });
 		}
+		if (tab === 'all') list.push(...loggedRows);
 		return sortByTime(list, order);
 	});
-	const tabs: ['all' | 'comments' | 'history', string][] = [
+	const tabs: [ActivityTab, string][] = [
 		['all', 'All'],
 		['comments', 'Comments'],
-		['history', 'History']
+		['history', 'History'],
+		['worklog', 'Work log']
 	];
 </script>
 
@@ -296,6 +314,9 @@
 			<button role="tab" aria-selected={tab === k} class="rounded-sm px-2 py-0.5 text-sm {tab === k ? 'bg-selected font-semibold text-link' : 'text-muted hover:bg-hover'}" onclick={() => (tab = k)}>{n}</button>
 		{/each}
 	</div>
+	{#if tab === 'worklog'}
+		<WorkLog {sid} {iid} itemKey={item.key} ids={timeIds} {order} />
+	{:else}
 	{#if tab !== 'history'}
 		<div class="mb-4 flex gap-2">
 			{#if ui.me}<Avatar user={ui.me.user} size={32} />{/if}
@@ -348,6 +369,13 @@
 					{/if}
 				{:else if e.row}
 					{@render historyRow(e.row)}
+				{:else if e.logged}
+					<li class="flex flex-wrap items-center gap-1 text-sm" data-testid="activity-worklog">
+						<Clock size={14} class="text-muted" aria-hidden="true" />
+						<span class="font-semibold">{e.logged.author?.login ?? 'Someone'}</span> logged <span class="font-semibold">{formatDuration(e.logged.minutes)}</span>
+						<span class="text-muted">for {shortDate(e.logged.started, year)}{e.logged.note ? `: ${e.logged.note}` : ''}</span>
+						<span class="text-muted" title={e.at}>{timeAgo(e.at)}</span>
+					</li>
 				{:else if e.created && detail}
 					<li class="text-sm"><span class="font-semibold">{detail.author?.login ?? 'Someone'}</span> created this item <span class="text-muted">{timeAgo(detail.createdAt)}</span></li>
 				{/if}
@@ -355,5 +383,11 @@
 				{#if tab === 'comments'}<li class="text-sm text-muted">No comments yet.</li>{/if}
 			{/each}
 		</ul>
+		{#if tab === 'history'}
+			<p class="mt-3 text-xs text-muted" data-testid="history-note">
+				History shows changes from the GitHub timeline and the Project field changes made in this app (priority, story points, sprint, dates, estimate and custom fields). Field changes made directly on github.com, other than status, are not recorded.
+			</p>
+		{/if}
+	{/if}
 	{/if}
 </section>

@@ -49,6 +49,9 @@ export function eventRow(e: ItemHistoryEvent): HistoryRow {
 		case 'parentAdded':
 		case 'parentRemoved':
 			return { ...base, field: 'Parent' };
+		case 'field':
+			// A Project field change the app recorded (priority, points, sprint, dates, estimate, custom fields).
+			return { ...base, field: e.field ?? 'Field' };
 	}
 }
 
@@ -72,6 +75,9 @@ export function rowText(r: HistoryRow): string {
 /* ---------- Activity order (row 89) ---------- */
 
 export type ActivityOrder = 'newest' | 'oldest';
+
+/** The Activity tabs (row 89 and the Work log of row 91). */
+export type ActivityTab = 'all' | 'comments' | 'history' | 'worklog';
 
 /** Stable sort by `at` (ISO times compare as text); equal times keep their order. */
 export function sortByTime<T extends { at: string }>(list: T[], order: ActivityOrder): T[] {
