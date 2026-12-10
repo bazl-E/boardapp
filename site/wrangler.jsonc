@@ -1,14 +1,19 @@
 {
-  // The public website (landing page, comparison and help desk): static files on their own Worker, no code.
+  // The public website (landing page, comparison and help desk): static files on their own Worker.
   // Deploy with scripts/deploy-site.sh; BOARDAPP_SITE_DOMAIN puts it on a custom domain of your Cloudflare account.
+  // worker.js answers only paths no file matches: a GitHub repository path (/owner/repo) forwards to the app's board
+  // of that repository (APP_URL, which deploy-site.sh takes from the pages' boardapp-app-url meta tag); anything
+  // else gets the 404 page.
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "boardapp-site",
+  "main": "worker.js",
   "compatibility_date": "2026-12-09",
   "assets": {
     "directory": ".",
-    "not_found_handling": "404-page",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash"
   },
+  "vars": { "APP_URL": "" },
   "workers_dev": true,
   "preview_urls": false
 }

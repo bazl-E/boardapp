@@ -6,6 +6,7 @@ import { installItemMock } from './item/mock';
 import { installSpaceMock } from './settings/mock';
 import { installPlatformMock } from './mock/platform';
 import { installNavMock } from './shell/mock-nav';
+import { installRepoBoardMock } from './repo/mock';
 
 /**
  * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
@@ -19,7 +20,7 @@ function mockFlag(): boolean {
 	const q = new URLSearchParams(location.search).get('mock');
 	try {
 		if (q === '1' || q === 'reset') sessionStorage.setItem('boardapp-mock', '1');
-		if (q === 'reset') sessionStorage.removeItem(MOCK_DB);
+		if (q === 'reset') (sessionStorage.removeItem(MOCK_DB), sessionStorage.removeItem('boardapp-mock-repos'));
 		if (q === '0') sessionStorage.removeItem('boardapp-mock');
 		return sessionStorage.getItem('boardapp-mock') === '1';
 	} catch {
@@ -33,6 +34,7 @@ if (mockServer) (installAttachmentMock(mockServer), installItemMock(mockServer))
 if (mockServer) installSpaceMock(mockServer);
 if (mockServer) installPlatformMock(mockServer);
 if (mockServer) installNavMock(mockServer);
+if (mockServer) installRepoBoardMock(mockServer);
 
 if (mockServer && typeof window !== 'undefined') {
 	// Handy in the console: __mock.failNext = 'POST /items/:iid/rank'

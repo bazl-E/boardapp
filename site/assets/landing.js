@@ -501,4 +501,34 @@
     }
   }
   inView(chat, (v, io) => { if (v) { runChat(); io && io.disconnect(); } }, { threshold: 0.5 });
+  /* ---------------- any repository as a board ---------------- */
+  // A self-hosted copy shows its own address in the swap.
+  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') document.querySelectorAll('[data-site-host]').forEach((el) => (el.textContent = location.host));
+  const swapForm = $('swap-form');
+  if (swapForm) {
+    const input = $('swap-input');
+    const msg = $('swap-msg');
+    const hint = msg.innerHTML;
+    const REPO = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:issues|pull)\/(\d{1,8}))?(?:[/?#].*)?$/;
+    swapForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const m = REPO.exec(input.value.trim());
+      if (!m) {
+        input.setAttribute('aria-invalid', 'true');
+        msg.classList.add('err');
+        msg.textContent = 'Paste a repository link such as github.com/owner/repo, or just owner/repo.';
+        input.focus();
+        return;
+      }
+      location.href = `/${m[1]}/${m[2]}${m[3] ? `/issues/${m[3]}` : ''}`;
+    });
+    input.addEventListener('input', () => {
+      if (!msg.classList.contains('err')) return;
+      input.removeAttribute('aria-invalid');
+      msg.classList.remove('err');
+      msg.innerHTML = hint;
+    });
+  }
+  const addr = $('addr');
+  if (addr && reduce) addr.classList.add('in');
 })();

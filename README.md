@@ -59,6 +59,7 @@ trust. Use [the copy we host](https://app.boardapp.alcovetasks.com), or run your
 ## Features
 
 - Scrum and kanban boards with swimlanes, WIP limits, quick filters and drag and drop
+- Repository boards: any repository's issues as a board at `/owner/repo` on the website, read-only until you sign in
 - Backlog with ranking, sprints (parallel sprints optional), versions and components
 - Item view: sub-tasks, blocking links, comments, attachments, watchers, votes, work log, history, development panel
 - Search with filters, saved filters, filter emails, stars, a command palette and keyboard shortcuts
@@ -82,6 +83,10 @@ goes far beyond that. Details: [the help desk](https://boardapp.alcovetasks.com/
    [Getting started](https://boardapp.alcovetasks.com/help/getting-started).
 2. **Host your own.** About twenty minutes with a GitHub account and a free Cloudflare account. Follow the
    [self-hosting guide](https://boardapp.alcovetasks.com/help/self-hosting).
+
+**Just looking?** Change `github.com` to `boardapp.alcovetasks.com` in any repository's address and its issues open as
+a board, with no setup: try [boardapp.alcovetasks.com/bazl-E/boardapp](https://boardapp.alcovetasks.com/bazl-E/boardapp).
+Public repositories open without signing in; sign in with GitHub to move cards, comment and open issues.
 
 More help: [help desk](https://boardapp.alcovetasks.com/help/), [AI assistants (MCP)](https://boardapp.alcovetasks.com/help/mcp),
 [privacy and security](https://boardapp.alcovetasks.com/help/security).

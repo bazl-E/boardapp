@@ -10,6 +10,9 @@ const compiled = Object.keys(routes).map((key) => {
 	return { key, method, re, names };
 });
 
+/** Routes that answer signed out, as on the Worker (routes.ts PUBLIC_ROUTES): repository boards. */
+const PUBLIC = new Set(['GET /gh/:owner/:repo', 'GET /gh/:owner/:repo/issues/:n']);
+
 const json = (status: number, data: unknown) =>
 	new Response(data === null ? null : JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
@@ -31,7 +34,7 @@ export function createMockFetch(server: MockServer, opts: { latency?: number; ba
 		if (!handler) return json(501, { error: { code: 'not_implemented', message: `${route.key} is not in the mock` } });
 		if (method !== 'GET' && (init?.headers as Record<string, string> | undefined)?.['x-boardapp'] !== '1')
 			return json(403, { error: { code: 'csrf', message: 'Missing X-Boardapp header' } });
-		if (!server.signedIn && !route.key.startsWith('POST /auth')) return json(401, { error: { code: 'unauthorized', message: 'Sign in first' } });
+		if (!server.signedIn && !route.key.startsWith('POST /auth') && !PUBLIC.has(route.key)) return json(401, { error: { code: 'unauthorized', message: 'Sign in first' } });
 		const m = route.re.exec(path)!;
 		const params: Record<string, string> = {};
 		route.names.forEach((n, i) => (params[n] = decodeURIComponent(m[i + 1]!)));

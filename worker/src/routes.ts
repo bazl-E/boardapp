@@ -41,7 +41,16 @@ export function implementedRoutes(): RouteKey[] {
 }
 
 /** Routes that work without a session. */
-export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /auth/login', 'GET /auth/callback', 'POST /webhooks/github', 'POST /email/confirm', 'POST /email/unsubscribe']);
+export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
+	'GET /auth/login',
+	'GET /auth/callback',
+	'POST /webhooks/github',
+	'POST /email/confirm',
+	'POST /email/unsubscribe',
+	// Repository boards read public repositories signed out (handlers/repo-board.ts); signed in, the session is used.
+	'GET /gh/:owner/:repo',
+	'GET /gh/:owner/:repo/issues/:n'
+]);
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */
 export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /email/unsubscribe']);
 /** Routes whose body is read raw by the handler (signature checks). */
