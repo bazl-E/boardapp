@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>boardapp: plan on a board, keep everything in GitHub</title>
+<meta name="description" content="boardapp is a free, open-source tracker with boards, backlogs, sprints and reports. Every card is a GitHub issue, so your work stays in GitHub. Runs on Cloudflare's free plan." />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #fbfbfd;
+    --white: #ffffff;
+    --ink: #191c2a;
+    --ink-2: #565c70;
+    --ink-3: #80869a;
+    --rule: #e4e6ef;
+    --rule-2: #d5d8e4;
+    --accent: #4c3fd3;
+    --accent-ink: #3a2fb3;
+    --accent-soft: #eeecfd;
+    --todo: #7b8094;
+    --doing: #2f6feb;
+    --done: #1d7448;
+    --flash: #fff4c2;
+    --radius: 10px;
+    --font: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--font); }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--accent-ink); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .skip { position: absolute; left: -9999px; }
+  .skip:focus { left: 16px; top: 16px; background: var(--white); padding: 8px 12px; z-index: 10; }
+
+  /* header */
+  .top { border-bottom: 1px solid var(--rule); background: var(--white); }
+  .top .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+  .brand svg { width: 28px; height: 28px; }
+  .top nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; }
+  .top nav a { color: var(--ink-2); text-decoration: none; }
+  .top nav a:hover { color: var(--ink); }
+
+  /* hero */
+  .hero { padding: 72px 0 56px; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; }
+  h1 { font-size: clamp(36px, 4.1vw, 52px); line-height: 1.06; letter-spacing: -0.03em; font-weight: 700; margin: 0 0 22px; overflow-wrap: break-word; }
+  .lead { font-size: 19px; color: var(--ink-2); max-width: 34em; margin: 0 0 30px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 8px; font-weight: 600; font-size: 16px; text-decoration: none; border: 1px solid transparent; }
+  .btn-primary { background: var(--accent); color: var(--white); }
+  .btn-primary:hover { background: var(--accent-ink); color: var(--white); }
+  .btn-quiet { color: var(--ink); border-color: var(--rule-2); background: var(--white); }
+  .btn-quiet:hover { border-color: var(--ink-3); color: var(--ink); }
+  .note { margin: 18px 0 0; font-size: 14px; color: var(--ink-3); }
+
+  /* the demo: a board and what GitHub stores */
+  .demo { background: var(--white); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 1px 0 rgba(25, 28, 42, 0.04), 0 18px 40px -24px rgba(25, 28, 42, 0.25); overflow: hidden; }
+  .demo-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .board { padding: 16px; background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px); background-size: 22px 22px; background-color: #fdfdff; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .col { background: rgba(244, 245, 250, 0.92); border-radius: 8px; padding: 8px; min-height: 236px; display: flex; flex-direction: column; gap: 8px; transition: background-color 150ms ease; }
+  .col.over { background: var(--accent-soft); }
+  .col h3 { font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin: 2px 2px 2px; display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
+  .col h3 span { color: var(--ink-3); font-weight: 500; }
+  .card { text-align: left; font: inherit; color: inherit; background: var(--white); border: 1px solid var(--rule); border-radius: 7px; padding: 9px 9px 8px; cursor: grab; box-shadow: 0 1px 2px rgba(25, 28, 42, 0.06); width: 100%; }
+  .card:active { cursor: grabbing; }
+  .card[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .card .t { display: block; font-size: 13.5px; font-weight: 500; line-height: 1.3; }
+  .card .k { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--ink-3); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .gh { border-left: 1px solid var(--rule); padding: 16px 18px; font-size: 14px; }
+  .gh-head { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; margin-bottom: 10px; }
+  .gh-head svg { width: 16px; height: 16px; }
+  .gh h4 { font-size: 16px; line-height: 1.3; margin: 0 0 4px; }
+  .gh .num { color: var(--ink-3); font-weight: 400; }
+  .gh .state { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #dafbe1; color: #1a7f37; margin-bottom: 12px; }
+  .gh .state.closed { background: #fbefff; color: #8250df; }
+  .fields { border: 1px solid var(--rule); border-radius: 8px; margin: 0 0 12px; }
+  .fields .row { display: grid; grid-template-columns: 76px 1fr; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--rule); font-size: 13px; }
+  .fields .row:first-child { border-top: 0; }
+  .fields dt { color: var(--ink-3); }
+  .fields dd { margin: 0; font-weight: 500; border-radius: 4px; padding: 0 4px; margin-left: -4px; transition: background-color 600ms ease; }
+  .fields dd.flash { background: var(--flash); transition: none; }
+  .timeline { list-style: none; padding: 0; margin: 0; font-size: 12.5px; color: var(--ink-2); display: flex; flex-direction: column; gap: 6px; }
+  .timeline li { padding-left: 14px; position: relative; }
+  .timeline li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--rule-2); }
+  .timeline li.new { color: var(--ink); }
+  .timeline li.new::before { background: var(--accent); }
+  .demo-foot { border-top: 1px solid var(--rule); padding: 10px 16px; font-size: 13px; color: var(--ink-2); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .demo-foot .moves { display: flex; gap: 6px; margin-left: auto; }
+  .mini { font: inherit; font-size: 13px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--rule-2); background: var(--white); color: var(--ink); cursor: pointer; }
+  .mini:hover:not(:disabled) { border-color: var(--ink-3); }
+  .mini:disabled { color: var(--ink-3); cursor: default; }
+
+  /* sections */
+  section { padding: 76px 0; border-top: 1px solid var(--rule); }
+  h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.12; letter-spacing: -0.02em; margin: 0 0 14px; font-weight: 700; }
+  .intro { color: var(--ink-2); max-width: 40em; margin: 0 0 40px; font-size: 18px; }
+  .reasons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+  .reasons > div { padding: 4px 28px 4px 0; }
+  .reasons > div + div { padding-left: 28px; border-left: 1px solid var(--rule); }
+  .reasons h3, .flow h3, .features h3, .proscons h3, .steps h3 { font-size: 18px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .reasons p, .features p { margin: 0; color: var(--ink-2); }
+
+  .flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.2fr); align-items: stretch; gap: 14px; }
+  .flow .box { border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--white); padding: 18px; }
+  .flow .box p { margin: 0; color: var(--ink-2); font-size: 15px; }
+  .flow .box ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 15px; }
+  .flow .arrow { align-self: center; color: var(--ink-3); }
+  .flow .arrow svg { width: 28px; height: 28px; display: block; }
+  .flow .github { border-color: var(--ink); }
+  .stored { margin: 22px 0 0; color: var(--ink-2); font-size: 15px; max-width: 46em; }
+
+  .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 40px; }
+  .features ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 15.5px; }
+  .features li { margin: 3px 0; }
+
+  .proscons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--white); }
+  .proscons > div { padding: 26px 28px; }
+  .proscons > div + div { border-left: 1px solid var(--rule-2); }
+  .proscons ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+  .proscons li { padding-left: 28px; position: relative; color: var(--ink-2); font-size: 15.5px; }
+  .proscons li strong { color: var(--ink); font-weight: 600; }
+  .proscons li svg { position: absolute; left: 0; top: 3px; width: 18px; height: 18px; }
+  .good svg { color: var(--done); }
+  .tradeoff svg { color: #b4690e; }
+
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; counter-reset: step; }
+  .steps li { counter-increment: step; border-top: 2px solid var(--ink); padding-top: 16px; }
+  .steps li::before { content: counter(step); display: block; font-size: 34px; font-weight: 700; line-height: 1; margin-bottom: 12px; color: var(--accent); letter-spacing: -0.02em; }
+  .steps p { margin: 0; color: var(--ink-2); font-size: 15.5px; }
+  pre { font: 13.5px/1.6 var(--mono); background: #f3f4f9; border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; overflow-x: auto; margin: 0; color: var(--ink); }
+  .after-steps { display: flex; gap: 28px; align-items: start; margin-top: 36px; flex-wrap: wrap; }
+  .after-steps pre { flex: 1 1 380px; }
+  .after-steps p { flex: 1 1 260px; margin: 0; color: var(--ink-2); }
+
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: start; }
+  .split ul { margin: 14px 0 0; padding-left: 18px; color: var(--ink-2); }
+
+  .final { text-align: left; }
+  .final .actions { margin-top: 24px; }
+  footer { border-top: 1px solid var(--rule); padding: 28px 0 48px; color: var(--ink-3); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
+  footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer a { color: var(--ink-2); }
+
+  @media (max-width: 960px) {
+    .hero .wrap { grid-template-columns: 1fr; gap: 40px; }
+    .flow { grid-template-columns: 1fr; }
+    .flow .arrow { justify-self: center; transform: rotate(90deg); }
+    .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .split { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 16px; }
+    .top nav a:not(.gh-link) { display: none; }
+    .hero { padding: 44px 0 36px; }
+    section { padding: 56px 0; }
+    .demo-grid { grid-template-columns: 1fr; }
+    .gh { border-left: 0; border-top: 1px solid var(--rule); }
+    .board { gap: 6px; padding: 10px; }
+    .col { min-height: 190px; padding: 6px; }
+    .card .t { font-size: 12.5px; }
+    .reasons { grid-template-columns: 1fr; }
+    .reasons > div, .reasons > div + div { padding: 18px 0; border-left: 0; border-top: 1px solid var(--rule); }
+    .reasons > div:first-child { border-top: 0; padding-top: 0; }
+    .features, .steps { grid-template-columns: 1fr; }
+    .proscons { grid-template-columns: 1fr; }
+    .proscons > div + div { border-left: 0; border-top: 1px solid var(--rule-2); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="boardapp home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3b5bdb"/><rect x="7" y="8" width="5" height="16" rx="1.5" fill="#fff"/><rect x="14" y="8" width="5" height="11" rx="1.5" fill="#fff"/><rect x="21" y="8" width="5" height="7" rx="1.5" fill="#fff"/></svg>
+      boardapp
+    </a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#pros-cons">Pros and cons</a>
+      <a href="#setup">Set up</a>
+      <a href="help/">Help</a>
+      <a class="gh-link" href="https://github.com/bazl-E/boardapp">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Plan on a board. Keep&nbsp;everything in&nbsp;GitHub.</h1>
+        <p class="lead">boardapp gives your team boards, a backlog, sprints and reports on top of the GitHub repositories you already use. Every card is a GitHub issue and every column is a GitHub Project field, so there is no second database to trust. It is open source and runs on Cloudflare's free plan.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="help/self-hosting.html">Set it up for free</a>
+          <a class="btn btn-quiet" href="https://github.com/bazl-E/boardapp">View the code</a>
+        </div>
+        <p class="note">Free to run, free to change, free to leave: your issues stay in your repositories.</p>
+      </div>
+
+      <figure class="demo" aria-labelledby="demo-cap" style="margin:0">
+        <div class="demo-grid">
+          <div class="board" id="board">
+            <div class="col" data-status="To Do" aria-label="To Do column"><h3>To Do <span data-count></span></h3></div>
+            <div class="col" data-status="In progress" aria-label="In progress column"><h3>In progress <span data-count></span></h3></div>
+            <div class="col" data-status="Done" aria-label="Done column"><h3>Done <span data-count></span></h3></div>
+          </div>
+          <div class="gh" aria-live="polite">
+            <div class="gh-head">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+              <span>What GitHub stores</span>
+            </div>
+            <h4><span id="gh-title"></span> <span class="num" id="gh-num"></span></h4>
+            <span class="state" id="gh-state">Open</span>
+            <dl class="fields">
+              <div class="row"><dt>Status</dt><dd id="gh-status"></dd></div>
+              <div class="row"><dt>Sprint</dt><dd>Sprint 3</dd></div>
+              <div class="row"><dt>Points</dt><dd id="gh-points"></dd></div>
+              <div class="row"><dt>Labels</dt><dd id="gh-labels"></dd></div>
+            </dl>
+            <ul class="timeline" id="gh-timeline"></ul>
+          </div>
+        </div>
+        <figcaption class="demo-foot" id="demo-cap">
+          <span>Drag a card, or pick one and move it. The panel shows what boardapp writes to GitHub.</span>
+          <span class="moves">
+            <button class="mini" type="button" id="move-left">Move left</button>
+            <button class="mini" type="button" id="move-right">Move right</button>
+          </span>
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <section aria-labelledby="why">
+    <div class="wrap">
+      <h2 id="why">Why boardapp</h2>
+      <p class="intro">Most trackers keep your work in their own database, and charge per person to reach it. boardapp keeps the work where your code already is.</p>
+      <div class="reasons">
+        <div>
+          <h3>Your data stays yours</h3>
+          <p>Tickets are ordinary GitHub issues with labels, milestones and Project fields. Stop using boardapp tomorrow and everything is still there, readable on github.com.</p>
+        </div>
+        <div>
+          <h3>No bill to run it</h3>
+          <p>The app runs on Cloudflare's free plan and uses GitHub for storage. There is no database server, no seats and no trial that runs out.</p>
+        </div>
+        <div>
+          <h3>The planning tools teams expect</h3>
+          <p>Boards, backlog, sprints, burndown, a query language, automation and dashboards. If your team has used Jira, the screens will feel familiar.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="how">
+    <div class="wrap">
+      <h2 id="how">How it works</h2>
+      <p class="intro">You sign in with GitHub. The app reads and writes your repositories through GitHub's own API, using your permissions, and nothing else.</p>
+      <div class="flow">
+        <div class="box">
+          <h3>Your browser</h3>
+          <p>The board, backlog, lists and reports. Fast, because it only talks to the server for changes.</p>
+        </div>
+        <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 12h15M14 7l5 5-5 5"/></svg></div>
+        <div class="box">
+          <h3>A small Cloudflare Worker</h3>
+          <p>Signs you in with GitHub, keeps your access token encrypted, and turns board actions into GitHub API calls.</p>
+        </div>
+        <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 12h15M14 7l5 5-5 5"/></svg></div>
+        <div class="box github">
+          <h3>GitHub, as the database</h3>
+          <ul>
+            <li>Cards are issues; sub-tasks and blockers are GitHub's own links.</li>
+            <li>Status, priority, sprint and points are Project fields.</li>
+            <li>Board settings live in the Project's README.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="stored">The app keeps only what GitHub cannot: sign-in sessions, notifications, saved filters and stars, in a small Cloudflare database. Changes appear live for everyone looking at the same board.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="features">
+    <div class="wrap">
+      <h2 id="features">What you get</h2>
+      <p class="intro">Everything is free. There is no paid edition.</p>
+      <div class="features">
+        <div>
+          <h3>Board and backlog</h3>
+          <ul><li>Columns from your statuses, swimlanes, limits</li><li>Drag to rank, bulk edit, bulk merge</li><li>Quick filters, saved views, stand-up mode</li></ul>
+        </div>
+        <div>
+          <h3>Sprints and reports</h3>
+          <ul><li>Plan, start and complete sprints</li><li>Burndown, velocity, cycle time, flow</li><li>Dashboards and CSV export</li></ul>
+        </div>
+        <div>
+          <h3>Tickets</h3>
+          <ul><li>Sub-tasks, links, attachments with previews</li><li>Comments, mentions, reactions, history</li><li>Work log and time tracking</li></ul>
+        </div>
+        <div>
+          <h3>Search</h3>
+          <ul><li>A query language with autocomplete</li><li>Saved and shared filters</li><li>Search across every space</li></ul>
+        </div>
+        <div>
+          <h3>Staying informed</h3>
+          <ul><li>In-app, push and email notifications</li><li>Watchers and per-space rules</li><li>Daily digests and filter subscriptions</li></ul>
+        </div>
+        <div>
+          <h3>AI assistants</h3>
+          <ul><li>Every action available over MCP</li><li>You choose read or write, and which spaces</li><li>Revoke a connection at any time</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="pros-cons">
+    <div class="wrap">
+      <h2 id="pros-cons">Pros and cons</h2>
+      <p class="intro">Building on GitHub brings real benefits and a few real limits. Here are both, plainly.</p>
+      <div class="proscons">
+        <div class="good">
+          <h3>Good fit</h3>
+          <ul>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><strong>No lock-in.</strong> Your work is GitHub issues and Projects, readable without the app.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><strong>Free to host.</strong> Cloudflare's free plan covers a small team.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><strong>Close to the code.</strong> Pull requests that say "fixes #12" move and close cards.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><strong>Your permissions.</strong> People see exactly what GitHub lets them see.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><strong>Open source.</strong> Read it, change it, run it on your own domain.</li>
+          </ul>
+        </div>
+        <div class="tradeoff">
+          <h3>Trade-offs</h3>
+          <ul>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 5v6M10 14.5v.5"/></svg><strong>Everyone needs GitHub.</strong> Each person signs in with a GitHub account that can reach the repositories.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 5v6M10 14.5v.5"/></svg><strong>No private tickets.</strong> Anyone who can read a repository can read its issues.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 5v6M10 14.5v.5"/></svg><strong>Edits on github.com are quiet.</strong> They show up on the board, but do not send notifications.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 5v6M10 14.5v.5"/></svg><strong>The free plan has a ceiling.</strong> About 40 to 100 people a day; Cloudflare's $5 plan goes far beyond.</li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 5v6M10 14.5v.5"/></svg><strong>Some features cannot exist.</strong> Custom resolutions and per-ticket permissions need data GitHub does not have.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="setup">
+    <div class="wrap">
+      <h2 id="setup">Set it up in four steps</h2>
+      <p class="intro">You need a GitHub account and a free Cloudflare account. It takes about twenty minutes the first time.</p>
+      <ol class="steps">
+        <li><h3>Get the code</h3><p>Fork the repository on GitHub, or clone it, and install with pnpm.</p></li>
+        <li><h3>Create a GitHub OAuth app</h3><p>In your GitHub developer settings, with your site's address as the callback.</p></li>
+        <li><h3>Create the Cloudflare pieces</h3><p>One D1 database and one KV namespace, then add the keys the guide lists as secrets.</p></li>
+        <li><h3>Deploy</h3><p>One command builds the app and publishes the Worker. Sign in and create your first space.</p></li>
+      </ol>
+      <div class="after-steps">
+<pre><code>git clone https://github.com/bazl-E/boardapp
+cd boardapp &amp;&amp; pnpm install
+pnpm run deploy</code></pre>
+        <p>The <a href="help/self-hosting.html">self-hosting guide</a> walks through every step, with the exact settings and what to do when something goes wrong.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="ai">
+    <div class="wrap split">
+      <div>
+        <h2 id="ai">Bring your AI assistant</h2>
+        <p class="intro" style="margin-bottom:0">boardapp is an MCP server. Claude and other assistants can search, create, move and update tickets for you, with the permissions you grant.</p>
+        <ul>
+          <li>Choose read, write or admin, and which spaces it may touch.</li>
+          <li>Destructive actions ask for confirmation first.</li>
+          <li>See every call it made, and revoke it in one click.</li>
+        </ul>
+      </div>
+<pre style="align-self:center"><code>claude mcp add --transport http boardapp \
+  https://your-boardapp.example/mcp</code></pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="oss" class="final">
+    <div class="wrap">
+      <h2 id="oss">Open source, built in the open</h2>
+      <p class="intro">Report a bug, suggest a feature, or send a pull request. The help desk answers the common questions, and the security policy explains how to report a vulnerability privately.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/bazl-E/boardapp">Contribute on GitHub</a>
+        <a class="btn btn-quiet" href="help/">Open the help desk</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>boardapp is independent and not affiliated with Atlassian or GitHub. Jira is a trademark of Atlassian.</span>
+    <nav aria-label="Footer">
+      <a href="help/">Help desk</a>
+      <a href="help/self-hosting.html">Self-hosting</a>
+      <a href="https://github.com/bazl-E/boardapp/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/bazl-E/boardapp/blob/main/LICENSE">License</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // The hero demo: a three-column board and what GitHub stores for the selected card.
+  const STATUSES = ['To Do', 'In progress', 'Done'];
+  const COLORS = { 'To Do': 'var(--todo)', 'In progress': 'var(--doing)', Done: 'var(--done)' };
+  const items = [
+    { n: 12, title: 'Fix sign-in redirect', status: 'In progress', points: 3, labels: 'bug, auth' },
+    { n: 14, title: 'Sprint report as CSV', status: 'To Do', points: 2, labels: 'reports' },
+    { n: 9, title: 'Avatars on cards', status: 'Done', points: 1, labels: 'board' },
+    { n: 15, title: 'Morning email digest', status: 'To Do', points: 5, labels: 'notifications' }
+  ];
+  const history = { 12: ['moved this from To Do to In progress'], 14: ['added this to Sprint 3'], 9: ['moved this from In progress to Done', 'closed this as completed'], 15: ['added this to Sprint 3'] };
+  let selected = 12;
+  const board = document.getElementById('board');
+  const cols = [...board.querySelectorAll('.col')];
+  const $ = (id) => document.getElementById(id);
+
+  function render() {
+    for (const col of cols) {
+      col.querySelectorAll('.card').forEach((c) => c.remove());
+      const here = items.filter((i) => i.status === col.dataset.status);
+      col.querySelector('[data-count]').textContent = here.length;
+      for (const it of here) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'card';
+        b.draggable = true;
+        b.dataset.n = it.n;
+        b.setAttribute('aria-pressed', String(it.n === selected));
+        b.setAttribute('aria-label', `#${it.n} ${it.title}, ${it.status}`);
+        b.innerHTML = `<span class="t"></span><span class="k"><span class="dot"></span>#${it.n}</span>`;
+        b.querySelector('.t').textContent = it.title;
+        b.querySelector('.dot').style.background = COLORS[it.status];
+        b.addEventListener('click', () => { selected = it.n; render(); });
+        b.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(it.n)); e.dataTransfer.effectAllowed = 'move'; selected = it.n; });
+        col.appendChild(b);
+      }
+    }
+    const it = items.find((i) => i.n === selected);
+    $('gh-title').textContent = it.title;
+    $('gh-num').textContent = `#${it.n}`;
+    $('gh-status').textContent = it.status;
+    $('gh-points').textContent = it.points;
+    $('gh-labels').textContent = it.labels;
+    const closed = it.status === 'Done';
+    $('gh-state').textContent = closed ? 'Closed' : 'Open';
+    $('gh-state').classList.toggle('closed', closed);
+    const tl = $('gh-timeline');
+    tl.innerHTML = '';
+    for (const [i, line] of history[it.n].slice(-3).entries()) {
+      const li = document.createElement('li');
+      li.textContent = `you ${line}`;
+      if (i === history[it.n].slice(-3).length - 1 && moved === it.n) li.className = 'new';
+      tl.appendChild(li);
+    }
+    const idx = STATUSES.indexOf(it.status);
+    $('move-left').disabled = idx === 0;
+    $('move-right').disabled = idx === STATUSES.length - 1;
+    $('move-left').setAttribute('aria-label', `Move #${it.n} left`);
+    $('move-right').setAttribute('aria-label', `Move #${it.n} right`);
+  }
+
+  let moved = null;
+  function move(n, to) {
+    const it = items.find((i) => i.n === n);
+    if (!it || it.status === to) return;
+    const from = it.status;
+    it.status = to;
+    history[n].push(`moved this from ${from} to ${to}`);
+    if (to === 'Done') history[n].push('closed this as completed');
+    if (from === 'Done') history[n].push('reopened this');
+    selected = n;
+    moved = n;
+    render();
+    const dd = $('gh-status');
+    dd.classList.add('flash');
+    requestAnimationFrame(() => requestAnimationFrame(() => dd.classList.remove('flash')));
+  }
+
+  for (const col of cols) {
+    col.addEventListener('dragover', (e) => { e.preventDefault(); col.classList.add('over'); });
+    col.addEventListener('dragleave', () => col.classList.remove('over'));
+    col.addEventListener('drop', (e) => {
+      e.preventDefault();
+      col.classList.remove('over');
+      move(Number(e.dataTransfer.getData('text/plain')), col.dataset.status);
+    });
+  }
+  $('move-left').addEventListener('click', () => { const it = items.find((i) => i.n === selected); move(selected, STATUSES[STATUSES.indexOf(it.status) - 1]); });
+  $('move-right').addEventListener('click', () => { const it = items.find((i) => i.n === selected); move(selected, STATUSES[STATUSES.indexOf(it.status) + 1]); });
+  render();
+</script>
+</body>
+</html>
