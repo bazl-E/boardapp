@@ -194,21 +194,17 @@ async function readBoard(env: Env, session: Session | null, owner: string, repo:
 	let truncated = false;
 	if (r.has_issues) {
 		const base = `/repos/${r.full_name}/issues?sort=updated&direction=desc`;
-		const open = async () => {
-			const out: GhIssue[] = [];
-			const pages = Math.ceil(REPO_BOARD_MAX_OPEN / 100);
-			for (let p = 1; p <= pages; p++) {
-				const page = await ghGet<GhIssue[]>(env, session, `${base}&state=open&per_page=100&page=${p}`);
-				out.push(...page);
-				if (page.length < 100) break;
-				if (p === pages) truncated = true;
-			}
-			return out;
-		};
-		const closed = () => ghGet<GhIssue[]>(env, session, `${base}&state=closed&per_page=${REPO_BOARD_MAX_CLOSED}`);
-		const [o, cl] = await Promise.all([open(), closed()]);
+		// All pages at once (GitHub takes a second or two per page); a page after a short one is empty and ignored.
+		const pages = Array.from({ length: Math.ceil(REPO_BOARD_MAX_OPEN / 100) }, (_, i) => ghGet<GhIssue[]>(env, session, `${base}&state=open&per_page=100&page=${i + 1}`));
+		const [closed, ...open] = await Promise.all([ghGet<GhIssue[]>(env, session, `${base}&state=closed&per_page=${REPO_BOARD_MAX_CLOSED}`), ...pages]);
+		const read: GhIssue[] = [];
+		for (const page of open) {
+			read.push(...page);
+			if (page.length < 100) break;
+		}
+		truncated = open.at(-1)!.length === 100;
 		// The issues list has pull requests too: the board shows issues only.
-		issues = [...o, ...cl].filter((i) => !i.pull_request).map(toRepoIssue);
+		issues = [...read, ...closed].filter((i) => !i.pull_request).map(toRepoIssue);
 	}
 	return { board: { repo: info, issues, truncated, fetchedAt: new Date().toISOString() }, permission: session ? permissionOf(r.permissions) : 'none' };
 }

@@ -55,7 +55,10 @@ describe('repository boards: reading', () => {
 		expect(b.issues.map((i) => repoColumn(i))).toEqual(['todo', 'inprogress', 'done']);
 		expect(b.viewer).toEqual({ signedIn: false, login: null, permission: 'none', space: null });
 		expect(b.truncated).toBe(false);
-		expect((gh.calls as RestCall[]).map((c) => c.path.split('?')[0])).toEqual([`/repos/acme/${name}`, `/repos/acme/${name}/issues`, `/repos/acme/${name}/issues`]);
+		// The repository, then its closed issues and both pages of open ones at once.
+		const paths = (gh.calls as RestCall[]).map((c) => c.path);
+		expect(paths[0]).toBe(`/repos/acme/${name}`);
+		expect(paths.slice(1).map((p) => /state=(\w+)(?:.*[?&]page=(\d))?/.exec(p)!.slice(1).join(':')).sort()).toEqual(['closed:', 'open:1', 'open:2']);
 	});
 
 	it('signed out: the answer is cached, so a second visitor costs GitHub nothing', async () => {
@@ -64,7 +67,7 @@ describe('repository boards: reading', () => {
 		await call(`/api/gh/acme/${name}`);
 		const again = await call(`/api/gh/acme/${name}`);
 		expect(again.status).toBe(200);
-		expect(gh.calls).toHaveLength(3);
+		expect(gh.calls).toHaveLength(4);
 	});
 
 	it('signed out: a private or missing repository is a 404 that says to sign in, and is remembered briefly', async () => {
@@ -88,7 +91,7 @@ describe('repository boards: reading', () => {
 		expect(b.viewer).toEqual({ signedIn: true, login: 'alice', permission: 'write', space: { key: 'WEB' } });
 		expect(b.repo.private).toBe(true);
 		await call(`/api/gh/acme/${name}`, { cookie });
-		expect(gh.calls).toHaveLength(6);
+		expect(gh.calls).toHaveLength(8);
 	});
 
 	it('a repository with issues turned off has no issues and asks GitHub once', async () => {
