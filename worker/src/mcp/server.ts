@@ -98,7 +98,7 @@ export async function callRoute(
 /* ---------------- output shaping ---------------- */
 
 /** Keys whose string values people write. Wrapped as `{ untrusted_text }` wherever they appear. */
-const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch', 'condition', 'filterName', 'from', 'to', 'note', 'field']);
+const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch', 'condition', 'filterName', 'from', 'to', 'note', 'field', 'statuses', 'global', 'choices', 'environment']);
 
 export function markUntrusted(v: unknown, key = ''): unknown {
 	if (typeof v === 'string') return USER_TEXT_KEYS.has(key) ? { untrusted_text: v } : v;
@@ -227,6 +227,10 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 		await audit(env, grant, d.name, summarize(d, args), 'space_not_allowed');
 		return fail('space_not_allowed', 'This connection may not use that space.');
 	}
+	if (d.allSpaces && allowed) {
+		await audit(env, grant, d.name, summarize(d, args), 'space_not_allowed');
+		return fail('space_not_allowed', 'This tool reaches beyond the chosen spaces, so a connection limited to chosen spaces cannot use it.');
+	}
 
 	const wait = grantLimiter.hit(`mcp:${grant.id}`, MCP_LIMITS.perMinute);
 	if (wait) return fail('too_many_requests', `Too many calls. Wait ${wait} seconds.`);
@@ -251,8 +255,8 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	}
 
 	// A grant limited to chosen spaces: every item, comment or file the call names must belong to the allowed space.
-	if (allowed && sid) {
-		const why = await outsideSpace(cc, d, args, session, sid);
+	if (allowed) {
+		const why = sid && d.space === 'required' ? await outsideSpace(cc, d, args, session, sid, allowed) : await outsideAllowed(cc, d, args, session, allowed);
 		if (why) {
 			await audit(env, grant, d.name, summary, 'space_not_allowed');
 			return fail('space_not_allowed', why);
@@ -275,7 +279,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	return result;
 }
 
-const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId', 'keepId'];
+const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId', 'keepId', 'parentId', 'duplicateOf'];
 
 /** Item ids a call names: the path item, sub-task and link targets in the body, and bulk ops. */
 export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[] {
@@ -295,11 +299,14 @@ export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[
 	// Bulk merge: every merged item too.
 	const merge = (args.body as { mergeIds?: unknown } | undefined)?.mergeIds;
 	if (Array.isArray(merge)) for (const v of merge.slice(0, 20)) if (typeof v === 'string' && v) ids.add(v);
+	// An item star names its item.
+	const star = args.body as { kind?: unknown; targetId?: unknown } | undefined;
+	if (d.custom === 'stars' && star?.kind === 'item' && typeof star.targetId === 'string' && star.targetId) ids.add(star.targetId);
 	return [...ids];
 }
 
 /** Null when everything the call names is inside space `sid`; otherwise the reason. */
-async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string): Promise<string | null> {
+async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string, allowed: string[]): Promise<string | null> {
 	const { env, ctx } = cc;
 	if (d.custom === 'download') {
 		const full = `${String(args.owner)}/${String(args.repo)}`.toLowerCase();
@@ -307,6 +314,20 @@ async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string,
 		return r ? null : 'That file is not in a repository of this space.';
 	}
 	if (d.route.includes('/comments/') && typeof args.iid !== 'string') return 'Pass iid (the item the comment is on) for a connection limited to chosen spaces.';
+	// Bulk move: the target space of every transfer op must be allowed too.
+	const ops = (args.body as { ops?: unknown } | undefined)?.ops;
+	if (Array.isArray(ops) && ops.some((op) => !!op && typeof op === 'object' && 'toSid' in op && !allowed.includes(String((op as { toSid: unknown }).toSid))))
+		return 'That move goes to a space this connection may not use.';
+	if (d.custom === 'stars') {
+		const b = (args.body ?? {}) as { kind?: unknown; targetId?: unknown };
+		if (b.kind === 'space' && b.targetId !== sid) return 'A space star names the space itself (targetId = sid).';
+		if (d.name === 'unstar') {
+			const res = await callRoute(env, ctx, session, 'GET /me/stars', {}, {}, undefined);
+			if (!res.ok) return 'Could not check the star.';
+			const found = ((await res.json()) as { stars: { kind: string; targetId: string; spaceId: string }[] }).stars.find((x) => x.kind === b.kind && x.targetId === b.targetId);
+			if (found && found.spaceId !== sid) return 'That star is in a space this connection may not use.';
+		}
+	}
 	const ids = namedItemIds(d, args);
 	if (ids.length) {
 		if (ids.length > 50) return 'Too many items in one call for a connection limited to chosen spaces.';
@@ -336,7 +357,50 @@ async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string,
 	return null;
 }
 
-/** Restricted grants: drop spaces, notifications, saved filters and stars of other spaces from list results. */
+/** The space of a saved filter the person can see: a space id, null (every space) or undefined (no such filter). */
+async function filterSpace(cc: McpCallContext, session: Session, id: unknown): Promise<string | null | undefined> {
+	if (typeof id !== 'string') return undefined;
+	const res = await callRoute(cc.env, cc.ctx, session, 'GET /filters', {}, {}, undefined);
+	if (!res.ok) return undefined;
+	const f = ((await res.json()) as { filters: { id: string; spaceId: string | null }[] }).filters.find((x) => x.id === id);
+	return f ? f.spaceId : undefined;
+}
+
+/**
+ * Tools without a space argument, for a connection limited to chosen spaces: saved filters and their email
+ * subscriptions must belong to an allowed space. A filter for every space (spaceId null) may be saved and changed,
+ * since search_items stays inside the allowed spaces, but not emailed, because the email runs it on every space.
+ * Null when the call stays inside; otherwise the reason.
+ */
+async function outsideAllowed(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, allowed: string[]): Promise<string | null> {
+	const body = (args.body ?? {}) as Record<string, unknown>;
+	const okSpace = (x: unknown, allowNull: boolean) => (x === null ? allowNull : typeof x === 'string' && allowed.includes(x));
+	const msg = 'That filter is in a space this connection may not use.';
+	switch (d.name) {
+		case 'create_saved_filter':
+			return body.spaceId === undefined || okSpace(body.spaceId, true) ? null : msg;
+		case 'update_saved_filter':
+		case 'delete_saved_filter': {
+			if (body.spaceId !== undefined && !okSpace(body.spaceId, true)) return msg;
+			const cur = await filterSpace(cc, session, body.id);
+			return cur === undefined || okSpace(cur, true) ? null : msg;
+		}
+		case 'subscribe_filter': {
+			const cur = await filterSpace(cc, session, body.filterId);
+			return cur === undefined || okSpace(cur, false) ? null : 'Only a filter of an allowed space can be emailed through this connection.';
+		}
+		case 'unsubscribe_filter': {
+			const res = await callRoute(cc.env, cc.ctx, session, 'GET /me/filter-subscriptions', {}, {}, undefined);
+			if (!res.ok) return 'Could not check the subscription.';
+			const sub = ((await res.json()) as { subscriptions: { id: string; filterId: string }[] }).subscriptions.find((x) => x.id === args.id);
+			if (!sub) return null;
+			return okSpace(await filterSpace(cc, session, sub.filterId), false) ? null : msg;
+		}
+	}
+	return null;
+}
+
+/** Restricted grants: drop spaces, notifications, saved filters, stars, templates and muted spaces of other spaces from results. */
 export function limitToSpaces(d: ToolDef, data: unknown, allowed: string[]): unknown {
 	if (!data || typeof data !== 'object') return data;
 	const o = { ...(data as Record<string, unknown>) };
@@ -345,8 +409,13 @@ export function limitToSpaces(d: ToolDef, data: unknown, allowed: string[]): unk
 	if (d.name === 'list_notifications') o.items = keep<{ spaceId: string | null }>(o.items, (x) => !!x.spaceId && allowed.includes(x.spaceId));
 	if (d.name === 'list_stars') o.stars = keep<{ spaceId: string }>(o.stars, (x) => allowed.includes(x.spaceId));
 	if (d.name === 'list_saved_filters') o.filters = keep<{ spaceId: string | null }>(o.filters, (x) => x.spaceId === null || allowed.includes(x.spaceId));
+	// Saved templates are copies of other spaces' setup: built-in ones only.
+	if (d.name === 'list_space_templates') o.templates = keep<{ builtIn: boolean }>(o.templates, (x) => x.builtIn);
+	if (d.name === 'get_notification_prefs') o.mutedSpaces = keep<string>(o.mutedSpaces, (x) => allowed.includes(x));
 	return o;
 }
+
+const LIMITED_LISTS = ['list_spaces', 'list_notifications', 'list_saved_filters', 'list_stars', 'list_space_templates', 'get_notification_prefs'];
 
 async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string | undefined, allowed: string[] | null): Promise<CallToolResult> {
 	const { env, ctx } = cc;
@@ -357,6 +426,12 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 	if (d.custom === 'report') return reportTool(cc, session, sid!, d.report!, (args.query as Record<string, string> | undefined) ?? {});
 	if (d.custom === 'dashboards') return dashboardsTool(cc, session, sid!, typeof args.did === 'string' ? args.did : undefined);
 	if (d.custom === 'rules') return rulesTool(cc, d, session, sid!, args);
+	if (d.custom === 'history') return historyTool(cc, session, sid!, String(args.iid));
+	if (d.custom === 'stars') {
+		const b = (args.body && typeof args.body === 'object' ? args.body : {}) as Record<string, unknown>;
+		const body = d.name === 'star' ? { ...b, spaceId: sid } : { kind: b.kind, targetId: b.targetId };
+		return fromResponse(await callRoute(env, ctx, session, d.route, {}, {}, body), d.title);
+	}
 
 	if (d.custom === 'download') {
 		const res = await callRoute(env, ctx, session, d.route, params, {}, undefined);
@@ -398,8 +473,19 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 	}
 	const { query, body } = placeSid(d.route, sid, q0, args.body);
 	const res = await callRoute(env, ctx, session, d.route, params, query, body);
-	if (allowed && res.ok && res.status === 200 && ['list_spaces', 'list_notifications', 'list_saved_filters', 'list_stars'].includes(d.name)) {
+	if (allowed && res.ok && res.status === 200 && LIMITED_LISTS.includes(d.name)) {
 		return ok(`${d.title}: done.`, limitToSpaces(d, await res.json(), allowed));
+	}
+	if (allowed && res.ok && res.status === 200 && d.name === 'list_filter_subscriptions') {
+		// Only subscriptions of filters in an allowed space.
+		const fres = await callRoute(env, ctx, session, 'GET /filters', {}, {}, undefined);
+		const spaces = new Map(fres.ok ? ((await fres.json()) as { filters: { id: string; spaceId: string | null }[] }).filters.map((f) => [f.id, f.spaceId]) : []);
+		const j = (await res.json()) as { subscriptions: { filterId: string }[] };
+		const inside = (filterId: string) => {
+			const sp = spaces.get(filterId);
+			return typeof sp === 'string' && allowed.includes(sp);
+		};
+		return ok(`${d.title}: done.`, { subscriptions: j.subscriptions.filter((x) => inside(x.filterId)) });
 	}
 	return fromResponse(res, d.title);
 }
@@ -410,12 +496,21 @@ interface SummaryItem {
 	points: number | null;
 	assignees: { login: string }[];
 	state: string;
+	type: string | null;
+	dueDate: string | null;
+	updatedAt: string;
+	createdAt?: string;
+	closedAt?: string | null;
 }
 
 async function reportSummary(cc: McpCallContext, session: Session, sid: string): Promise<CallToolResult> {
 	const sres = await callRoute(cc.env, cc.ctx, session, 'GET /spaces/:sid', { sid }, {}, undefined);
 	if (!sres.ok) return fromResponse(sres, 'Report summary');
-	const space = (await sres.json()) as { config?: { statuses?: { id: string; name: string }[]; priorities?: { id: string; name: string }[] }; statuses?: { id: string; name: string }[]; priorities?: { id: string; name: string }[] };
+	const space = (await sres.json()) as {
+		config?: { statuses?: { id: string; name: string }[]; priorities?: { id: string; name: string }[] };
+		statuses?: { id: string; name: string; category?: string }[];
+		priorities?: { id: string; name: string }[];
+	};
 	const statuses = space.statuses ?? space.config?.statuses ?? [];
 	const priorities = space.priorities ?? space.config?.priorities ?? [];
 	const items: SummaryItem[] = [];
@@ -434,7 +529,24 @@ async function reportSummary(cc: McpCallContext, session: Session, sid: string):
 		return Object.entries(m).map(([name, n]) => ({ name, count: n }));
 	};
 	const nameOf = (list: { id: string; name: string }[], id: string | null) => (id ? (list.find((s) => s.id === id)?.name ?? id) : 'None');
+	// The Summary tab's tiles and category donut (app/src/lib/reports/summary.ts), over the same items.
+	const catOf = new Map(statuses.map((s) => [s.id, (s as { category?: string }).category ?? null]));
+	const category = (i: SummaryItem): string => (i.statusId && catOf.get(i.statusId)) || (i.state === 'CLOSED' ? 'done' : 'none');
+	const isDone = (i: SummaryItem) => i.state === 'CLOSED' || (i.statusId ? catOf.get(i.statusId) === 'done' : false);
+	const now = Date.now();
+	const since = now - 7 * 86_400_000;
+	const soon = new Date(now + 7 * 86_400_000).toISOString().slice(0, 10);
+	const after = (s: string | null | undefined) => !!s && Date.parse(s) >= since;
+	const CATEGORY: Record<string, string> = { todo: 'To do', inprogress: 'In progress', done: 'Done', none: 'No status' };
 	return ok(`Summary of ${items.length} items${cursor ? ' (first 500 only)' : ''}.`, {
+		last7Days: {
+			completed: items.filter((i) => isDone(i) && after(i.closedAt)).length,
+			updated: items.filter((i) => after(i.updatedAt)).length,
+			created: items.filter((i) => after(i.createdAt)).length,
+			dueSoon: items.filter((i) => !isDone(i) && !!i.dueDate && i.dueDate <= soon).length
+		},
+		byCategory: count((i) => [CATEGORY[category(i)] ?? category(i)]),
+		byType: count((i) => [i.type ?? 'No type']),
 		total: items.length,
 		open: items.filter((i) => i.state === 'OPEN').length,
 		closed: items.filter((i) => i.state !== 'OPEN').length,
@@ -632,6 +744,17 @@ async function reportTool(cc: McpCallContext, session: Session, sid: string, kin
 	}
 }
 
+/* ---------------- item history (read) ---------------- */
+
+/** get_item_history: the History tab (status timeline plus other events, field changes included), oldest first. */
+async function historyTool(cc: McpCallContext, session: Session, sid: string, iid: string): Promise<CallToolResult> {
+	const res = await callRoute(cc.env, cc.ctx, session, 'GET /items/:iid', { iid }, { sid }, undefined);
+	if (!res.ok) return fromResponse(res, 'Get item history');
+	const it = (await res.json()) as { id: string; key: string; title: string; timeline: { at: string }[]; events?: { at: string }[] };
+	const history = [...it.timeline.map((e) => ({ kind: 'status', ...e })), ...(it.events ?? [])].sort((a, b) => a.at.localeCompare(b.at));
+	return ok(`Get item history: ${history.length} entries.`, { id: it.id, key: it.key, title: it.title, history });
+}
+
 /* ---------------- dashboards (read) ---------------- */
 
 /** dashboard_list and dashboard_get: shared dashboards from the space config plus the caller's private ones. */
@@ -692,7 +815,7 @@ export function buildServer(cc: McpCallContext): McpServer {
 		{ name: 'boardapp', version: '1.0.0' },
 		{
 			instructions:
-				'Board app tools: spaces, boards, backlog, items, comments, sprints, versions, components, attachments, reports, dashboards, notifications, saved filters and automation rules. ' +
+				'Board app tools: spaces, boards, backlog, items, comments, history, work log, sprints, versions, components, attachments, reports, dashboards, notifications, saved filters, stars, templates, notification and automation rules. ' +
 				UNTRUSTED_NOTE +
 				' Tools marked destructive need confirm: true; ask the person first.'
 		}
