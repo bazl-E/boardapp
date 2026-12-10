@@ -1,11 +1,47 @@
-# boardapp
+<p align="center">
+  <a href="https://boardapp.alcovetasks.com"><img src="site/favicon.svg" width="96" height="96" alt="boardapp logo"></a>
+</p>
+
+<h1 align="center">boardapp</h1>
+
+<p align="center">
+  <strong>Plan on a board. Keep everything in GitHub.</strong><br>
+  Boards, backlogs, sprints and reports for your GitHub issues. Free, open source, and it runs on Cloudflare's free plan.
+</p>
+
+<p align="center">
+  <a href="https://app.boardapp.alcovetasks.com"><strong>Try it free</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://boardapp.alcovetasks.com">Website</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://boardapp.alcovetasks.com/compare">Compare</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://boardapp.alcovetasks.com/help/">Help desk</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://boardapp.alcovetasks.com/help/self-hosting">Host your own</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4c3fd3" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-f38020?logo=cloudflare&logoColor=white" alt="Runs on Cloudflare Workers">
+  <img src="https://img.shields.io/badge/built%20with-SvelteKit-ff3e00?logo=svelte&logoColor=white" alt="Built with SvelteKit">
+  <img src="https://img.shields.io/badge/AI%20assistants-MCP%20server-191c2a" alt="MCP server for AI assistants">
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/contributions-welcome-1d7448" alt="Contributions welcome"></a>
+</p>
+
+<p align="center">
+  <a href="https://app.boardapp.alcovetasks.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/board-dark.png">
+      <img src=".github/assets/board-light.png" width="900" alt="A boardapp sprint board: To Do, In progress, Ready for testing and Done columns with cards for GitHub issues, labels, story points and assignees">
+    </picture>
+  </a>
+</p>
 
 boardapp is a free, open-source tracker for software teams: boards, a backlog, sprints, reports and an inbox,
 built on top of GitHub. Every ticket is a GitHub issue, and every board field (status, priority, sprint, story
 points, dates) is a field on a GitHub Project, so your work never leaves GitHub and there is no second database to
-trust. Use the copy we host, or run your own on Cloudflare's free plan.
-
-> Screenshot: to be added before launch (board, backlog and item view).
+trust. Use [the copy we host](https://app.boardapp.alcovetasks.com), or run your own on Cloudflare's free plan.
 
 ## How it works
 
@@ -38,17 +74,41 @@ boardapp can only offer what GitHub can hold. There are no private tickets insid
 resolutions, no comments visible to some people only, no detailed permission schemes, and people are added on
 GitHub rather than inside the app. Field edits made directly on github.com do not show in a ticket's history.
 On Cloudflare's free plan one copy serves about 40 to 100 people active on the same day; Workers Paid ($5 a month)
-goes far beyond that. Details: [site/help/index.html#limits](site/help/index.html#limits).
+goes far beyond that. Details: [the help desk](https://boardapp.alcovetasks.com/help/#limits).
 
 ## Two ways to start
 
-1. **Use ours.** Open the hosted copy from the website's *Try it free* button and sign in with GitHub. Read
-   [Getting started](site/help/getting-started.html).
+1. **Use ours.** Open [app.boardapp.alcovetasks.com](https://app.boardapp.alcovetasks.com) and sign in with GitHub. Read
+   [Getting started](https://boardapp.alcovetasks.com/help/getting-started).
 2. **Host your own.** About twenty minutes with a GitHub account and a free Cloudflare account. Follow the
-   [self-hosting guide](site/help/self-hosting.html).
+   [self-hosting guide](https://boardapp.alcovetasks.com/help/self-hosting).
 
-More help: [help desk](site/help/index.html), [AI assistants (MCP)](site/help/mcp.html),
-[privacy and security](site/help/security.html).
+More help: [help desk](https://boardapp.alcovetasks.com/help/), [AI assistants (MCP)](https://boardapp.alcovetasks.com/help/mcp),
+[privacy and security](https://boardapp.alcovetasks.com/help/security).
+
+## Made by Pizazoo
+
+boardapp is made by [Pizazoo](https://pizazoo.com), which also makes these apps:
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <a href="https://pizazoo.com"><img src=".github/assets/pizazoo.png" width="72" height="72" alt="Pizazoo app icon"></a><br>
+      <a href="https://pizazoo.com"><strong>Pizazoo</strong></a><br>
+      <sub>AI screenshot organizer for Mac, iPhone and iPad. Sorts every screenshot into categories on your device. No account, no subscription.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="https://kuttyphonics.com"><img src=".github/assets/kuttyphonics.png" width="72" height="72" alt="Kutty Phonics app icon"></a><br>
+      <a href="https://kuttyphonics.com"><strong>Kutty Phonics</strong></a><br>
+      <sub>English phonics for Kerala kids, taught in Malayalam and English. The 48 sounds of English in 11 games, no ads, ages 3 to 8.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="https://alcovetasks.com"><img src=".github/assets/alcove.png" width="72" height="72" alt="Alcove app icon"></a><br>
+      <a href="https://alcovetasks.com"><strong>Alcove</strong></a><br>
+      <sub>A free to-do list, planner and notebook for your Mac menu bar, iPhone and iPad. Quick add from anywhere, meeting notes, notes that do the math.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Local development
 
