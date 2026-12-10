@@ -6,8 +6,9 @@
  *   - [Title](https://example.com)
  *   <!-- /boardapp:links -->
  *
- * The same block holds the item links GitHub has no type for (clones, causes) as hidden marker lines, one per link,
- * on both items (`clones` on one, `is cloned by` on the other):
+ * The same block holds the item links GitHub has no type for (clones, causes, duplicates) as hidden marker lines,
+ * one per link, on both items (`clones` on one, `is cloned by` on the other). A duplicates link does not close
+ * either item (closing as a duplicate is the Resolve menu's job):
  *
  *   <!-- boardapp:rel clones I_kwDO123 APP-12 -->
  */
@@ -49,10 +50,10 @@ export function withWebLinks(body: string, links: WebLink[], rels: RelLink[] = p
 	return `${base}${base ? '\n\n' : ''}${START}\n${parts.join('\n')}\n${END}`;
 }
 
-/* ---------- item links GitHub has no type for: clones and causes, both directions ---------- */
+/* ---------- item links GitHub has no type for: clones, causes and duplicates, both directions ---------- */
 
-export type RelKind = 'clones' | 'is cloned by' | 'causes' | 'is caused by';
-export const REL_KINDS: RelKind[] = ['clones', 'is cloned by', 'causes', 'is caused by'];
+export type RelKind = 'clones' | 'is cloned by' | 'causes' | 'is caused by' | 'duplicates' | 'is duplicated by';
+export const REL_KINDS: RelKind[] = ['clones', 'is cloned by', 'causes', 'is caused by', 'duplicates', 'is duplicated by'];
 export interface RelLink {
 	kind: RelKind;
 	/** Issue node id (stays the same when the key changes). */
@@ -61,7 +62,7 @@ export interface RelLink {
 	key: string;
 }
 
-const REL_RE = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by) (\S+) (\S+) -->/g;
+const REL_RE = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by|duplicates|is duplicated by) (\S+) (\S+) -->/g;
 const relLine = (r: RelLink) => `<!-- boardapp:rel ${r.kind} ${r.id} ${r.key} -->`;
 
 export function parseRelLinks(body: string): RelLink[] {
@@ -75,9 +76,18 @@ export function parseRelLinks(body: string): RelLink[] {
 	return out;
 }
 
-/** The kind the other item records: clones and is cloned by, causes and is caused by. */
+const REVERSE: Record<RelKind, RelKind> = {
+	clones: 'is cloned by',
+	'is cloned by': 'clones',
+	causes: 'is caused by',
+	'is caused by': 'causes',
+	duplicates: 'is duplicated by',
+	'is duplicated by': 'duplicates'
+};
+
+/** The kind the other item records: clones and is cloned by, causes and is caused by, duplicates and is duplicated by. */
 export function reverseKind(k: RelKind): RelKind {
-	return k === 'clones' ? 'is cloned by' : k === 'is cloned by' ? 'clones' : k === 'causes' ? 'is caused by' : 'causes';
+	return REVERSE[k];
 }
 
 /** The body with one item link added (no duplicates) or removed, keeping the description and the web links. */

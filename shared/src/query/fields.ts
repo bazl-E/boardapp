@@ -34,8 +34,8 @@ export type QueryFieldName =
 	| 'linkType'
 	| 'hierarchyLevel';
 
-/** Link types `linkType` matches: GitHub's blocking links plus the app's clones and causes links. */
-export const LINK_TYPES = ['blocks', 'is blocked by', 'clones', 'is cloned by', 'causes', 'is caused by', 'parent', 'child'] as const;
+/** Link types `linkType` matches: GitHub's blocking links plus the app's clones, causes and duplicates links. */
+export const LINK_TYPES = ['blocks', 'is blocked by', 'clones', 'is cloned by', 'causes', 'is caused by', 'duplicates', 'is duplicated by', 'parent', 'child'] as const;
 
 /** text: `~` only. eq: equality and lists. user: eq plus user functions. date/number: comparisons. */
 export type FieldKind = 'text' | 'eq' | 'user' | 'sprint' | 'date' | 'number' | 'bool' | 'order';

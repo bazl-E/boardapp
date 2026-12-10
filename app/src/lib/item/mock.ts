@@ -6,6 +6,8 @@ import { installSocialMock } from './mock-social';
 import { installRulesMock } from './mock-rules';
 import { installSprintAutoMock } from '../sprint/mock-sprint-auto';
 import { installBoardMock } from '../board/mock-board';
+import { installHistoryMock } from './mock-history';
+import { installMoveMock } from '../backlog/mock-move';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
@@ -103,4 +105,8 @@ export function installItemMock(server: MockServer): void {
 		if (!other.related.includes(i.params.iid!)) other.related.push(i.params.iid!);
 		return out;
 	};
+	// Last, so it sees every write route as the other installers left it.
+	installHistoryMock(server);
+	// The item view's Move to another space uses the bulk move's transfer op.
+	installMoveMock(server);
 }

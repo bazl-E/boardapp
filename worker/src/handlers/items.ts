@@ -28,6 +28,7 @@ import {
 	type SpaceCtx
 } from '../space';
 import { scanPages } from './items-scan';
+import { historyEvents, type HistoryNode } from '../history';
 import { importRepoIssues } from '../import';
 import { isTypeLabel, typeWrite } from '../workTypes';
 import { applyMovePlan, assertTransition } from '../workflowGuard';
@@ -361,6 +362,8 @@ interface Detail {
 			project?: { id: string } | null;
 		}[];
 	};
+	/** Other History events (missing from the fallback query). */
+	events?: { nodes: (HistoryNode | null)[] };
 }
 
 implement('GET /items/:iid', (c, { params, query, session }) => itemDetail(c, session, query.sid, params.iid));
@@ -431,6 +434,7 @@ async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid
 				from: n.previousStatus ? (statusName.get(n.previousStatus) ?? n.previousStatus) : null,
 				to: n.status ? (statusName.get(n.status) ?? n.status) : null
 			})),
+		events: historyEvents(det.events?.nodes, (p) => ref(p as Ref).key),
 		viewerCanUpdate: det.viewerCanUpdate,
 		watching: !!watch
 	};
@@ -732,22 +736,29 @@ implement('POST /batch', async (c, { body, session }) => {
 				if (!canWriteIn(s, issue.repository.nameWithOwner)) throw new HttpError(403, 'forbidden', `You cannot move issues out of ${issue.repository.nameWithOwner}`);
 				rest.push({
 					i,
-					cost: 3,
+					cost: 3 + (op.statusId ? 1 : 0) + (op.type ? 2 : 0),
 					run: async () => {
 						if (!targets.has(op.toSid)) targets.set(op.toSid, loadSpace(c, session, op.toSid));
 						const t = await targets.get(op.toSid)!;
 						const repo = t.repos.find((r) => r.repo_node_id === op.repoId);
 						if (!repo) throw invalid('The repository is not linked to that space');
 						if (!canWriteIn(t, repo.repo_full_name)) throw new HttpError(403, 'forbidden', `You cannot add items to ${t.row.key}`);
+						if (op.statusId && !statuses(t).some((o) => o.id === op.statusId)) throw invalid(`No such status in ${t.row.key}`);
 						let newId = issue.id;
+						let number = issue.number;
 						if (issue.repository.id !== op.repoId) {
-							const d = await s.github.graphql<{ transferIssue: { issue: { id: string } } }>(DOCS.Transfer, { id: issue.id, repo: op.repoId });
+							const d = await s.github.graphql<{ transferIssue: { issue: { id: string; number?: number } } }>(DOCS.Transfer, { id: issue.id, repo: op.repoId });
 							newId = d.transferIssue.issue.id;
+							number = d.transferIssue.issue.number ?? number;
 						}
-						await s.github.graphql(DOCS.AddToProject, { pid: t.project.id, cid: newId });
+						const added = await s.github.graphql<{ addProjectV2ItemById?: { item?: { id: string } } }>(DOCS.AddToProject, { pid: t.project.id, cid: newId });
 						// Out of this space's Project, so it leaves this board. Best effort: the move itself worked.
 						await s.github.graphql(DOCS.RemoveFromProject, { pid: s.project.id, item: pi.id }).catch(() => undefined);
 						moved.push({ toSid: t.row.id, oldId: issue.id, newId });
+						// Mapping (single-item move): best effort, the move itself is done.
+						const newItem = added?.addProjectV2ItemById?.item?.id;
+						if (op.statusId && newItem) await moveStatus(t, newId, newItem, op.statusId, issue.state).catch(() => undefined);
+						if (op.type) await moveType(t, repo.repo_full_name, number, op.type, issue).catch(() => undefined);
 					}
 				});
 			} else {
@@ -829,6 +840,26 @@ implement('POST /batch', async (c, { body, session }) => {
 	if (body.notify !== false) notifyBatch(c, s, body.ops.filter((_, i) => results[i]!.ok));
 	return retryAfter !== undefined ? { results, retryAfter } : { results };
 });
+
+/** Status in the target space after a move: the field write, plus a close or reopen when its category says so. */
+async function moveStatus(t: SpaceCtx, issueId: string, projectItemId: string, statusId: string, state: 'OPEN' | 'CLOSED') {
+	const mb = new MutationBuilder();
+	addFieldWrite(mb, 'st', t.config, t.project.id, projectItemId, { field: 'status', value: statusId });
+	const done = categoryOf(t, statusId) === 'done';
+	if (done && state === 'OPEN') addClose(mb, 'cl', issueId);
+	if (!done && state === 'CLOSED') addReopen(mb, 'cl', issueId);
+	await t.github.graphql(mb.build('MoveStatus'), mb.vars);
+}
+
+/** Work type in the target space after a move: native issue type, or the `type:` label swapped. */
+async function moveType(t: SpaceCtx, fullName: string, number: number, type: string, issue: { issueType?: { name: string } | null; labels: { nodes: { name: string }[] } }) {
+	const path = `/repos/${fullName}/issues/${number}`;
+	const w = await typeWrite(t, fullName, type, issue.issueType?.name ?? null);
+	if (w.native !== undefined) await t.github.rest('PATCH', path, { type: w.native });
+	for (const l of issue.labels.nodes.map((x) => x.name).filter((n) => isTypeLabel(n) && n.toLowerCase() !== w.addLabel))
+		await t.github.rest('DELETE', `${path}/labels/${encodeURIComponent(l)}`).catch(() => undefined);
+	if (w.addLabel) await t.github.rest('POST', `${path}/labels`, { labels: [w.addLabel] });
+}
 
 /* ---------- markdown ---------- */
 

@@ -22,9 +22,8 @@
 	import { attachmentsKey } from '#lib/attachments/upload.js';
 	import type { PasteUploadParams } from '#lib/attachments/pasteFiles.js';
 	import ShareMenu from '#lib/share/ShareMenu.svelte';
-	import { browsePath, browseUrl, commentAnchor, commentUrl, copyText } from '#lib/share/links.js';
+	import { browsePath, browseUrl, copyText } from '#lib/share/links.js';
 	import Modal from '#lib/ui/Modal.svelte';
-	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { goto } from '$app/navigation';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ItemSearch from './ItemSearch.svelte';
@@ -34,7 +33,7 @@
 	import Presence from './Presence.svelte';
 	import ShareDialog from './ShareDialog.svelte';
 	import ArchivedDialog from './ArchivedDialog.svelte';
-	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
+	import { rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
 	import ChildTable from './ChildTable.svelte';
 	import { arrangeFields, DETAIL_FIELDS, fieldLabel, layoutFor, loadPinned, pinnedFieldsKey, togglePin, type FieldId } from './fieldLayout';
@@ -48,7 +47,15 @@
 	import Avatar from '#lib/ui/Avatar.svelte';
 	import LabelPicker from '#lib/ui/LabelPicker.svelte';
 	import Menu from '#lib/ui/Menu.svelte';
-	import { ChevronDown, ChevronRight, Copy, Ellipsis, Paperclip, SmilePlus, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, Maximize2, Pin, PinOff, Plus, Trash2, X } from '@lucide/svelte';
+	import Activity from './Activity.svelte';
+	import CloneDialog from './CloneDialog.svelte';
+	import MoveSpaceDialog from './MoveSpaceDialog.svelte';
+	import DeleteItemDialog from './DeleteItemDialog.svelte';
+	import PersonPicker from '#lib/ui/PersonPicker.svelte';
+	import ItemPicker from '#lib/ui/ItemPicker.svelte';
+	import { componentAssignee } from '@boardapp/shared/componentLead';
+	import { EXPORT_TYPES, exportText, type ExportFormat } from './itemExport';
+	import { ChevronDown, ChevronRight, Copy, Download, Ellipsis, Paperclip, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, ListTree, Maximize2, Pin, PinOff, Plus, Printer, Trash2, Workflow, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 	const uid = $props.id();
@@ -245,17 +252,11 @@
 	let archivedOpen = $state(false);
 	let parentPickOpen = $state(false);
 	const refreshList = () => qc.invalidateQueries({ queryKey: qk.items(sid) });
-	async function cloneIt() {
+	function afterClone(created: Item) {
 		if (!it) return;
-		try {
-			const created = await copyItem(sid, { ...it, body: d?.body ?? '' }, `${it.title} (copy)`, ALL_PARTS);
-			await setRel(qc, sid, created, 'clones', it, 'add').catch(() => undefined);
-			refreshList();
-			qc.invalidateQueries({ queryKey: qk.item(it.id) });
-			toast(`Cloned as ${created.key}`, 'info', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
-		} catch (e) {
-			toastError(e, 'Could not clone');
-		}
+		refreshList();
+		qc.invalidateQueries({ queryKey: qk.item(it.id) });
+		toast(`Cloned as ${created.key}`, 'info', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
 	}
 	async function afterSplit(created: Item) {
 		refreshList();
@@ -300,7 +301,119 @@
 			toastError(e, 'Could not rank');
 		}
 	}
-	let assigneeSelect: HTMLSelectElement | undefined = $state();
+	/* Assignee picker (row 75): search, Unassigned, Automatic (the lead of the item's first component that has one). */
+	const autoAssignee = $derived(it ? componentAssignee(space.config.components, it.labels.map((l) => l.name)) : null);
+	function pickAssignee(p: { kind: 'person' | 'auto'; login: string } | { kind: 'none' }) {
+		if (!it) return;
+		if (p.kind === 'none') setAssignees([]);
+		else if (!it.assignees.some((a) => a.login === p.login)) setAssignees([...it.assignees.map((x) => x.login), p.login]);
+	}
+	/* Parent picker (row 77): no sub-tasks, not the item itself or its own sub-tasks; done items behind "Show done". */
+	const isDoneItem = (x: Item) => x.state === 'CLOSED' || space.statuses.find((s) => s.id === x.statusId)?.category === 'done';
+	const parentChoices = $derived(it ? all.filter((x) => x.id !== it!.id && x.type !== 'Subtask' && x.parentId !== it!.id) : []);
+	/* Sub-tasks: choose an existing item (row 68), not an ancestor, not already a child. */
+	let choosingChild = $state(false);
+	const ancestors = $derived.by(() => {
+		const out = new Set<string>();
+		let p = it?.parentId ?? null;
+		while (p && !out.has(p)) {
+			out.add(p);
+			p = all.find((x) => x.id === p)?.parentId ?? null;
+		}
+		return out;
+	});
+	const childChoices = $derived(it ? all.filter((x) => x.id !== it!.id && x.parentId !== it!.id && !ancestors.has(x.id) && x.type !== 'Epic') : []);
+	async function chooseChild(c: Item | null) {
+		if (!it || !c) return;
+		choosingChild = false;
+		try {
+			await api('POST /items/:iid/children', { params: { iid: it.id }, body: { sid, childId: c.id } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.map((x) => (x.id === c.id ? { ...x, parentId: it!.id } : x)));
+			qc.invalidateQueries({ queryKey: qk.item(it.id) });
+			toast(`${c.key} is now a sub-task of ${it.key}`);
+		} catch (e) {
+			toastError(e, 'Could not add the sub-task');
+		}
+	}
+	/* Work type from the breadcrumb icon (row 60). */
+	const typesQ = createQuery(() => ({ queryKey: qk.workTypes(sid), queryFn: () => api('GET /spaces/:sid/work-types', { params: { sid } }), staleTime: 300_000 }));
+	const workTypes = $derived(typesQ.data?.workTypes ?? []);
+	/** Types it can change to: the same hierarchy level (an epic stays above stories, a sub-task stays below). */
+	const typeChoices = $derived.by(() => {
+		const cur = workTypes.find((t) => t.name === it?.type)?.level;
+		return workTypes.filter((t) => t.name !== it?.type && (cur === undefined || t.level === cur));
+	});
+	function setType(t: string) {
+		if (!it || t === it.type) return;
+		patchItem(qc, sid, it, { type: t }, { type: t });
+	}
+	/* Clone with options (row 190), move to another space (row 191), typed delete (row 194). */
+	let cloneOpen = $state(false);
+	let moveSpaceOpen = $state(false);
+	let deleteOpen = $state(false);
+	async function deleteIt() {
+		if (!it) return;
+		const target = it;
+		try {
+			await api('DELETE /items/:iid', { params: { iid: target.id }, query: { sid } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== target.id));
+			toast(`${target.key} deleted`);
+			onclose?.();
+		} catch (e) {
+			toastError(e, 'Could not delete');
+		}
+	}
+	/* Print and export (row 66). */
+	const nameOf = (list: { id: string; name?: string; title?: string }[]) => (id: string | null) => {
+		const x = id ? list.find((o) => o.id === id) : undefined;
+		return x ? (x.name ?? x.title ?? '') : '';
+	};
+	function exportAs(fmt: ExportFormat) {
+		if (!d) return;
+		const text = exportText(fmt, d, { status: nameOf(space.statuses), priority: nameOf(space.priorities), sprint: nameOf(space.sprints) });
+		const url = URL.createObjectURL(new Blob([text], { type: `${EXPORT_TYPES[fmt]};charset=utf-8` }));
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `${d.key}.${fmt}`;
+		document.body.append(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+	function printIt() {
+		// app.css prints only the item ([data-print-root]) while the root carries data-print="item".
+		document.documentElement.dataset.print = 'item';
+		const done = () => {
+			delete document.documentElement.dataset.print;
+			window.removeEventListener('afterprint', done);
+		};
+		window.addEventListener('afterprint', done);
+		window.print();
+	}
+	/* Create a linked item from the link form (row 71). */
+	let linkCreate = $state(false);
+	let linkTitle = $state('');
+	let linkType = $state('');
+	let linkBusy = $state(false);
+	async function createLinked(e: SubmitEvent) {
+		e.preventDefault();
+		const kind = linking;
+		const t = linkTitle.trim();
+		if (!it || !kind || !t || linkBusy) return;
+		linkBusy = true;
+		try {
+			const created = await api('POST /spaces/:sid/items', { params: { sid }, body: { repo: it.repo, type: linkType || null, title: t, fields: [], clientRequestId: newRequestId() } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, created));
+			linkTitle = '';
+			linkCreate = false;
+			await addLink(created, kind);
+			toast(`${created.key} created and linked`, 'success', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
+		} catch (err) {
+			toastError(err, 'Could not create the item');
+		} finally {
+			linkBusy = false;
+		}
+	}
 
 	/* Item shortcuts: i assign to me, a assign, m comment, . actions, w watch, l labels, p priority, s status,
 	   Shift+P parent, Shift+S sprint, Shift+D due date (direct field keys, listed in the shortcuts dialog). */
@@ -343,8 +456,7 @@
 			if (me && !it.assignees.some((a) => a.login === me)) setAssignees([...it.assignees.map((x) => x.login), me]);
 		} else if (e.key === 'a') {
 			e.preventDefault();
-			detailsOpen = true;
-			queueMicrotask(() => assigneeSelect?.focus());
+			focusDetails(`#f-assignee-${CSS.escape(it.id)}`, 'Assignee');
 		} else if (e.key === 'm') {
 			e.preventDefault();
 			if (tab === 'history') tab = 'comments';
@@ -433,8 +545,8 @@
 	/* links */
 	let linking = $state<'blockedBy' | 'blocking' | 'relates' | RelKind | null>(null);
 	const isRel = (k: string | null): k is RelKind => !!k && (REL_KINDS as string[]).includes(k);
-	const LINK_TEXT: Record<string, string> = { blockedBy: 'is blocked by', blocking: 'blocks', relates: 'relates to', clones: 'clones', 'is cloned by': 'is cloned by', causes: 'causes', 'is caused by': 'is caused by' };
-	/** Clones and causes links from the body markers, shown with the loaded item when there is one. */
+	const LINK_TEXT: Record<string, string> = { blockedBy: 'is blocked by', blocking: 'blocks', relates: 'relates to', clones: 'clones', 'is cloned by': 'is cloned by', causes: 'causes', 'is caused by': 'is caused by', duplicates: 'duplicates', 'is duplicated by': 'is duplicated by' };
+	/** Clones, causes and duplicates links from the body markers, shown with the loaded item when there is one. */
 	const relGroups = $derived.by(() => {
 		const rels = parseRelLinks(d?.body ?? '');
 		return REL_KINDS.map((k) => ({
@@ -457,10 +569,10 @@
 			toastError(e, 'Could not remove the link');
 		}
 	}
-	async function addLink(target: Item) {
+	async function addLink(target: Item, kind = linking) {
 		if (!it) return;
-		const kind = linking;
 		linking = null;
+		linkCreate = false;
 		if (kind) await linkItems(qc, sid, it, kind, target);
 	}
 	async function removeLink(kind: 'blockedBy' | 'blocking', ref: ItemRef) {
@@ -526,119 +638,8 @@
 		if (files.length) att?.upload(files);
 	}
 
-	/* comments */
-	const REACTIONS = [
-		['THUMBS_UP', '👍'],
-		['THUMBS_DOWN', '👎'],
-		['LAUGH', '😄'],
-		['HOORAY', '🎉'],
-		['CONFUSED', '😕'],
-		['HEART', '❤️'],
-		['ROCKET', '🚀'],
-		['EYES', '👀']
-	] as const;
-	type ReactionContent = (typeof REACTIONS)[number][0];
-	/** Adds the reaction, or removes it when the signed-in user already gave it (like GitHub). */
-	async function react(c: Comment, content: ReactionContent) {
-		const mine = c.myReactions?.includes(content) ?? false;
-		const bump = (d: number) =>
-			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) =>
-				old && {
-					...old,
-					items: old.items.map((x) =>
-						x.id === c.id
-							? {
-									...x,
-									reactions: { ...(x.reactions ?? {}), [content]: Math.max(0, (x.reactions?.[content] ?? 0) + d) },
-									myReactions: d > 0 ? [...new Set([...(x.myReactions ?? []), content])] : (x.myReactions ?? []).filter((r) => r !== content)
-								}
-							: x
-					)
-				}
-			);
-		bump(mine ? -1 : 1);
-		try {
-			if (mine) await api('DELETE /comments/:cid/reactions', { params: { cid: c.id }, query: { content } });
-			else await api('POST /comments/:cid/reactions', { params: { cid: c.id }, body: { content } });
-			// A refetch (live hint) may have replaced the optimistic count meanwhile: read the saved one back.
-			qc.invalidateQueries({ queryKey: qk.comments(iid) });
-		} catch (e) {
-			bump(mine ? 1 : -1);
-			toastError(e, mine ? 'Could not remove the reaction' : 'Could not add the reaction');
-		}
-	}
 	let tab = $state<'all' | 'comments' | 'history'>('comments');
-	let newComment = $state('');
-	let posting = $state(false);
-	let editingComment = $state<string | null>(null);
-	let commentDraft = $state('');
-	async function postComment() {
-		if (!newComment.trim() || !it) return;
-		posting = true;
-		try {
-			const c = await api('POST /items/:iid/comments', { params: { iid: it.id }, body: { sid, body: newComment } });
-			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => ({ items: [...(old?.items ?? []), c], cursor: old?.cursor ?? null }));
-			newComment = '';
-		} catch (e) {
-			toastError(e, 'Could not add the comment');
-		} finally {
-			posting = false;
-		}
-	}
-	/* Link to one comment: copy it; when the page opens with #comment-<id>, scroll there and highlight it. */
-	async function copyCommentLink(c: Comment) {
-		if (!it) return;
-		if (await copyText(commentUrl(it.key, c.id))) toast('Link to comment copied');
-		else toast('Could not copy the link', 'error');
-	}
-	let highlighted = $state<string | null>(null);
-	let anchorDone = '';
-	$effect(() => {
-		const items = commentsQ.data?.items;
-		const hash = typeof location !== 'undefined' ? commentAnchor(location.hash) : '';
-		if (!items || !hash || hash === anchorDone) return;
-		const id = decodeURIComponent(hash.slice('#comment-'.length));
-		if (!items.some((c) => c.id === id)) return;
-		anchorDone = hash;
-		if (tab === 'history') tab = 'comments';
-		highlighted = id;
-		setTimeout(() => document.getElementById(`comment-${id}`)?.scrollIntoView({ block: 'center' }));
-		setTimeout(() => (highlighted = null), 4000);
-	});
-	async function saveComment(c: Comment) {
-		try {
-			const u = await api('PATCH /comments/:cid', { params: { cid: c.id }, body: { body: commentDraft, sid, itemId: iid } });
-			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => old && { ...old, items: old.items.map((x) => (x.id === c.id ? u : x)) });
-			editingComment = null;
-		} catch (e) {
-			toastError(e, 'Could not save the comment');
-		}
-	}
-	async function deleteComment(c: Comment) {
-		const ok = await confirmDialog({
-			title: 'Delete this comment?',
-			message: 'This cannot be undone.',
-			confirmLabel: 'Delete comment',
-			tone: 'danger'
-		});
-		if (!ok) return;
-		try {
-			await api('DELETE /comments/:cid', { params: { cid: c.id }, query: { sid, itemId: iid } });
-			qc.setQueryData<{ items: Comment[]; cursor: string | null }>(qk.comments(iid), (old) => old && { ...old, items: old.items.filter((x) => x.id !== c.id) });
-		} catch (e) {
-			toastError(e, 'Could not delete the comment');
-		}
-	}
 
-	/** Timeline entries hold an option id, or the name GitHub recorded when the option is gone. */
-	const statusFor = (v: string | null) =>
-		v ? (space.statuses.find((s) => s.id === v) ?? space.statuses.find((s) => s.name === v) ?? { id: v, name: v, color: 'GRAY', category: 'todo' as const }) : undefined;
-	const statusName = (v: string | null) => statusFor(v)?.name ?? 'No status';
-	const tabs: ['all' | 'comments' | 'history', string][] = [
-		['all', 'All'],
-		['comments', 'Comments'],
-		['history', 'History']
-	];
 	const versionOptions = $derived.by(() => {
 		const open = (versionsQ.data?.versions ?? []).filter((v) => v.state === 'open').map((v) => v.title);
 		return it?.milestone && !open.includes(it.milestone) ? [...open, it.milestone] : open;
@@ -669,6 +670,11 @@
 					{:else}
 						<p class="px-3 py-2 text-sm text-muted">The workflow allows no move from this status.</p>
 					{/each}
+					<div class="my-1 border-t border-line" role="separator"></div>
+					<a role="menuitem" class="menu-item" href={`/s/${ctx.key}/settings/workflow`} onclick={close}><Workflow size={14} /> View workflow</a>
+					{#if ctx.isAdmin}
+						<a role="menuitem" class="menu-item" href={`/s/${ctx.key}/settings/board#statuses`} onclick={close}><Plus size={14} /> Add or edit statuses</a>
+					{/if}
 				{/snippet}
 			</Menu>
 			{#if it.state === 'OPEN'}
@@ -696,56 +702,6 @@
 	{/if}
 {/snippet}
 
-{#snippet historyRows(dd: ItemDetail)}
-	<li class="text-sm"><span class="font-semibold">{dd.author?.login ?? 'Someone'}</span> created this item <span class="text-muted">{timeAgo(dd.createdAt)}</span></li>
-	{#each dd.timeline as t, i (i)}
-		<li class="flex flex-wrap items-center gap-1 text-sm">
-			<span class="font-semibold">{t.actor?.login ?? 'Someone'}</span> changed the status
-			<StatusLozenge status={statusFor(t.from)} /> to <StatusLozenge status={statusFor(t.to)} />
-			<span class="text-muted" title={t.at}>{timeAgo(t.at)}</span>
-			<span class="sr-only">from {statusName(t.from)} to {statusName(t.to)}</span>
-		</li>
-	{/each}
-{/snippet}
-
-{#snippet commentRow(c: Comment)}
-	<li class="flex scroll-mt-16 gap-2 rounded-sm transition-colors {highlighted === c.id ? 'bg-selected ring-2 ring-accent' : ''}" id={`comment-${c.id}`} data-highlighted={highlighted === c.id ? 'true' : undefined}>
-		<Avatar user={c.author} size={32} />
-		<div class="min-w-0 flex-1">
-			<div class="text-sm"><span class="font-semibold">{c.author?.name ?? c.author?.login ?? 'Someone'}</span> <span class="text-muted" title={c.createdAt}>{timeAgo(c.createdAt)}{c.updatedAt !== c.createdAt ? ' (edited)' : ''}</span></div>
-			{#if editingComment === c.id}
-				<MarkdownEditor bind:value={commentDraft} {members} rows={3} label="Edit comment" onsubmit={() => saveComment(c)} {paste} />
-				<div class="mt-1 flex gap-2">
-					<button class="btn btn-primary btn-sm" onclick={() => saveComment(c)}>Save</button>
-					<button class="btn btn-subtle btn-sm" onclick={() => (editingComment = null)}>Cancel</button>
-				</div>
-			{:else}
-				<div class="prose-body text-base" use:mediaClicks={() => attList}>{@html renderBody(c.bodyHTML, attList, findRef)}</div>
-				<div class="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Reactions">
-					{#each REACTIONS.filter(([k]) => (c.reactions?.[k] ?? 0) > 0) as [k, e] (k)}
-						<button class="flex items-center gap-1 rounded-pill border px-2 py-0.5 text-sm hover:bg-hover {c.myReactions?.includes(k) ? 'border-accent bg-accent-subtle' : 'border-line'}" aria-pressed={c.myReactions?.includes(k) ?? false} aria-label={`${e} ${c.reactions?.[k]}, ${c.myReactions?.includes(k) ? 'remove your' : 'react with'} ${k.toLowerCase().replace('_', ' ')}`} onclick={() => react(c, k)}><span aria-hidden="true">{e}</span>{c.reactions?.[k]}</button>
-					{/each}
-					{#if ctx.canWrite}
-						<Menu label="Add a reaction" triggerClass="icon-btn size-6 text-muted">
-							{#snippet trigger()}<SmilePlus size={14} />{/snippet}
-							{#snippet children(close)}
-								<div class="flex gap-0.5 px-1">
-									{#each REACTIONS as [k, e] (k)}<button role="menuitem" class="rounded-sm p-1 text-base hover:bg-hover" aria-label={`React with ${k.toLowerCase().replace('_', ' ')}`} onclick={() => { close(); react(c, k); }}>{e}</button>{/each}
-								</div>
-							{/snippet}
-						</Menu>
-					{/if}
-				</div>
-				<div class="flex gap-2 text-sm text-muted">
-					<button class="hover:underline" aria-label={`Copy link to this comment by ${c.author?.login ?? 'someone'}`} onclick={() => copyCommentLink(c)}>Copy link</button>
-					{#if c.viewerCanUpdate}<button class="hover:underline" onclick={() => { editingComment = c.id; commentDraft = c.body; }}>Edit</button>{/if}
-					{#if c.viewerCanDelete}<button class="hover:underline" onclick={() => deleteComment(c)}>Delete</button>{/if}
-				</div>
-			{/if}
-		</div>
-	</li>
-{/snippet}
-
 {#snippet pinBtn(f: FieldId)}
 	{@const on = pinnedFields.includes(f)}
 	<!-- The field name is the description, not the label, so "Due date" still names only the field itself. -->
@@ -769,20 +725,19 @@
 				{/each}
 			</div>
 			{#if canEdit}
-				<select
-					bind:this={assigneeSelect}
-					class="input mt-1 h-7 text-sm"
-					aria-label="Add an assignee"
-					value=""
-					onchange={(e) => {
-						const v = (e.currentTarget as HTMLSelectElement).value;
-						if (v) setAssignees([...it!.assignees.map((x) => x.login), v]);
-						(e.currentTarget as HTMLSelectElement).value = '';
-					}}
-				>
-					<option value="">Add someone…</option>
-					{#each members.filter((m) => m.assignable !== false && !it!.assignees.some((a) => a.login === m.login)) as m (m.login)}<option value={m.login}>{m.name ?? m.login}</option>{/each}
-				</select>
+				<div class="mt-1">
+					<PersonPicker
+						id={`f-assignee-${it.id}`}
+						label="Add an assignee"
+						placeholder="Add someone…"
+						people={members.filter((m) => m.assignable !== false)}
+						exclude={it.assignees.map((a) => a.login)}
+						unassigned={it.assignees.length > 0}
+						auto={autoAssignee && !it.assignees.some((a) => a.login === autoAssignee) ? autoAssignee : it.assignees.length ? undefined : null}
+						autoHint="No component lead"
+						onpick={pickAssignee}
+					/>
+				</div>
 				{#if me && !it.assignees.some((a) => a.login === me)}
 					<button class="mt-0.5 block text-sm text-link hover:underline" onclick={() => setAssignees([...it!.assignees.map((x) => x.login), me])}>Assign to me</button>
 				{/if}
@@ -793,10 +748,24 @@
 		<LabelPicker all={(labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name))} selected={plainLabels} onchange={setPlainLabels} oncreate={createLabel} disabled={!canEdit} />
 	{:else if f === 'parent'}
 		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="parent"><label for={`f-parent-${it.id}`} class="field-label pt-1.5 text-muted">Parent</label>{@render pinBtn(f)}</div>
-		<select id={`f-parent-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.parentId ?? ''} onchange={(e) => setParent((e.currentTarget as HTMLSelectElement).value)}>
-			<option value="">None</option>
-			{#each all.filter((x) => x.id !== it!.id && x.type !== 'Subtask') as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
-		</select>
+		<div>
+			{#if d?.parent}
+				<span class="mb-1 flex items-center gap-1 text-sm" data-testid="parent-current">
+					<TypeIcon type={d.parent.type} label={false} /><a href={`/s/${ctx.key}/item/${d.parent.number}`} class="font-mono text-xs text-link hover:underline">{d.parent.key}</a>
+					<span class="min-w-0 flex-1 truncate">{d.parent.title}</span>
+				</span>
+			{/if}
+			<ItemPicker
+				id={`f-parent-${it.id}`}
+				label="Parent"
+				items={parentChoices}
+				isDone={isDoneItem}
+				none={it.parentId ? 'None (remove the parent)' : undefined}
+				placeholder={it.parentId ? 'Change the parent' : 'None'}
+				disabled={!canEdit}
+				onpick={(p) => setParent(p?.id ?? '')}
+			/>
+		</div>
 	{:else if f === 'sprint'}
 		<div class="group/pin flex min-w-0 items-start gap-0.5" data-field="sprint"><label for={`f-sprint-${it.id}`} class="field-label pt-1.5 text-muted">Sprint</label>{@render pinBtn(f)}</div>
 		<select id={`f-sprint-${it.id}`} class="input h-7 text-sm" disabled={!canEdit} value={it.sprintId ?? ''} onchange={(e) => setField(qc, sid, it!, { field: 'sprint', value: (e.currentTarget as HTMLSelectElement).value || null })}>
@@ -898,7 +867,21 @@
 				<a href={`/s/${ctx.key}/item/${d.parent.number}`} class="shrink-0 font-mono whitespace-nowrap text-muted hover:underline" title={d.parent.title}>{d.parent.key}</a>
 				<ChevronRight size={14} class="shrink-0 text-muted" />
 			{/if}
-			<TypeIcon type={it.type} size={16} />
+			{#if canEdit && workTypes.length}
+				<Menu label={`Work type: ${it.type ?? 'none'}, change work type`} triggerClass="flex shrink-0 items-center rounded-sm p-0.5 hover:bg-hover" width="w-48">
+					{#snippet trigger()}<TypeIcon type={it!.type} size={16} label={false} />{/snippet}
+					{#snippet children(close)}
+						<p class="px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">Change work type</p>
+						{#each typeChoices as t (t.name)}
+							<button role="menuitem" class="menu-item" onclick={() => { close(); setType(t.name); }}><TypeIcon type={t.name} label={false} />{t.name}</button>
+						{:else}
+							<p class="px-3 py-2 text-sm text-muted">No other work types at this level.</p>
+						{/each}
+					{/snippet}
+				</Menu>
+			{:else}
+				<TypeIcon type={it.type} size={16} />
+			{/if}
 			<span class="shrink-0 font-mono whitespace-nowrap text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
 		</nav>
 		<StarButton target={{ kind: 'item', targetId: iid, spaceId: sid, key: it.key, title: it.title }} name={it.key} />
@@ -921,7 +904,8 @@
 					<button role="menuitem" class="menu-item" onclick={() => { close(); moveTo = moveTargets[0]?.id ?? ''; moveOpen = true; }}><MoveRight size={14} /> Move…</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); rankEdge('top'); }}>Rank to top</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); rankEdge('bottom'); }}>Rank to bottom</button>
-					<button role="menuitem" class="menu-item" onclick={() => { close(); cloneIt(); }}>Clone</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); moveSpaceOpen = true; }}><MoveRight size={14} /> Move to another space…</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); cloneOpen = true; }}>Clone…</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); splitOpen = true; }}>Split…</button>
 					{#if it!.parentId}
 						<button role="menuitem" class="menu-item" onclick={() => { close(); makeTopLevel(); }}>Convert to item</button>
@@ -930,28 +914,18 @@
 					{/if}
 					<button role="menuitem" class="menu-item" onclick={() => { close(); archiveIt(); }}>Archive</button>
 					<button role="menuitem" class="menu-item" onclick={() => { close(); archivedOpen = true; }}>Show archived items…</button>
-					<button
-						role="menuitem"
-						class="menu-item text-danger-text"
-						onclick={async () => {
-							close();
-							const ok = await confirmDialog({
-								title: `Delete ${it!.key}?`,
-								message: 'This deletes the GitHub issue too.',
-								confirmLabel: 'Delete item',
-								tone: 'danger'
-							});
-							if (!ok) return;
-							try {
-								await api('DELETE /items/:iid', { params: { iid: it!.id }, query: { sid } });
-								qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== it!.id));
-								toast(`${it!.key} deleted`);
-								onclose?.();
-							} catch (e) {
-								toastError(e, 'Could not delete');
-							}
-						}}><Trash2 size={14} /> Delete</button
-					>
+					<button role="menuitem" class="menu-item text-danger-text" onclick={() => { close(); deleteOpen = true; }}><Trash2 size={14} /> Delete</button>
+				{/snippet}
+			</Menu>
+		{/if}
+		{#if d}
+			<Menu label="Print or export" triggerClass="icon-btn size-7" align="right">
+				{#snippet trigger()}<Download size={16} />{/snippet}
+				{#snippet children(close)}
+					<button role="menuitem" class="menu-item" onclick={() => { close(); printIt(); }}><Printer size={14} /> Print</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); exportAs('md'); }}>Export as Markdown</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); exportAs('csv'); }}>Export as CSV</button>
+					<button role="menuitem" class="menu-item" onclick={() => { close(); exportAs('json'); }}>Export as JSON</button>
 				{/snippet}
 			</Menu>
 		{/if}
@@ -961,7 +935,7 @@
 	</div>
 
 	<AttachmentDropzone onfiles={(f) => att?.upload(f)} disabled={!canEdit} class="flex min-h-0 flex-1 flex-col">
-	<div class="min-h-0 flex-1 overflow-auto px-5 py-4">
+	<div class="min-h-0 flex-1 overflow-auto px-5 py-4" data-print-root>
 		<div class={mode === 'page' ? 'grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]' : 'flex flex-col gap-5'}>
 			<div class={mode === 'panel' ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
 				<div class="order-0">
@@ -992,7 +966,7 @@
 					{/if}
 					{#if canEdit}
 						<div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Work item actions">
-							{#if it.type !== 'Subtask'}<button class="btn btn-secondary btn-sm" onclick={() => (addingChild = true)}><Plus size={14} /> Add sub-task</button>{/if}
+							{#if it.type !== 'Subtask'}<button class="btn btn-secondary btn-sm" onclick={() => ((choosingChild = false), (addingChild = true))}><Plus size={14} /> Add sub-task</button>{/if}
 							<Menu label="Add a link" triggerClass="btn btn-secondary btn-sm">
 								{#snippet trigger()}<Link2 size={14} /> Link work item{/snippet}
 								{#snippet children(close)}
@@ -1045,16 +1019,23 @@
 				{#if d}<WebLinks {sid} item={d} {canEdit} />{/if}
 
 				{#if d}
-					{#if d.children.length || addingChild}
+					{#if d.children.length || addingChild || choosingChild}
 						<section class="order-3" aria-label="Child work items">
 							<ChildTable {sid} parentId={it.id} kids={d.children} {all} {space} spaceKey={ctx.key} {canEdit} {me} />
 							{#if addingChild}
-								<form class="mt-1 flex gap-2" onsubmit={addChild}>
+								<form class="mt-1 flex flex-wrap gap-2" onsubmit={addChild}>
 									<!-- svelte-ignore a11y_autofocus -->
-									<input class="input" placeholder="What needs doing?" aria-label="Sub-task title" bind:value={childTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), (addingChild = false))} />
+									<input class="input min-w-40 flex-1" placeholder="What needs doing?" aria-label="Sub-task title" bind:value={childTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), (addingChild = false))} />
 									<button class="btn btn-primary btn-sm h-8">Add</button>
+									<button type="button" class="btn btn-subtle btn-sm h-8" onclick={() => ((addingChild = false), (choosingChild = true))}><ListTree size={14} /> Choose existing</button>
 									<button type="button" class="btn btn-subtle btn-sm h-8" onclick={() => (addingChild = false)}>Cancel</button>
 								</form>
+							{:else if choosingChild}
+								<div class="mt-1 flex flex-col gap-1 rounded-sm border border-line p-2" data-testid="choose-child">
+									<p class="text-sm">Make an existing work item a sub-task of {it.key}</p>
+									<ItemPicker label="Choose an existing work item" items={childChoices} isDone={isDoneItem} autofocus onpick={chooseChild} />
+									<button type="button" class="btn btn-subtle btn-sm self-start" onclick={() => (choosingChild = false)}>Cancel</button>
+								</div>
 							{/if}
 						</section>
 					{/if}
@@ -1064,8 +1045,27 @@
 						{#if linking}
 							<div class="mb-2 rounded-sm border border-line p-2">
 								<p class="mb-1 text-sm">This item {LINK_TEXT[linking]}</p>
-								<ItemSearch items={all} exclude={[it.id]} onselect={addLink} />
-								<button class="btn btn-subtle btn-sm mt-1" onclick={() => (linking = null)}>Cancel</button>
+								{#if linkCreate}
+									<form class="flex flex-col gap-1.5" onsubmit={createLinked} data-testid="create-linked">
+										<!-- svelte-ignore a11y_autofocus -->
+										<input class="input" bind:value={linkTitle} maxlength="256" placeholder="Summary of the new item" aria-label="Summary of the new linked item" autofocus />
+										{#if workTypes.length}
+											<select class="input h-8 text-sm" bind:value={linkType} aria-label="Work type of the new linked item">
+												{#each workTypes.filter((t) => t.level === 0) as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+											</select>
+										{/if}
+										<span class="flex gap-2">
+											<button class="btn btn-primary btn-sm" disabled={linkBusy || !linkTitle.trim()}>{linkBusy ? 'Creating…' : 'Create and link'}</button>
+											<button type="button" class="btn btn-subtle btn-sm" onclick={() => (linkCreate = false)}>Back to search</button>
+										</span>
+									</form>
+								{:else}
+									<ItemSearch items={all} exclude={[it.id]} onselect={(t) => addLink(t)} />
+								{/if}
+								<span class="mt-1 flex gap-2">
+									{#if !linkCreate}<button class="btn btn-subtle btn-sm" onclick={() => ((linkCreate = true), (linkType = workTypes.find((t) => t.name === 'Task')?.name ?? workTypes.find((t) => t.level === 0)?.name ?? ''))}><Plus size={14} /> Create new</button>{/if}
+									<button class="btn btn-subtle btn-sm" onclick={() => ((linking = null), (linkCreate = false))}>Cancel</button>
+								</span>
 							</div>
 						{/if}
 						{#if d.blockedBy.length}
@@ -1088,43 +1088,7 @@
 					</section>
 				{/if}
 
-				<section class="order-3" aria-label="Activity">
-					<h2 class="mb-1 text-sm font-semibold">Activity</h2>
-					<div class="mb-3 flex items-center gap-1" role="tablist">
-						<span class="mr-1 text-sm text-muted">Show:</span>
-						{#each tabs as [k, n] (k)}
-							<button role="tab" aria-selected={tab === k} class="rounded-sm px-2 py-0.5 text-sm {tab === k ? 'bg-selected font-semibold text-link' : 'text-muted hover:bg-hover'}" onclick={() => (tab = k)}>{n}</button>
-						{/each}
-					</div>
-					{#if tab !== 'history'}
-						<div class="mb-4 flex gap-2">
-							{#if ui.me}<Avatar user={ui.me.user} size={32} />{/if}
-							<div class="min-w-0 flex-1">
-								<MarkdownEditor bind:value={newComment} {members} rows={3} placeholder="Add a comment. Type @ to mention someone." label="New comment" onsubmit={postComment} {paste} />
-								<div class="mt-2 flex items-center gap-2">
-									<button class="btn btn-primary btn-sm" onclick={postComment} disabled={posting || !newComment.trim()}>{posting ? 'Saving…' : 'Comment'}</button>
-									<span class="text-xs text-muted">Press M to jump here</span>
-								</div>
-							</div>
-						</div>
-					{/if}
-					{#if tab === 'history'}
-						{#if d}<ul class="flex flex-col gap-3">{@render historyRows(d)}</ul>{/if}
-					{:else if commentsQ.isPending}
-						<div class="skeleton h-12"></div>
-					{:else if commentsQ.isError}
-						<p class="text-sm text-danger-text">Could not load comments. <button class="underline" onclick={() => commentsQ.refetch()}>Try again</button></p>
-					{:else}
-						<ul class="flex flex-col gap-4">
-							{#each [...commentsQ.data.items].reverse() as c (c.id)}
-								{@render commentRow(c)}
-							{:else}
-								{#if tab === 'comments'}<li class="text-sm text-muted">No comments yet.</li>{/if}
-							{/each}
-							{#if tab === 'all' && d}{@render historyRows(d)}{/if}
-						</ul>
-					{/if}
-				</section>
+				<Activity {sid} {iid} item={it} detail={d} {space} {members} canWrite={ctx.canWrite} {me} {paste} attachments={attList} {findRef} bind:tab />
 			</div>
 
 			<div class="flex flex-col gap-3 {mode === 'panel' ? 'order-2' : 'self-start'}">
@@ -1237,6 +1201,11 @@
 
 	<SplitDialog bind:open={splitOpen} {sid} {space} item={{ ...it, body: d?.body ?? '' }} ondone={afterSplit} />
 	<ArchivedDialog bind:open={archivedOpen} {sid} />
+	{#if canEdit}
+		<CloneDialog bind:open={cloneOpen} {sid} item={it} detail={d} {all} comments={commentsQ.data?.items ?? []} attachments={attList} sprintName={space.sprints.find((s) => s.id === it!.sprintId)?.title ?? null} ondone={afterClone} />
+		<MoveSpaceDialog bind:open={moveSpaceOpen} {sid} {space} item={it} ondone={() => (mode === 'page' ? goto(`/s/${ctx.key}/backlog`) : onclose?.())} />
+		<DeleteItemDialog bind:open={deleteOpen} itemKey={it.key} children={d?.children.length ?? 0} ondelete={deleteIt} onarchive={archiveIt} />
+	{/if}
 	<ShareDialog bind:open={shareOpen} {sid} {iid} itemKey={it.key} {members} {me} />
 	<Modal bind:open={parentPickOpen} title={`Make ${it.key} a sub-task`} width="max-w-lg">
 		<p class="mb-2 text-sm text-muted">Pick the parent item.</p>

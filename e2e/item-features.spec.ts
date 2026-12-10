@@ -1,7 +1,7 @@
 // Item view features: flag with a comment, comment reactions, "relates to" links, move to another repository,
 // due date, delete (admin).
 import type { Page } from '@playwright/test';
-import { test, expect, confirmDialog, mockItem, SPACE, SID } from './fixtures';
+import { test, expect, mockItem, SPACE, SID } from './fixtures';
 
 async function openPage(page: Page, n: number) {
 	await page.goto(`/s/${SPACE}/item/${n}`);
@@ -129,7 +129,10 @@ test.describe('item view features', () => {
 		await openPage(page, 12);
 		await page.getByRole('button', { name: 'More actions' }).click();
 		await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-		await confirmDialog(page, 'Delete APP-12?').getByRole('button', { name: 'Delete item' }).click();
+		// Wave 5: delete asks for the word delete (with Archive instead) rather than a plain confirm.
+		const dlg = page.getByRole('dialog', { name: 'Delete APP-12?' });
+		await dlg.getByRole('textbox', { name: /Type delete to confirm/ }).fill('delete');
+		await dlg.getByRole('button', { name: 'Delete', exact: true }).click();
 		await expect(page.getByText('APP-12 deleted')).toBeVisible();
 		await expect.poll(() => mockItem(page, 'APP-12')).toBeNull();
 	});

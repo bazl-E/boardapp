@@ -184,7 +184,8 @@ test.describe('item view round 4', () => {
 	test('I4-7 clone records a clones link on both items', async ({ page }) => {
 		await openPage(page, 9);
 		await page.getByRole('button', { name: 'More actions' }).click();
-		await page.getByRole('menuitem', { name: 'Clone' }).click();
+		await page.getByRole('menuitem', { name: 'Clone…' }).click();
+		await page.getByRole('dialog', { name: 'Clone APP-9' }).getByRole('button', { name: 'Clone' }).click();
 		await expect(page.getByText(/^Cloned as APP-\d+/)).toBeVisible();
 		const key = (await page.getByText(/^Cloned as APP-\d+/).textContent())!.match(/APP-\d+/)![0];
 		await expect.poll(async () => (await mockItem(page, key)).body).toContain('<!-- boardapp:rel clones I_9 APP-9 -->');

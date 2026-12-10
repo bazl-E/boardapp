@@ -15,6 +15,11 @@ export function renderMarkdown(text: string): string {
 	const out: string[] = [];
 	let list: string[] | null = null;
 	let para: string[] = [];
+	let quote: string[] | null = null;
+	const flushQuote = () => {
+		if (quote) out.push(`<blockquote><p>${quote.map(inline).join('<br>')}</p></blockquote>`);
+		quote = null;
+	};
 	const flushPara = () => {
 		if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
 		para = [];
@@ -23,8 +28,17 @@ export function renderMarkdown(text: string): string {
 		if (list) out.push(`<ul>${list.map((l) => `<li>${inline(l)}</li>`).join('')}</ul>`);
 		list = null;
 	};
-	for (const raw of text.split('\n')) {
+	// Hidden markers (reply, links, request id) are HTML comments: GitHub drops them, so does the mock.
+	for (const raw of text.replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
 		const line = raw.trimEnd();
+		const q = /^>\s?(.*)$/.exec(line);
+		if (q) {
+			flushPara();
+			flushList();
+			(quote ??= []).push(q[1]!);
+			continue;
+		}
+		flushQuote();
 		const li = /^\s*[-*]\s+(.*)$/.exec(line);
 		const h = /^(#{1,3})\s+(.*)$/.exec(line);
 		if (li) {
@@ -44,5 +58,6 @@ export function renderMarkdown(text: string): string {
 	}
 	flushPara();
 	flushList();
+	flushQuote();
 	return out.join('\n');
 }

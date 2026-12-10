@@ -138,4 +138,9 @@ describe('search: data for updatedBy(), version functions and linkType', () => {
 			'is cloned by'
 		]);
 	});
+
+	it('linkTypesOf reads the duplicates markers (row 70), which do not close anything', () => {
+		const body = 'Text\n\n<!-- boardapp:links -->\n<!-- boardapp:rel duplicates I_3 APP-3 -->\n<!-- boardapp:rel is duplicated by I_4 APP-4 -->\n<!-- /boardapp:links -->';
+		expect(linkTypesOf(undefined, body).sort()).toEqual(['duplicates', 'is duplicated by']);
+	});
 });

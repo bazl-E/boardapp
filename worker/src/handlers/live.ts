@@ -188,7 +188,7 @@ export function linksAndVotes(
 	};
 }
 
-const REL_MARK = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by) \S+ \S+ -->/g;
+const REL_MARK = /<!-- boardapp:rel (clones|is cloned by|causes|is caused by|duplicates|is duplicated by) \S+ \S+ -->/g;
 const LINKS_BLOCK = /<!-- boardapp:links -->[\s\S]*?<!-- \/boardapp:links -->/;
 
 /**

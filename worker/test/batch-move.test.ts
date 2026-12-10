@@ -53,6 +53,41 @@ describe('batch transfer', () => {
 		expect(gh.ops()).not.toContain('IssuesByIds');
 	});
 
+	it('single-item move maps the status (closing for a done status) and the work type in the target space', async () => {
+		const { cookie, sid, toSid, target } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1)] }, { project: target, issues: [] })
+			.graphql('Transfer', { transferIssue: { issue: { id: 'I_new1', number: 41 } } })
+			.graphql('AddToProject', { addProjectV2ItemById: { item: { id: 'PVTI_new' } } })
+			.graphql('RemoveFromProject', { deleteProjectV2Item: { deletedItemId: 'PVTI_1' } })
+			.graphql('MoveStatus', {})
+			.on('PATCH', '/repos/acme/ops/issues/41', {})
+			.on('POST', '/repos/acme/ops/labels', {})
+			.on('POST', '/repos/acme/ops/issues/41/labels', [])
+			.on('GET', /^\/repos\/acme\/ops\/(issue-types|labels)/, []);
+		const res = await call('/api/batch', {
+			method: 'POST',
+			cookie,
+			body: json({ sid, ops: [{ op: 'transfer', itemId: 'I_1', toSid, repoId: 'R_ops', statusId: 'st_done', type: 'Bug' }] })
+		});
+		expect(((await res.json()) as { results: { ok: boolean }[] }).results).toEqual([{ ok: true }]);
+		const st = gh.gqlCalls('MoveStatus')[0]!;
+		expect(st.query).toContain('updateProjectV2ItemFieldValue');
+		expect(st.query).toContain('closeIssue');
+		expect(Object.values(st.variables)).toContain('PVTI_new');
+		// The type is written on the moved issue (by its new number), as a native type or a type label.
+		expect(gh.calls.some((c) => c.kind === 'rest' && c.path.startsWith('/repos/acme/ops/issues/41'))).toBe(true);
+	});
+
+	it('refuses a status that the target space does not have', async () => {
+		const { cookie, sid, toSid, target } = await setup();
+		const gh = mockGitHub().graphql('Space', { project: project(), issues: [issue(1)] }, { project: target, issues: [] });
+		const res = await call('/api/batch', { method: 'POST', cookie, body: json({ sid, ops: [{ op: 'transfer', itemId: 'I_1', toSid, repoId: 'R_ops', statusId: 'st_nope' }] }) });
+		const d = (await res.json()) as { results: { ok: boolean; error?: string }[] };
+		expect(d.results[0]).toMatchObject({ ok: false, error: expect.stringMatching(/No such status in OPS/) });
+		expect(gh.ops()).not.toContain('Transfer');
+	});
+
 	it('refuses a target repo outside the target space, a read-only target, and the same space', async () => {
 		const { cookie, sid, toSid, target } = await setup('READ');
 		const gh = mockGitHub().graphql('Space', { project: project(), issues: [issue(1), issue(2), issue(3)] }, { project: target, issues: [] });

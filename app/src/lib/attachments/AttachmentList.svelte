@@ -118,6 +118,36 @@
 		}
 	}
 
+	/* Delete all (row 192): writers only, behind a confirmation; one DELETE per file, failures are reported. */
+	let deletingAll = $state(false);
+	async function removeAll() {
+		const all = [...items];
+		if (!all.length || deletingAll) return;
+		const ok = await confirmDialog({
+			title: `Delete all ${all.length} attachment${all.length === 1 ? '' : 's'}?`,
+			message: 'The files are removed from the repository. Links to them in the description or comments will stop working. This cannot be undone.',
+			confirmLabel: 'Delete all',
+			tone: 'danger'
+		});
+		if (!ok) return;
+		deletingAll = true;
+		const failed: string[] = [];
+		for (const a of all) {
+			try {
+				await api('DELETE /items/:iid/attachments/:id', { params: { iid: itemId, id: a.id } });
+				qc.setQueryData<Attachment[]>(attachmentsKey(itemId), (old) => (old ?? []).filter((x) => x.id !== a.id));
+				if (viewer.open && viewer.list[viewer.index]?.id === a.id) closeMedia();
+				ondeleted?.(a);
+			} catch {
+				failed.push(a.name);
+			}
+		}
+		forgetCover(itemId);
+		deletingAll = false;
+		if (failed.length) toast(`Could not delete ${failed.join(', ')}`, 'error');
+		else toast(`${all.length} attachment${all.length === 1 ? '' : 's'} deleted`, 'success', undefined, 2500);
+	}
+
 	/* Strip (thumbnails) or list (rows) view, remembered per viewer. */
 	const VIEW_KEY = 'boardapp.attachments.view';
 	let view = $state<'strip' | 'list'>('strip');
@@ -159,6 +189,9 @@
 					<button type="button" class="icon-btn size-6 rounded-none" aria-label="List view" aria-pressed={view === 'list'} onclick={() => setView('list')}><List size={12} aria-hidden="true" /></button>
 				</span>
 				<DownloadAllButton attachments={items} itemKey={zipKey} />
+				{#if canWrite}
+					<button type="button" class="icon-btn size-6" aria-label="Delete all attachments" title="Delete all attachments" disabled={deletingAll} onclick={removeAll}><Trash2 size={12} aria-hidden="true" /></button>
+				{/if}
 			</span>
 		{/if}
 	</h3>

@@ -175,6 +175,18 @@ ${ISSUE_F}${VALUES_F}`,
   timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { __typename
     ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } }
     ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login avatarUrl } previousStatus status project { id } } } }
+  events: timelineItems(last: 100, itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT, LABELED_EVENT, UNLABELED_EVENT, RENAMED_TITLE_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT, CLOSED_EVENT, REOPENED_EVENT, PARENT_ISSUE_ADDED_EVENT, PARENT_ISSUE_REMOVED_EVENT]) { nodes { __typename
+    ... on AssignedEvent { createdAt actor { login avatarUrl } assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } } }
+    ... on UnassignedEvent { createdAt actor { login avatarUrl } assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } } }
+    ... on LabeledEvent { createdAt actor { login avatarUrl } label { name } }
+    ... on UnlabeledEvent { createdAt actor { login avatarUrl } label { name } }
+    ... on RenamedTitleEvent { createdAt actor { login avatarUrl } previousTitle currentTitle }
+    ... on MilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
+    ... on DemilestonedEvent { createdAt actor { login avatarUrl } milestoneTitle }
+    ... on ClosedEvent { createdAt actor { login avatarUrl } stateReason }
+    ... on ReopenedEvent { createdAt actor { login avatarUrl } }
+    ... on ParentIssueAddedEvent { createdAt actor { login avatarUrl } parent { ...RefF } }
+    ... on ParentIssueRemovedEvent { createdAt actor { login avatarUrl } parent { ...RefF } } } }
 } } }
 ${REF_F}`,
 	/** Fallback when the newer fields (dependencies, status-change events) are refused. */
@@ -228,7 +240,7 @@ fragment DevPR on PullRequest { id number title url state isDraft repository { n
 	BranchBase: `query BranchBase($id: ID!) { node(id: $id) { ... on Issue { id repository { id nameWithOwner url defaultBranchRef { name target { oid } } } } } }`,
 	CreateBranch: `mutation CreateBranch($issue: ID!, $oid: GitObjectID!, $name: String!, $repo: ID!) {
   createLinkedBranch(input: { issueId: $issue, oid: $oid, name: $name, repositoryId: $repo }) { linkedBranch { ref { name } } } }`,
-	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id } } }`,
+	Transfer: `mutation Transfer($id: ID!, $repo: ID!) { transferIssue(input: { issueId: $id, repositoryId: $repo, createLabelsIfMissing: true }) { issue { id number } } }`,
 
 	/* notifications (notify-hooks.ts): who to tell about an item */
 	NotifyIssue: `query NotifyIssue($id: ID!) { node(id: $id) { ... on Issue { id number title author { login } assignees(first: 20) { nodes { login } } repository { id } } } }`,
