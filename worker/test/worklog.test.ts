@@ -64,7 +64,7 @@ describe('POST /items/:iid/worklog', () => {
 		let made = 0;
 		const gh = mockGitHub()
 			.graphql('Space', { project: proj({ time: false }), issues: [issue(1)] })
-			.graphql('CreateField', () => ({ createProjectV2Field: { projectV2Field: { __typename: 'ProjectV2Field', ...TIME[made++] } } }))
+			.graphql('CreateField', () => ({ createProjectV2Field: { projectV2Field: { ...TIME[made++], __typename: 'ProjectV2Field' } } }))
 			.graphql('AddComment', { addComment: { commentEdge: { node: comment('wl-1', 150, '10', { id: 'IC_new', note: 'login fix' }) } } })
 			.graphql('WorklogComments', page([plain, comment('wl-1', 150, '10', { id: 'IC_new', note: 'login fix' })]))
 			.graphql('SetTimeFields', { spent: { clientMutationId: null } });

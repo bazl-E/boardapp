@@ -5,6 +5,7 @@ import type { Comment, CustomField, ReportWorklog, TimeTotals, WorklogEntry } fr
 import { fromHours, parseWorklog, recount, toHours, totalsMatch, worklogBody } from '@boardapp/shared';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { ME } from '../mock/seed';
+import { MOCK_CUSTOM_FIELDS } from './mock-custom';
 
 type Route = (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown;
 type WithTime = { timeFields?: boolean };
@@ -24,7 +25,9 @@ export function installWorklogMock(server: MockServer): void {
 	const fieldsRoute = r['GET /spaces/:sid/custom-fields']!;
 	r['GET /spaces/:sid/custom-fields'] = (i) => {
 		const out = fieldsRoute(i) as { fields: CustomField[] };
-		return hasFields(i.params.sid!) ? { fields: [...out.fields, ...structuredClone(MOCK_TIME_FIELDS)] } : out;
+		if (!hasFields(i.params.sid!)) return out;
+		const extra = MOCK_TIME_FIELDS.filter((t) => !out.fields.some((f) => f.id === t.id));
+		return { fields: [...out.fields, ...structuredClone(extra)] };
 	};
 
 	const isAdmin = (sid: string) => server.st(sid).permission === 'admin';
@@ -51,6 +54,9 @@ export function installWorklogMock(server: MockServer): void {
 	const ensure = (s: ReturnType<typeof find>['s']): string[] => {
 		if ((s as WithTime).timeFields) return [];
 		(s as WithTime).timeFields = true;
+		// Like CreateField on GitHub: the fields join the space's list (the settings mock serves that list).
+		const own = ((s as { customFields?: CustomField[] }).customFields ??= structuredClone(MOCK_CUSTOM_FIELDS));
+		own.push(...structuredClone(MOCK_TIME_FIELDS).filter((t) => !own.some((f) => f.id === t.id)));
 		return MOCK_TIME_FIELDS.map((f) => f.name);
 	};
 	/** Recount and store the totals on the item (hours, like the fields). */

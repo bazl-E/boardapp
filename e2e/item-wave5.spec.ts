@@ -124,6 +124,30 @@ test.describe('item view wave 5', () => {
 		await expect(page.getByText('created this item')).toBeVisible();
 	});
 
+	test('W5G-H1 History shows Project field changes made in the app, with a note about github.com', async ({ page }) => {
+		await openPage(page, 7); // Highest priority, 3 points, APP Sprint 1
+		await page.getByRole('combobox', { name: /^Priority/ }).selectOption({ label: 'Low' });
+		await expect.poll(async () => (await mockItem(page, 'APP-7')).priorityId).not.toBe(null);
+		const points = page.getByRole('spinbutton', { name: /^Story points/ });
+		await points.fill('8');
+		await points.press('Tab');
+		await expect.poll(async () => (await mockItem(page, 'APP-7')).points).toBe(8);
+		await page.getByRole('combobox', { name: /^Sprint/ }).selectOption({ label: 'APP Sprint 2' });
+		await page.getByRole('button', { name: /^Original estimate: none/ }).click();
+		const est = page.getByRole('textbox', { name: 'Original estimate' });
+		await est.fill('2d');
+		await est.press('Enter');
+		await expect(page.getByTestId('time-remaining')).toHaveText('2d remaining');
+
+		await page.getByRole('tab', { name: 'History' }).click();
+		const rows = page.getByTestId('history-row');
+		await expect(rows.filter({ hasText: 'changed Priority from Highest to Low' })).toHaveCount(1);
+		await expect(rows.filter({ hasText: 'changed Story points from 3 to 8' })).toHaveCount(1);
+		await expect(rows.filter({ hasText: 'changed Sprint from APP Sprint 1 to APP Sprint 2' })).toHaveCount(1);
+		await expect(rows.filter({ hasText: 'changed Original estimate from None to 2d' })).toHaveCount(1);
+		await expect(page.getByTestId('history-note')).toContainText('Field changes made directly on github.com, other than status, are not recorded.');
+	});
+
 	test('W5B-9 Activity order: oldest first, saved per person (row 89)', async ({ page }) => {
 		await openPage(page, 7);
 		const ids = () => page.getByTestId('activity-list').locator('li[id^="comment-"]').evaluateAll((els) => els.map((e) => e.id));
