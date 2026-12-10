@@ -16,5 +16,7 @@ describe('sign-in page (REV-06, REV-33)', () => {
 		expect(signInError(null)).toBeNull();
 		expect(signInError('access_denied')).toMatch(/cancelled on GitHub/);
 		expect(signInError('state_mismatch')).toBe('Sign-in did not finish. Try again.');
+		expect(signInError('state_expired')).toMatch(/took too long or was started in another tab/);
+		expect(signInError('exchange_failed')).toMatch(/GitHub did not accept the sign-in/);
 	});
 });

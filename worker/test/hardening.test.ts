@@ -26,8 +26,8 @@ describe('encryption purposes (SA-10)', () => {
 		const st = { state: 'abc', verifier: 'v'.repeat(43), next: '/spaces', exp: Date.now() + 60_000 };
 		for (const cookie of [await encryptString(JSON.stringify(st), env.SESSION_KEY), await encryptString(JSON.stringify(st), env.SESSION_KEY, 'mcp-consent')]) {
 			const res = await call('/api/auth/callback?code=c&state=abc', { cookie: `oauth=${encodeURIComponent(cookie)}` });
-			expect(res.status).toBe(400);
-			expect(((await res.json()) as { error: { code: string } }).error.code).toBe('oauth_state');
+			expect(res.status).toBe(302);
+			expect(res.headers.get('location')).toBe('/?error=state_expired');
 		}
 	});
 });

@@ -34,13 +34,27 @@ describe('auth', () => {
 	it('callback rejects a wrong state and a missing cookie', async () => {
 		const login = await call('/api/auth/login');
 		const oauth = cookieValue(login, 'oauth')!;
-		const bad = await call('/api/auth/callback?code=c&state=wrong', { cookie: `oauth=${oauth}` });
-		expect(bad.status).toBe(400);
-		expect(((await bad.json()) as { error: { code: string } }).error.code).toBe('oauth_state');
-		const none = await call('/api/auth/callback?code=c&state=x');
-		expect(none.status).toBe(400);
-		const tampered = await call('/api/auth/callback?code=c&state=x', { cookie: `oauth=${oauth.slice(0, -4)}AAAA` });
-		expect(tampered.status).toBe(400);
+		// Each goes back to the sign-in page with a code it explains, and no session is made.
+		for (const res of [
+			await call('/api/auth/callback?code=c&state=wrong', { cookie: `oauth=${oauth}` }),
+			await call('/api/auth/callback?code=c&state=x'),
+			await call('/api/auth/callback?code=c&state=x', { cookie: `oauth=${oauth.slice(0, -4)}AAAA` })
+		]) {
+			expect(res.status).toBe(302);
+			expect(res.headers.get('location')).toBe('/?error=state_expired');
+			expect(cookieValue(res, 'session')).toBeFalsy();
+		}
+	});
+
+	it('a code GitHub refuses (for example a wrong client secret) goes back to sign-in, not to an error body', async () => {
+		const login = await call('/api/auth/login');
+		const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
+		const oauth = cookieValue(login, 'oauth')!;
+		mockGitHub().on('POST', /^github\.com\/login\/oauth\/access_token/, { error: 'incorrect_client_credentials' });
+		const res = await call(`/api/auth/callback?code=abc&state=${state}`, { cookie: `oauth=${oauth}` });
+		expect(res.status).toBe(302);
+		expect(res.headers.get('location')).toBe('/?error=exchange_failed');
+		expect(cookieValue(res, 'session')).toBeFalsy();
 	});
 
 	it('callback exchanges the code with the PKCE verifier, creates a session, and the cookie round-trips', async () => {
@@ -97,7 +111,8 @@ describe('auth', () => {
 		const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
 		mockGitHub().on('POST', /^github\.com\/login\/oauth\/access_token/, { error: 'bad_verification_code' });
 		const res = await call(`/api/auth/callback?code=x&state=${state}`, { cookie: `oauth=${cookieValue(login, 'oauth')}` });
-		expect(res.status).toBe(400);
+		expect(res.status).toBe(302);
+		expect(res.headers.get('location')).toBe('/?error=exchange_failed');
 		expect(res.headers.getSetCookie().some((c) => c.startsWith('session='))).toBe(false);
 	});
 

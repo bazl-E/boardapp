@@ -18,5 +18,8 @@ export function safeNext(next: string | null | undefined, origin: string, fallba
 /** The message for `/?error=<code>` after the GitHub callback (REV-33), or null. */
 export function signInError(code: string | null): string | null {
 	if (!code) return null;
-	return code === 'access_denied' ? 'Sign-in was cancelled on GitHub. Try again when you are ready.' : 'Sign-in did not finish. Try again.';
+	if (code === 'access_denied') return 'Sign-in was cancelled on GitHub. Try again when you are ready.';
+	if (code === 'state_expired') return 'Sign-in took too long or was started in another tab. Try again.';
+	if (code === 'exchange_failed') return 'GitHub did not accept the sign-in. Try again in a moment; if it keeps happening, the app\'s GitHub settings need checking.';
+	return 'Sign-in did not finish. Try again.';
 }

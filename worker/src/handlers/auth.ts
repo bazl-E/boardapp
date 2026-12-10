@@ -50,6 +50,11 @@ function redirectUri(c: Context<AppEnv>): string {
 	return new URL(c.req.url).origin + '/api/auth/callback';
 }
 
+function signInFailed(c: Context<AppEnv>, code: 'state_expired' | 'exchange_failed', why: string): Response {
+	console.warn('sign-in failed', code, why);
+	return c.redirect(`/?error=${code}`, 302);
+}
+
 function timingSafeEqual(a: string, b: string): boolean {
 	if (a.length !== b.length) return false;
 	let d = 0;
@@ -83,14 +88,16 @@ implement('GET /auth/callback', async (c, { query }) => {
 	deleteCookie(c, oauthCookieName(c), { path: '/', secure: !isLocalHttp(c) });
 	// Cancel on GitHub's consent screen (REV-33): back to the sign-in screen with the reason.
 	if (query.error || !query.code || !query.state) return c.redirect(`/?error=${encodeURIComponent((query.error ?? 'missing_code').slice(0, 60))}`, 302);
-	if (!raw) throw new HttpError(400, 'oauth_state', 'Sign-in expired; start again');
+	// A failed sign-in goes back to the sign-in page with a short code (it explains it in plain words) instead of an
+	// error body: this is a page the person lands on in the browser.
+	if (!raw) return signInFailed(c, 'state_expired', 'no state cookie');
 	let st: OAuthState;
 	try {
 		st = JSON.parse(await decryptString(raw, c.env.SESSION_KEY, OAUTH_STATE_PURPOSE)) as OAuthState;
 	} catch {
-		throw new HttpError(400, 'oauth_state', 'Sign-in state is invalid; start again');
+		return signInFailed(c, 'state_expired', 'state cookie does not decrypt');
 	}
-	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state!)) throw new HttpError(400, 'oauth_state', 'Sign-in state does not match; start again');
+	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state!)) return signInFailed(c, 'state_expired', 'state expired or does not match');
 
 	const res = await fetch(GITHUB_TOKEN_URL, {
 		method: 'POST',
@@ -105,7 +112,8 @@ implement('GET /auth/callback', async (c, { query }) => {
 	});
 	const tokenJson = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 	const tokens = res.ok ? parseTokenResponse(tokenJson) : null;
-	if (!tokens) throw new HttpError(400, 'oauth_exchange', `GitHub refused the sign-in (${String(tokenJson.error ?? res.status)})`);
+	// GitHub's reason (incorrect_client_credentials, bad_verification_code...) goes to the Worker log, not the page.
+	if (!tokens) return signInFailed(c, 'exchange_failed', String(tokenJson.error ?? res.status).slice(0, 80));
 
 	const ghUser = await new GitHub(tokens.accessToken).rest<{ id: number; login: string; name: string | null; avatar_url: string | null }>('GET', '/user');
 	const row = await c.env.DB.prepare(
