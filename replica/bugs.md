@@ -151,6 +151,26 @@ Found by driving the sandbox space (bazl-E/boardapp-sandbox) against real GitHub
   (0673eab: "needs a comment. Open the item to add it."), and CSV import offered "Resume import" after every
   row was in (a3bdcbc: "All rows imported", disabled).
 
+### BUG-17 to BUG-20: moving items between repositories, real GitHub (2026-12-10)
+
+Checked with a second private sandbox repo (bazl-E/boardapp-sandbox-2), linked to the SMK space.
+
+- BUG-17 (S2, space settings): repositories could only be chosen when a space was created, so "Move to another
+  repository" had nowhere to go in a one-repository space, although the create page said "add more later in
+  settings". Details now has a Repositories section (link, make default, unlink; a warning that keys gain the
+  repository name). The route is now admin only and refuses repositories of another owner. Fixed in 94858a0.
+- BUG-18 (S2, move): the move worked on GitHub but the app said "This issue is not in the space" and kept the
+  dialog open: GitHub attaches the moved issue's Project item a moment later. The app now waits for it (and adds
+  it to the Project as a last resort). Fixed in ebbc030. Checked live: SMK-7 to sandbox-2 and back as
+  SMK-boardapp-sandbox-8, keeping status, priority, points, labels, type and parent.
+- BUG-19 (S3, speed): in a two-repository space a short key (/browse/SMK-7) showed a blank page for up to 20 s:
+  /browse looked the item up only to check it, then the item page fetched it again, and the server read the
+  space twice per lookup. Now /browse goes straight to the item page (skeleton, then its own not-found), the
+  lookup reads the space once, and every item open reads space and detail in parallel. Fixed in 39621d0:
+  lookup 3.9 to 7.3 s became 2.1 to 2.8 s; /browse shows the item in about 3.7 s.
+- BUG-20 (S4, tests): the session-lifetime tests called GitHub over the network with a fake token and timed out
+  on a slow connection. Fixed in 00fecf4.
+
 ## To check (not reproduced as a bug)
 
 - Creating a label in the create dialog and pressing Create before the label request returns drops the new label (the picker adds it only after `PUT /labels` resolves). The test waits for the picker; a fast user might not.

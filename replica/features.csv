@@ -1,6 +1,6 @@
 feature,area,priority,original,clone,notes
 Sign in with GitHub (OAuth app through the Go backend),auth,must,no,yes,new for this app; scopes repo + project + read:org; worker/test/auth.test.ts; real-GitHub smoke run; 7-day idle and 30-day absolute sessions (security.test.ts)
-Connect repos and choose which ones a space uses,spaces,must,no,yes,new for this app; create space (up to 10 repos) in worker/test/spaces.test.ts; real-GitHub smoke run
+Connect repos and choose which ones a space uses,spaces,must,no,yes,new for this app; create space (up to 10 repos) in worker/test/spaces.test.ts; real-GitHub smoke run; link / unlink / default later in Space settings Details (94858a0; space-repos.test.ts; e2e SR-1; real GitHub 2026-12-10)
 Space with a key prefix (APP-123 style keys),spaces,must,yes,yes,key = configured prefix + GitHub issue number; shared/test/keys.test.ts; REV-23 key conflict test
 Space list and switcher,spaces,must,yes,yes,e2e states ST-1 and ST-5; GET /spaces in spaces.test.ts
 Create a Scrum board,boards,must,yes,yes,creates a GitHub Project with Status / Priority / Sprint / Estimate fields; POST /spaces steps in spaces.test.ts; real-GitHub smoke run
@@ -79,7 +79,7 @@ Watcher list,work items,could,yes,yes,watcher list with add and remove (8a5fd5d)
 Votes,work items,could,yes,yes,GitHub +1 reaction (PUT / DELETE /items/:iid/vote); items-social.test.ts; item-round3.spec.ts
 Attachments,work items,could,yes,yes,files on the boardapp-attachments orphan branch with a file proxy; upload / delete / paste; attachments.test.ts; e2e attachments.spec.ts
 Clone a work item,work items,could,yes,yes,item ... menu Clone (729f83b); unit tests for copy bodies; item-round3.spec.ts
-Move an item to another space (repo),work items,could,yes,yes,Move to another repository in the item view (e0ed621; GitHub transferIssue); item-features.spec.ts
+Move an item to another space (repo),work items,could,yes,yes,Move to another repository in the item view (e0ed621; GitHub transferIssue); item-features.spec.ts; waits for GitHub to attach the moved item (ebbc030); real GitHub round trip 2026-12-10
 Delete a work item,work items,should,yes,yes,GitHub lets only admins delete; others close as not planned; item-features.spec.ts delete (admin)
 Copy link and key,work items,must,yes,yes,Share menu Copy link and Copy key; e2e SH-4
 Resolution (Done / Won't do / Duplicate),work items,should,yes,yes,GitHub state_reason; e2e F06-H10 and F06-H11

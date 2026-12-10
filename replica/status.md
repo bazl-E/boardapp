@@ -202,8 +202,16 @@ Seven bugs found and fixed (BUG-10 to BUG-16 in bugs.md); every fix has a test t
 | CSV import: types, status, priority, points, labels, parent | pass ("Resume import" BUG-16) |
 | MCP: register, consent, GitHub step, token, 89 tools, space limit, scope refusal, revoke | fixed (BUG-15), then pass |
 
-Not checked on real GitHub: transfer to another repo (needs a second sandbox repo), browser push (needs a
-permission prompt only a person can accept), email delivery through Resend (needs a key; the log provider works).
+Not checked on real GitHub: browser push (needs a permission prompt only a person can accept), email delivery
+through Resend (needs a key; the log provider works).
+
+Moving items between repositories was checked afterwards with a second private sandbox repo
+(bazl-E/boardapp-sandbox-2): linking it from Space settings, Details (new section), then SMK-7 there and back.
+Four more fixes (BUG-17 to BUG-20 in bugs.md): the missing Repositories setting, the move that reported a failure
+although it worked, slow item opening in two-repository spaces, and network calls in the session tests.
 
 Verified after the fixes (a3bdcbc and dae13cf on main): typecheck 0 errors; unit tests 214 shared, 270 app,
 383 worker; Playwright 262 passed, 0 failed, 125 visual screenshot tests skipped by default.
+
+Verified after the repository fixes (00fecf4): typecheck 0 errors; unit tests 214 shared, 270 app, 390 worker;
+Playwright 263 passed, 0 failed, 125 visual skipped.
