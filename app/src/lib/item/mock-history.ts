@@ -15,6 +15,14 @@ export function installHistoryMock(server: MockServer): void {
 	if (installed.has(server)) return;
 	installed.add(server);
 	const r = server.routes as Record<string, Route>;
+	// toItem spreads the mock item, so keep the recorded events out of list and write responses
+	// (only the item detail routes below carry them, like the Worker).
+	const toItem = server.toItem.bind(server);
+	server.toItem = (...a: Parameters<MockServer['toItem']>) => {
+		const o = toItem(...a) as ReturnType<MockServer['toItem']> & WithEvents;
+		delete o.events;
+		return o;
+	};
 	const find = (iid: string | undefined) => {
 		try {
 			return iid ? server.findItem(iid) : null;
