@@ -13,7 +13,7 @@ import { callRoute, handleMcp, MAX_MCP_BODY, originAllowed, resourceMetadataUrl,
  * OAuth 2.1 for the MCP endpoint (replica/mcp.md), in the same Worker:
  * - `/.well-known/oauth-protected-resource/mcp` (RFC 9728), `/.well-known/oauth-authorization-server` (RFC 8414)
  * - `/oauth/register` (RFC 7591), `/oauth/authorize` (our consent page), `/oauth/token` (code, refresh, revoke)
- * - `/api/auth/callback/mcp`: the grant's own GitHub authorization (a sub-path of the app's GitHub callback)
+ * - `/api/auth/callback` with an `mcp.` state: the grant's own GitHub authorization (the app's registered callback)
  * - `/mcp`: the protected MCP endpoint (Streamable HTTP)
  */
 
@@ -93,16 +93,31 @@ function tooMany(wait: number): Response {
 	});
 }
 
-/** True for the paths this module answers. */
+/** True for the paths this module answers (the GitHub callback is matched by its state: `isMcpRequest`). */
 export function isMcpPath(path: string): boolean {
 	return (
 		path === '/mcp' ||
 		path.startsWith('/mcp/') ||
 		path.startsWith('/oauth/') ||
 		path.startsWith('/.well-known/oauth-authorization-server') ||
-		path.startsWith('/.well-known/oauth-protected-resource') ||
-		path === '/api/auth/callback/mcp'
+		path.startsWith('/.well-known/oauth-protected-resource')
 	);
+}
+
+/**
+ * A connection's own GitHub authorization comes back to the app's registered callback (`/api/auth/callback`), the
+ * one URL every GitHub OAuth app setup allows: GitHub refused the sub-path `/api/auth/callback/mcp` on real use.
+ * Its state starts with MCP_STATE_PREFIX; the app's sign-in states are base64url and never contain a dot.
+ */
+export const GH_CALLBACK_PATH = '/api/auth/callback';
+export const MCP_STATE_PREFIX = 'mcp.';
+export function isMcpGithubCallback(url: URL): boolean {
+	return url.pathname === GH_CALLBACK_PATH && (url.searchParams.get('state') ?? '').startsWith(MCP_STATE_PREFIX);
+}
+
+/** True for the requests this module answers. */
+export function isMcpRequest(url: URL): boolean {
+	return isMcpPath(url.pathname) || isMcpGithubCallback(url);
 }
 
 /** Entry from the Worker's fetch. */
@@ -123,7 +138,7 @@ export async function mcpFetch(request: Request, env: Env, ctx: ExecutionContext
 		}
 	}
 
-	const limit = path === '/oauth/register' ? IP_LIMITS.register : path === '/oauth/token' ? IP_LIMITS.token : path === '/oauth/authorize' || path === '/api/auth/callback/mcp' ? IP_LIMITS.authorize : 0;
+	const limit = path === '/oauth/register' ? IP_LIMITS.register : path === '/oauth/token' ? IP_LIMITS.token : path === '/oauth/authorize' || isMcpGithubCallback(url) ? IP_LIMITS.authorize : 0;
 	if (limit) {
 		const wait = ipLimiter.hit(`${path}:${clientIp(request)}`, limit);
 		if (wait) return tooMany(wait);
@@ -270,7 +285,7 @@ async function consentRoutes(request: Request, env: McpEnv, ctx: ExecutionContex
 	const url = new URL(request.url);
 	if (url.pathname === '/oauth/authorize' && request.method === 'GET') return authorizeGet(request, env, ctx);
 	if (url.pathname === '/oauth/authorize' && request.method === 'POST') return authorizePost(request, env);
-	if (url.pathname === '/api/auth/callback/mcp' && request.method === 'GET') return githubCallback(request, env);
+	if (isMcpGithubCallback(url) && request.method === 'GET') return githubCallback(request, env);
 	return new Response('Not found', { status: 404 });
 }
 
@@ -358,10 +373,10 @@ async function authorizePost(request: Request, env: McpEnv): Promise<Response> {
 		spaces = [...new Set(form.getAll('space').map(String))].filter((s) => /^[\w.:=+/-]{1,200}$/.test(s)).slice(0, 200);
 		if (!spaces.length) return bad('Pick at least one space, or every space.');
 	}
-	const gs: GitHubState = { state: randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, exp: Date.now() + CONSENT_TTL_MS };
+	const gs: GitHubState = { state: MCP_STATE_PREFIX + randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, exp: Date.now() + CONSENT_TTL_MS };
 	const gh = new URL(OAUTH_AUTHORIZE_URL);
 	gh.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
-	gh.searchParams.set('redirect_uri', `${url(request).origin}/api/auth/callback/mcp`);
+	gh.searchParams.set('redirect_uri', `${url(request).origin}${GH_CALLBACK_PATH}`);
 	gh.searchParams.set('scope', OAUTH_SCOPES);
 	gh.searchParams.set('state', gs.state);
 	gh.searchParams.set('code_challenge', await sha256B64url(gs.verifier));
@@ -395,7 +410,7 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 	const res = await fetch(GITHUB_TOKEN_URL, {
 		method: 'POST',
 		headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
-		body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${u.origin}/api/auth/callback/mcp`, code_verifier: st.verifier })
+		body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${u.origin}${GH_CALLBACK_PATH}`, code_verifier: st.verifier })
 	});
 	const tokenJson = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 	const tokens = res.ok ? parseTokenResponse(tokenJson) : null;

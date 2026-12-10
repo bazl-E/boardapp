@@ -107,8 +107,8 @@ npx wrangler kv namespace create OAUTH_KV
 
 It prints an `id`. Replace `REPLACE-WITH-PRODUCTION-KV-ID` under `env.production.kv_namespaces` with it (the
 top-level `0000...` id is local dev; `wrangler dev` keeps local KV on disk). KV is on the free plan. Nothing else
-is needed for MCP: it uses the same GitHub OAuth app, because its callback `/api/auth/callback/mcp` is a sub-path
-of the registered `/api/auth/callback` (GitHub OAuth apps accept sub-paths).
+is needed for MCP: it uses the same GitHub OAuth app and the same registered callback `/api/auth/callback` (an MCP
+connection's state starts with `mcp.`, so the Worker tells it apart from sign-in). Do not register a second callback.
 
 `scripts/deploy.sh` refuses to run while `env.production` still has any `REPLACE-...` value (D1 id, KV id,
 `APP_URL` subdomain) or an all-zero D1 or KV id (the local dev ids), and prints each one with its line number.

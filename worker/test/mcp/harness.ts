@@ -141,8 +141,11 @@ export async function connect(o: { scopes?: string[]; spaces?: string[]; login?:
 	expect(post.status).toBe(302);
 	const gh = new URL(post.headers.get('location')!);
 	expect(gh.host).toBe('github.com');
+	// The registered callback exactly: GitHub refused the sub-path /api/auth/callback/mcp on real use.
+	expect(new URL(gh.searchParams.get('redirect_uri')!).pathname).toBe('/api/auth/callback');
+	expect(gh.searchParams.get('state')).toMatch(/^mcp\./);
 	Object.assign(jar, cookiesFrom(post));
-	const cb = await send(`/api/auth/callback/mcp?code=ghcode&state=${encodeURIComponent(gh.searchParams.get('state')!)}`, { headers: { cookie: cookieHeader(jar) } });
+	const cb = await send(`/api/auth/callback?code=ghcode&state=${encodeURIComponent(gh.searchParams.get('state')!)}`, { headers: { cookie: cookieHeader(jar) } });
 	expect(cb.status).toBe(302);
 	const back = new URL(cb.headers.get('location')!);
 	expect(back.origin + back.pathname).toBe(REDIRECT);

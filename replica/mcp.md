@@ -26,7 +26,7 @@ one connection, so the assistant can never do more than the person can on GitHub
 | `GET /.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414). |
 | `POST /oauth/register` | Dynamic client registration (RFC 7591). |
 | `GET/POST /oauth/authorize` | Our consent screen (sign-in required, CSRF token, cannot be framed). |
-| `GET /api/auth/callback/mcp` | The connection's own GitHub authorization comes back here. |
+| `GET /api/auth/callback` (state starts with `mcp.`) | The connection's own GitHub authorization comes back here: the app's registered callback, told apart from sign-in by its state. GitHub refused the sub-path `/api/auth/callback/mcp` on real use. |
 | `POST /oauth/token` | Code exchange, refresh (rotating, reuse detection), revocation (RFC 7009). |
 | `GET /api/mcp/grants`, `POST /api/mcp/grants/:id/revoke` | Connected apps page (session cookie; revoke needs `X-Boardapp: 1`). |
 

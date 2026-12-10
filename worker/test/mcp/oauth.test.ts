@@ -163,7 +163,7 @@ describe('MCP OAuth: authorization request checks', () => {
 		const post = await send('/oauth/authorize', { method: 'POST', headers: { cookie: cookieHeader(jar), 'content-type': 'application/x-www-form-urlencoded' }, body: `csrf=${encodeURIComponent(csrf)}&action=allow&scope=read&spacemode=all` });
 		Object.assign(jar, cookiesFrom(post));
 		const state = new URL(post.headers.get('location')!).searchParams.get('state')!;
-		const cb = await send(`/api/auth/callback/mcp?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
+		const cb = await send(`/api/auth/callback?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
 		expect(cb.status).toBe(403);
 	});
 });
@@ -179,7 +179,7 @@ describe('MCP OAuth: token endpoint', () => {
 		const post = await send('/oauth/authorize', { method: 'POST', headers: { cookie: cookieHeader(jar), 'content-type': 'application/x-www-form-urlencoded' }, body: `csrf=${encodeURIComponent(csrf)}&action=allow&scope=read&spacemode=all` });
 		Object.assign(jar, cookiesFrom(post));
 		const state = new URL(post.headers.get('location')!).searchParams.get('state')!;
-		const cb = await send(`/api/auth/callback/mcp?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
+		const cb = await send(`/api/auth/callback?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
 		const code = new URL(cb.headers.get('location')!).searchParams.get('code')!;
 		const bad = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: c.clientId, code_verifier: 'b'.repeat(50), resource: RESOURCE });
 		expect(bad.status).toBe(400);
@@ -196,7 +196,7 @@ describe('MCP OAuth: token endpoint', () => {
 		const post = await send('/oauth/authorize', { method: 'POST', headers: { cookie: cookieHeader(jar), 'content-type': 'application/x-www-form-urlencoded' }, body: `csrf=${encodeURIComponent(csrf)}&action=allow&scope=read&spacemode=all` });
 		Object.assign(jar, cookiesFrom(post));
 		const state = new URL(post.headers.get('location')!).searchParams.get('state')!;
-		const cb = await send(`/api/auth/callback/mcp?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
+		const cb = await send(`/api/auth/callback?code=x&state=${encodeURIComponent(state)}`, { headers: { cookie: cookieHeader(jar) } });
 		const code = new URL(cb.headers.get('location')!).searchParams.get('code')!;
 		const params = { grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: c.clientId, code_verifier: verifier, resource: RESOURCE };
 		expect((await token(params)).status).toBe(200);

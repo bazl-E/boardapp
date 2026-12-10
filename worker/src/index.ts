@@ -8,7 +8,7 @@ import { registerRoutes } from './routes';
 import { sessionMiddleware } from './session';
 import { securityHeaders } from './headers';
 import { rateLimit } from './ratelimit';
-import { isMcpPath, mcpFetch } from './mcp/oauth';
+import { isMcpRequest, mcpFetch } from './mcp/oauth';
 import { registerMcpRoutes } from './mcp/routes';
 import { hourly, HOURLY_CRON } from './cron';
 
@@ -56,7 +56,7 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 
 export default {
 	// MCP endpoint and its OAuth server (worker/src/mcp, replica/mcp.md); everything else is the app.
-	fetch: (request, env, ctx) => (isMcpPath(new URL(request.url).pathname) ? mcpFetch(request, env, ctx) : app.fetch(request, env, ctx)),
+	fetch: (request, env, ctx) => (isMcpRequest(new URL(request.url)) ? mcpFetch(request, env, ctx) : app.fetch(request, env, ctx)),
 	async scheduled(controller, env, ctx) {
 		// Hourly: email digests and filter subscriptions (cron.ts). Daily at 03:00 UTC: cleanup.
 		if (controller.cron === HOURLY_CRON) ctx.waitUntil(hourly(env, Date.now(), ctx).catch((e) => console.warn('hourly failed', String(e))));
