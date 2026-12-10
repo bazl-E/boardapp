@@ -18,12 +18,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * every successful op came with its item (then callers can merge them instead of refetching the list).
  * When the whole request fails with 429 or 502 (REV-14), the chunk goes back to the front of the queue and is
  * sent again after `retryAfter` (or a growing back-off); after `maxTries` such failures in a row it gives up.
+ * `notify: false` asks the server to skip boardapp's own notices for these changes (bulk "Send notifications" off).
  */
 export async function runBatch(
 	sid: string,
 	ops: BatchOp[],
 	onProgress: (p: BatchProgress) => void,
-	opts: { sleep?: (ms: number) => Promise<unknown>; chunk?: number; maxTries?: number; maxRequestTries?: number } = {}
+	opts: { sleep?: (ms: number) => Promise<unknown>; chunk?: number; maxTries?: number; maxRequestTries?: number; notify?: boolean } = {}
 ): Promise<{ failed: number; errors: string[]; items: Item[]; complete: boolean }> {
 	const wait = opts.sleep ?? sleep;
 	const size = opts.chunk ?? 10;
@@ -46,7 +47,7 @@ export async function runBatch(
 		const chunk = queue.splice(0, size);
 		let res;
 		try {
-			res = await api('POST /batch', { body: { sid, ops: chunk.map((c) => c.op) } });
+			res = await api('POST /batch', { body: { sid, ops: chunk.map((c) => c.op), ...(opts.notify === false ? { notify: false } : {}) } });
 			requestFailures = 0;
 		} catch (e) {
 			const retryable = e instanceof ApiRequestError && (e.status === 429 || e.status === 502 || e.status === 503);

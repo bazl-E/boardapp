@@ -1,4 +1,8 @@
-<!-- S10: start a sprint, or edit one (same fields). Duration 1 to 4 weeks or custom. -->
+<!--
+	S10: start a sprint, or edit one (same fields). Duration 1 to 4 weeks or custom. Start and end times, and
+	"start and complete automatically" (row 165): the hourly job does it as the space's automation account, so the
+	option needs one (Automation settings, "Run automation from GitHub events as me").
+-->
 <script lang="ts">
 	import type { Sprint } from '@boardapp/shared';
 	import { untrack } from 'svelte';
@@ -8,16 +12,30 @@
 	import { errorText, toast } from '#lib/toast.svelte.js';
 	import Modal from '#lib/ui/Modal.svelte';
 	import { sprintAction } from './refresh';
+	import { localParts, toIsoAt } from './times';
 
-	let { open = $bindable(false), sid, sprint, mode, itemCount = 0 }: { open?: boolean; sid: string; sprint: Sprint; mode: 'start' | 'edit'; itemCount?: number } = $props();
+	let {
+		open = $bindable(false),
+		sid,
+		sprint,
+		mode,
+		itemCount = 0,
+		actor = null
+	}: { open?: boolean; sid: string; sprint: Sprint; mode: 'start' | 'edit'; itemCount?: number; actor?: string | null } = $props();
 	const qc = useQueryClient();
 	let name = $state('');
 	let duration = $state('2');
 	let start = $state('');
 	let end = $state('');
+	let startTime = $state('');
+	let endTime = $state('');
+	let auto = $state(false);
 	let goal = $state('');
 	let busy = $state(false);
 	let error = $state('');
+	// A future sprint being edited can start and complete automatically; a running one (or one starting now) only completes.
+	const autoStarts = $derived(mode === 'edit' && sprint.state === 'future');
+	const autoLabel = $derived(autoStarts ? 'Start and complete automatically' : 'Complete automatically at the end time');
 
 	// Fill the form when the dialog opens (or opens on another sprint). Only `open` and the sprint id are
 	// tracked: reading the form fields here made every edit of the start date re-run the reset (BUG-04),
@@ -39,6 +57,9 @@
 			start = s;
 			duration = sprint.duration % 7 === 0 && sprint.duration <= 28 ? String(sprint.duration / 7) : 'custom';
 			end = sprintEnd({ startDate: s, duration: sprint.duration });
+			startTime = sprint.startAt && mode === 'edit' ? localParts(sprint.startAt).time : '';
+			endTime = sprint.endAt ? localParts(sprint.endAt).time : '';
+			auto = !!sprint.auto && !!actor;
 			goal = sprint.goal ?? '';
 			error = '';
 		});
@@ -46,14 +67,25 @@
 	function recompute() {
 		if (duration !== 'custom' && start) end = addDays(start, Number(duration) * 7 - 1);
 	}
+	function toggleAuto(on: boolean) {
+		auto = on;
+		// Times are needed for the automatic run: offer the usual working hours.
+		if (on && autoStarts && !startTime) startTime = '09:00';
+		if (on && !endTime) endTime = '17:00';
+	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		if (!name.trim()) return (error = 'Give the sprint a name.');
 		if (!start || !end || end < start) return (error = 'The end date must be on or after the start date.');
+		if (auto && ((autoStarts && !startTime) || !endTime)) return (error = autoStarts ? 'Set a start and an end time to start and complete automatically.' : 'Set an end time to complete automatically.');
+		const startAt = startTime ? toIsoAt(start, startTime) : null;
+		const endAt = endTime ? toIsoAt(end, endTime) : null;
+		if (startAt && endAt && endAt <= startAt) return (error = 'The end time must be after the start time.');
 		busy = true;
 		error = '';
-		const body = { name: name.trim(), start, end, goal: goal || null };
+		const times = { startAt, endAt, ...(actor || !auto ? { auto } : {}) };
+		const body = { name: name.trim(), start, end, goal: goal || null, ...times };
 		const params = { sid, spid: sprint.id };
 		try {
 			const r = await sprintAction(qc, sid, () =>
@@ -86,6 +118,16 @@
 		<div class="grid grid-cols-2 gap-3">
 			<label><span class="field-label">Start date</span><input class="input" type="date" bind:value={start} onchange={recompute} /></label>
 			<label><span class="field-label">End date</span><input class="input" type="date" bind:value={end} disabled={duration !== 'custom'} /></label>
+			<label><span class="field-label">Start time (optional)</span><input class="input" type="time" bind:value={startTime} /></label>
+			<label><span class="field-label">End time (optional)</span><input class="input" type="time" bind:value={endTime} /></label>
+		</div>
+		<div class="flex flex-col gap-1">
+			<label class="flex items-center gap-2 text-sm"><input type="checkbox" checked={auto} disabled={!actor} onchange={(e) => toggleAuto(e.currentTarget.checked)} />{autoLabel}</label>
+			{#if actor}
+				<p class="text-xs text-muted" id="auto-hint">Runs within the hour after the set time, as {actor} (the space's automation account). Open work moves to the backlog when it completes.</p>
+			{:else}
+				<p class="text-xs text-muted" id="auto-hint" data-testid="auto-needs-actor">Automatic start and complete needs an automation account: a space admin turns on "Run automation from GitHub events as me" in the space's Automation settings.</p>
+			{/if}
 		</div>
 		<label><span class="field-label">Sprint goal</span><textarea class="textarea" rows="3" bind:value={goal} placeholder="What should this sprint achieve?"></textarea></label>
 		{#if error}<p class="text-sm text-danger-text" role="alert">{error}</p>{/if}

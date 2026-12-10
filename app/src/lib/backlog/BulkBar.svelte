@@ -55,10 +55,12 @@
 	const allLabels = $derived([...new Set(items.flatMap((i) => i.labels.map((l) => l.name)).filter((n) => !isFieldLabel(n)))].sort());
 
 	let progress = $state<BatchProgress | null>(null);
+	/** "Send notifications" (row 163): off skips boardapp's own in-app, push and email notices for batch changes. */
+	let notify = $state(true);
 	async function runOps(ops: BatchOp[], label: string, n = selected.size) {
 		if (!ops.length) return;
 		try {
-			const res = await runBatch(sid, ops, (p) => (progress = p));
+			const res = await runBatch(sid, ops, (p) => (progress = p), { notify });
 			// The server sends the changed items back: merge them (keeping list positions) and skip the refetch.
 			if (res.complete && res.items.length && ops[0]!.op !== 'rank') {
 				const byId = new Map(res.items.map((i) => [i.id, i]));
@@ -79,7 +81,7 @@
 
 	/* close as not planned, delete: one call per item */
 	let confirmOpen = $state<'close' | 'delete' | null>(null);
-	async function each(kind: 'close' | 'delete' | 'watch' | 'type', value?: string) {
+	async function each(kind: 'close' | 'delete' | 'watch' | 'type' | 'parent', value?: string) {
 		const ids = [...selected];
 		confirmOpen = null;
 		let failed = 0;
@@ -89,6 +91,7 @@
 				if (kind === 'close') await api('POST /items/:iid/close', { params: { iid: id }, body: { sid, reason: 'not_planned' } });
 				else if (kind === 'watch') await api('PUT /items/:iid/watch', { params: { iid: id }, body: { sid } });
 				else if (kind === 'type') await api('PATCH /items/:iid', { params: { iid: id }, body: { sid, type: value } });
+				else if (kind === 'parent') await setParent(id, value || null);
 				else await api('DELETE /items/:iid', { params: { iid: id }, query: { sid } });
 			} catch {
 				failed++;
@@ -97,10 +100,39 @@
 		}
 		progress = null;
 		await qc.invalidateQueries({ queryKey: qk.items(sid) });
-		const what = kind === 'close' ? 'Closed as not planned' : kind === 'watch' ? 'Watching' : kind === 'type' ? `Changed to ${value}` : 'Deleted';
+		const what = kind === 'close' ? 'Closed as not planned' : kind === 'watch' ? 'Watching' : kind === 'type' ? `Changed to ${value}` : kind === 'parent' ? (value ? 'Parent set' : 'Parent cleared') : 'Deleted';
 		toast(failed ? `${what}: ${ids.length - failed} done, ${failed} failed` : `${what}: ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, failed ? 'error' : 'success');
 		selected.clear();
 		ondone?.();
+	}
+
+	/* bulk due date and parent, each with a Clear choice (row 161) */
+	let dueOpen = $state(false);
+	let dueValue = $state('');
+	let dueClear = $state(false);
+	function applyDue() {
+		dueOpen = false;
+		const value = dueClear ? null : dueValue || null;
+		bulk((id) => ({ op: 'field', itemId: id, write: { field: 'due', value } }), value ? 'Due date' : 'Due date cleared');
+	}
+	let parentOpen = $state(false);
+	let parentValue = $state('');
+	let parentChoices = $state<Item[]>([]);
+	function openParent() {
+		// Epics live outside the backlog's rows, so the choices come from every cached item of the space.
+		const all = qc.getQueryData<Item[]>(qk.items(sid)) ?? items;
+		const picked = new Set(selected);
+		const subtasksOnly = [...picked].every((id) => all.find((x) => x.id === id)?.type === 'Subtask');
+		parentChoices = all.filter((x) => !picked.has(x.id) && (subtasksOnly ? x.type !== 'Subtask' : x.type === 'Epic'));
+		parentValue = '';
+		parentOpen = true;
+	}
+	async function setParent(id: string, parent: string | null) {
+		const all = qc.getQueryData<Item[]>(qk.items(sid)) ?? items;
+		const cur = all.find((x) => x.id === id)?.parentId ?? null;
+		if (cur === parent) return;
+		if (cur) await api('DELETE /items/:iid/children/:cid', { params: { iid: cur, cid: id }, query: { sid } });
+		if (parent) await api('POST /items/:iid/children', { params: { iid: parent }, body: { sid, childId: id } });
 	}
 
 	/* bulk edit with a review step */
@@ -185,6 +217,10 @@
 {#if selected.size > 0}
 	<div class="z-sticky fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
 		<span class="text-sm font-semibold">{selected.size} selected</span>
+		<label class="flex items-center gap-1 text-sm" title="When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub's own notifications (for example to people watching the repository) cannot be turned off from here.">
+			<input type="checkbox" bind:checked={notify} aria-describedby="bulk-notify-hint" />Send notifications
+			<span id="bulk-notify-hint" class="sr-only">When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub may still notify people itself.</span>
+		</label>
 		{#if progress}
 			<span class="flex items-center gap-2 text-sm" aria-live="polite">
 				<span class="h-1.5 w-32 overflow-hidden rounded-pill bg-inverse-muted/40"><span class="block h-full bg-accent" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></span></span>
@@ -204,8 +240,9 @@
 				<option value="">Type…</option>
 				{#each types as t (t)}<option value={t}>{t}</option>{/each}
 			</select>
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v } }), 'Priority'); }}>
+			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v === '__clear' ? null : v } }), v === '__clear' ? 'Priority cleared' : 'Priority'); }}>
 				<option value="">Priority…</option>
+				<option value="__clear">No priority (clear)</option>
 				{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 			</select>
 			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Assign" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'assignees', itemId: id, add: [v], remove: [] }), 'Assign'); }}>
@@ -224,6 +261,8 @@
 				{#if moreOpen}
 					<div role="menu" class="absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; each('watch'); }}>Watch</button>
+						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; dueValue = ''; dueClear = false; dueOpen = true; }}>Set due date…</button>
+						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openParent(); }}>Set parent…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openMove(); }}>Move to another space…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; confirmOpen = 'close'; }}>Close as not planned</button>
 						{#if canDelete}<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => { moreOpen = false; confirmOpen = 'delete'; }}>Delete</button>{/if}
@@ -302,6 +341,46 @@
 			</div>
 		</div>
 	{/if}
+</Modal>
+
+<Modal open={dueOpen} title={`Due date for ${selected.size} ${selected.size === 1 ? 'item' : 'items'}`} onclose={() => (dueOpen = false)}>
+	<form
+		class="flex flex-col gap-3"
+		onsubmit={(e) => {
+			e.preventDefault();
+			applyDue();
+		}}
+	>
+		<label class="flex flex-col gap-1 text-sm">Due date<input class="input" type="date" bind:value={dueValue} disabled={dueClear} /></label>
+		<label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={dueClear} />Clear the due date</label>
+		<div class="flex justify-end gap-2">
+			<button type="button" class="btn btn-subtle" onclick={() => (dueOpen = false)}>Cancel</button>
+			<button class="btn btn-primary" disabled={!dueClear && !dueValue}>{dueClear ? 'Clear due dates' : 'Set due date'}</button>
+		</div>
+	</form>
+</Modal>
+
+<Modal open={parentOpen} title={`Parent for ${selected.size} ${selected.size === 1 ? 'item' : 'items'}`} onclose={() => (parentOpen = false)}>
+	<form
+		class="flex flex-col gap-3"
+		onsubmit={(e) => {
+			e.preventDefault();
+			parentOpen = false;
+			each('parent', parentValue);
+		}}
+	>
+		<label class="flex flex-col gap-1 text-sm">
+			Parent
+			<select class="input" bind:value={parentValue}>
+				<option value="">No parent (clear)</option>
+				{#each parentChoices as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
+			</select>
+		</label>
+		<div class="flex justify-end gap-2">
+			<button type="button" class="btn btn-subtle" onclick={() => (parentOpen = false)}>Cancel</button>
+			<button class="btn btn-primary">{parentValue ? 'Set parent' : 'Clear parent'}</button>
+		</div>
+	</form>
 </Modal>
 
 <Modal open={moveOpen} title={`Move ${selected.size} ${selected.size === 1 ? 'item' : 'items'} to another space`} onclose={() => (moveOpen = false)}>
