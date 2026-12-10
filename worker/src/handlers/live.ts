@@ -9,8 +9,8 @@ import type { AppEnv, Session } from '../env';
 import { implement } from '../routes';
 import { sendHint } from '../space-room';
 import { applyPrRulesOnPoll, applyPullRequest, applySmartCommits } from '../automation';
-import { getSpaceRow, toItem, toKeyRepos, toRef, type GhIssue, type GhValues, type RepoRow, type SpaceRow } from '../space';
-import { defaultConfig } from '@boardapp/shared/config';
+import { getSpaceRow, sprints, toItem, toKeyRepos, toRef, type GhIssue, type GhProject, type GhValues, type RepoRow, type SpaceRow } from '../space';
+import { decodeConfig, defaultConfig } from '@boardapp/shared/config';
 import type { Item } from '@boardapp/shared/domain';
 import { compileAst, parseQuery, queryNeeds, QueryError, toGitHubSearch, walk, type HistoryEvent, type QueryAst, type QueryContext } from '@boardapp/shared/query/index';
 import { group as groupVersions, type RestMilestone } from './extras';
@@ -269,20 +269,26 @@ type SearchValues = GhValues & {
 	fieldValues: { nodes: { optionId?: string; name?: string; iterationId?: string; title?: string; field?: { id?: string; name?: string } }[] };
 };
 
-/** Input that uses query syntax (operators or keywords); anything else is plain text, searched as before. */
+/** Input that is surely query syntax (operators or upper-case keywords); a syntax error in it is reported. */
 export function looksLikeQuery(q: string): boolean {
 	return /[=~<>]|!=|\b(AND|OR|NOT|IN|IS|ORDER\s+BY)\b/.test(q);
 }
 
+/** Keywords in any case (Jira's are case-insensitive): `type in (Bug, Task)`, `status was Done`, `status changed`. */
+const LOOSE_QUERY = /\b(and|or|not|in|is|was|changed|order\s+by)\b/i;
+
 /**
  * Parse `q` for search: `{ ast }` for query syntax, `{ text }` for plain words.
- * A query with a syntax error is a 400 with the error position in `details`.
+ * Operators or upper-case keywords make it a query, and a syntax error is a 400 with the error position in
+ * `details`. Lower-case keywords make it a query only when it parses; otherwise it is plain words ("bug in login").
  */
 export function parseSearch(q: string): { ast: QueryAst } | { text: string } {
-	if (!looksLikeQuery(q)) return { text: q };
+	const sure = looksLikeQuery(q);
+	if (!sure && !LOOSE_QUERY.test(q)) return { text: q };
 	const r = parseQuery(q);
-	if (!r.ok) throw new HttpError(400, 'invalid_query', r.error.message, undefined, { start: r.error.start, end: r.error.end });
-	return { ast: r.ast };
+	if (r.ok) return { ast: r.ast };
+	if (!sure) return { text: q };
+	throw new HttpError(400, 'invalid_query', r.error.message, undefined, { start: r.error.start, end: r.error.end });
 }
 const FIELD_NAMES = { status: 'status', priority: 'priority', sprint: 'sprint', points: 'story points', due: 'due date' } as const;
 
@@ -337,6 +343,8 @@ implement('GET /search', async (c, { query, session }) => {
 	const byProject = new Map(rows.map((r, i) => [r.project_node_id, { row: r, repos: repoRows[i]! }]));
 	// Query syntax: push what GitHub search can express, filter the rest after fetching.
 	const parsed = parseSearch(query.q);
+	// Extra reads only for what the query names (queryNeeds): none for a query without these pieces.
+	const needs = 'ast' in parsed ? queryNeeds(parsed.ast) : { history: false, links: false, linkTypes: false, votes: false, versions: false, sprints: false };
 	const groups: string[][] = [];
 	for (let i = 0; i < repoNames.length; i += REPOS_PER_SEARCH) groups.push(repoNames.slice(i, i + REPOS_PER_SEARCH));
 	let { group, after } = decodeSearchCursor(query.cursor);
@@ -392,7 +400,8 @@ implement('GET /search', async (c, { query, session }) => {
 				...item,
 				statusId: nameOf(item.statusId)?.name ?? item.statusId,
 				priorityId: nameOf(item.priorityId)?.name ?? item.priorityId,
-				sprintId: nameOf(item.sprintId)?.title ?? item.sprintId
+				// With sprint states (sprint functions) the evaluator knows each sprint's id and title, so keep the id.
+				sprintId: needs.sprints ? item.sprintId : (nameOf(item.sprintId)?.title ?? item.sprintId)
 			});
 		}
 	}
@@ -409,8 +418,6 @@ implement('GET /search', async (c, { query, session }) => {
 	for (const r of results) r.item.watching = watched.has(r.item.id);
 	for (const n of named) n.watching = watched.has(n.id);
 	const textById = new Map(d.search.nodes.map((n) => [n.id, { body: n.body ?? '', comments: (n.comments?.nodes ?? []).map((x) => x.body).join('\n') }]));
-	// Extra reads only for what the query names (queryNeeds): none for a query without these pieces.
-	const needs = 'ast' in parsed ? queryNeeds(parsed.ast) : { history: false, links: false, linkTypes: false, votes: false, versions: false };
 	// WAS, CHANGED and updatedBy(): the hits' last 100 timeline events, in batches of REPORT_BATCH (a search page
 	// has at most 50 hits, so one GraphQL call).
 	let historyById: Map<string, HistoryEvent[]> | null = null;
@@ -440,6 +447,23 @@ implement('GET /search', async (c, { query, session }) => {
 		versions = v.versions;
 		if (v.partial) partial = true;
 	}
+	// Sprint functions: the sprint field and README config of the hits' Projects (one GraphQL call per 10 Projects).
+	let sprintList: NonNullable<QueryContext['sprints']> | null = null;
+	if (needs.sprints && results.length) {
+		sprintList = [];
+		const pids = [...new Set(results.map((r) => rows.find((x) => x.id === r.spaceId)?.project_node_id).filter((x): x is string => !!x))];
+		for (let i = 0; i < pids.length; i += 10) {
+			const d = await gh(session).graphql<{ nodes: (GhProject | null)[] }>(DOCS.SearchSprints, { ids: pids.slice(i, i + 10) }, { allowPartial: true });
+			for (const p of d.nodes ?? []) {
+				if (!p?.id) continue;
+				try {
+					sprintList.push(...sprints({ project: p, config: decodeConfig(p.readme) }).map((x) => ({ id: x.id, title: x.title, state: x.state, startDate: x.startDate })));
+				} catch {
+					partial = true; // a README the app cannot read: its sprints stay unknown
+				}
+			}
+		}
+	}
 	let out = results;
 	if (split && 'ast' in parsed) {
 		try {
@@ -450,6 +474,7 @@ implement('GET /search', async (c, { query, session }) => {
 					? { links: (id: string) => linkInfo!.get(id)?.links ?? [], votes: (id: string) => linkInfo!.get(id)?.votes ?? 0, linkTypes: (id: string) => linkInfo!.get(id)?.types ?? [] }
 					: {}),
 				...(versions ? { versions } : {}),
+				...(sprintList ? { sprints: sprintList } : {}),
 				descriptions: (it) => textById.get(it.id)?.body ?? '',
 				comments: (it) => textById.get(it.id)?.comments ?? ''
 			});

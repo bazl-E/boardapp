@@ -41,18 +41,25 @@ export interface QueryContext {
 	linkTypes?: (itemId: string) => string[];
 	/** Fix versions (milestones) for releasedVersions() and the other version functions; `spaceKey` lets them take a space. */
 	versions?: { title: string; state: 'open' | 'closed'; dueOn?: string | null; spaceKey?: string }[];
+	/**
+	 * Sprints with their state, for openSprints(), futureSprints() and closedSprints() when no `space` is given
+	 * (cross-space search reads them from the hits' Projects). Names are not checked against this list.
+	 */
+	sprints?: { id: string; title: string; state: 'future' | 'active' | 'closed'; startDate?: string }[];
 }
 
 /**
  * The extra data a query needs from the caller: item history (WAS, CHANGED, updatedBy()), links (`linked`,
- * `linkType`), votes, and the version list (version functions). Callers fetch only what is named.
+ * `linkType`), votes, the version list (version functions) and sprint states (sprint functions, when no space
+ * is given). Callers fetch only what is named.
  */
-export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; linkTypes: boolean; votes: boolean; versions: boolean } {
-	const out = { history: false, links: false, linkTypes: false, votes: false, versions: false };
+export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; linkTypes: boolean; votes: boolean; versions: boolean; sprints: boolean } {
+	const out = { history: false, links: false, linkTypes: false, votes: false, versions: false, sprints: false };
 	const seeValue = (v: ValueNode) => {
 		if (v.kind !== 'func') return;
 		if (v.name === 'updatedBy') out.history = true;
 		if (/Version/.test(v.name)) out.versions = true;
+		if (/Sprints$/.test(v.name)) out.sprints = true;
 	};
 	const seeField = (name: string) => {
 		if (name === 'linked') out.links = true;
@@ -204,7 +211,8 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	const spaces = !ctx.space ? [] : Array.isArray(ctx.space) ? ctx.space : [ctx.space];
 	const statuses = spaces.flatMap((s) => s.statuses);
 	const priorities = spaces.flatMap((s) => s.priorities);
-	const sprints = spaces.flatMap((s) => s.sprints);
+	const spaceSprints = spaces.flatMap((s) => s.sprints);
+	const sprints: { id: string; title: string; state: 'future' | 'active' | 'closed'; startDate?: string }[] = [...spaceSprints, ...(ctx.sprints ?? [])];
 	const statusById = new Map(statuses.map((s) => [s.id, s]));
 	const priorityById = new Map(priorities.map((p) => [p.id, p]));
 	const sprintById = new Map(sprints.map((s) => [s.id, s]));
@@ -403,7 +411,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 		}
 		if (field.name === 'status') checkName(v, statuses, 'status', 'Statuses');
 		if (field.name === 'priority') checkName(v, priorities, 'priority', 'Priorities');
-		if (field.name === 'sprint') checkName(v, sprints.map((s) => ({ id: s.id, name: s.title })), 'sprint', 'Sprints');
+		if (field.name === 'sprint') checkName(v, spaceSprints.map((s) => ({ id: s.id, name: s.title })), 'sprint', 'Sprints');
 		if (field.name === 'statusCategory') {
 			const c = normCat(v.text);
 			if (!['todo', 'inprogress', 'done'].includes(c))
@@ -622,7 +630,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 				return lc(it.title);
 			case 'sprint': {
 				const s = it.sprintId ? sprintById.get(it.sprintId) : undefined;
-				return s ? s.startDate : null;
+				return s?.startDate ?? null;
 			}
 			default:
 				return tokens(f, it).at(-1) ?? null;

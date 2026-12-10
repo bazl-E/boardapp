@@ -76,7 +76,7 @@ export const FIELDS: FieldDef[] = [
 	{ name: 'flagged', aliases: ['flag'], kind: 'bool', description: 'true or false', orderable: true },
 	{ name: 'watcher', aliases: ['watchers'], kind: 'user', description: 'Watching person', orderable: false },
 	{ name: 'storyPoints', aliases: ['points', 'storypoint', 'estimate'], kind: 'number', description: 'Story points', orderable: true },
-	{ name: 'key', aliases: ['issuekey', 'id'], kind: 'eq', description: 'Item key like APP-12', orderable: true },
+	{ name: 'key', aliases: ['issuekey', 'issue', 'id'], kind: 'eq', description: 'Item key like APP-12', orderable: true },
 	{ name: 'number', aliases: ['issuenumber'], kind: 'number', description: 'Issue number', orderable: true },
 	{ name: 'rank', aliases: [], kind: 'order', description: 'Board order (ORDER BY only)', orderable: true },
 	{ name: 'linked', aliases: ['issuelink', 'links'], kind: 'eq', description: 'Linked item (blocks or is blocked by), key', orderable: false },

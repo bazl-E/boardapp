@@ -152,6 +152,15 @@ ${ISSUE_F}${VALUES_F}`,
     nodes { ...ValuesF content { __typename ... on Issue { ...IssueF } } } } } }
 }
 ${ISSUE_F}${VALUES_F}`,
+	/** Archived items only: `items` leaves them out unless archivedStates asks for them (GitHub's default is NOT_ARCHIVED). */
+	ArchivedItems: `query ArchivedItems($pid: ID!, $after: String) {
+  node(id: $pid) { ... on ProjectV2 { items(first: 100, after: $after, archivedStates: [ARCHIVED]) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ...ValuesF content { __typename ... on Issue { ...IssueF } } } } } }
+}
+${ISSUE_F}${VALUES_F}`,
+	/** Search with openSprints(), futureSprints() or closedSprints(): the hits' Projects (sprint field and README config) for sprint states. */
+	SearchSprints: `query SearchSprints($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2 { ...ProjectF } } }\n${PROJECT_F}`,
 	AddToProject: `mutation AddToProject($pid: ID!, $cid: ID!) { addProjectV2ItemById(input: { projectId: $pid, contentId: $cid }) { item { id } } }`,
 	RemoveFromProject: `mutation RemoveFromProject($pid: ID!, $item: ID!) { deleteProjectV2Item(input: { projectId: $pid, itemId: $item }) { deletedItemId } }`,
 	ItemDetail: `query ItemDetail($id: ID!) { node(id: $id) { ... on Issue {

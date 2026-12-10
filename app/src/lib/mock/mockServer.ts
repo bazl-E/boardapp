@@ -785,7 +785,10 @@ export class MockServer {
 			const raw = (query.q ?? '').trim();
 			const q = raw.toLowerCase();
 			// Query syntax goes through the shared query language (as the Worker post-filters); plain words match title or key.
-			const isQuery = /[=~<>]|!=|\b(AND|OR|NOT|IN|IS|ORDER\s+BY)\b/.test(raw);
+			// Like the Worker's parseSearch: operators or upper-case keywords are surely a query; lower-case keywords
+			// only when the text parses ("type in (Bug, Task)" is a query, "crash in login page" is words).
+			const sure = /[=~<>]|!=|\b(AND|OR|NOT|IN|IS|ORDER\s+BY)\b/.test(raw);
+			const isQuery = sure || (/\b(and|or|not|in|is|was|changed|order\s+by)\b/i.test(raw) && parseQuery(raw).ok);
 			const results: { spaceId: string; spaceKey: string; item: Item }[] = [];
 			const all: { s: SpaceState; it: Item }[] = [];
 			for (const s of this.spaces.values()) for (const it of s.items) all.push({ s, it: { ...this.toItem(s, it, true), createdAt: it.createdAt, author: it.author } as Item });

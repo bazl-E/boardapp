@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { looksLikeQuery } from '../src/handlers/live';
-import { issue, PID, seedSpace } from './fixtures';
+import { looksLikeQuery, parseSearch } from '../src/handlers/live';
+import { config, issue, PID, project, seedSpace } from './fixtures';
 import { call, mockGitHub, signIn, type GqlCall } from './helpers';
 import { env } from 'cloudflare:test';
 
@@ -24,6 +24,60 @@ describe('search with the query language', () => {
 		expect(looksLikeQuery('login page crash')).toBe(false);
 		expect(looksLikeQuery('status = Done')).toBe(true);
 		expect(looksLikeQuery('text ~ login')).toBe(true);
+	});
+
+	it('lower-case keywords are query syntax when they parse, plain words otherwise (found on real GitHub)', () => {
+		expect('ast' in parseSearch('type in (Bug, Task)')).toBe(true);
+		expect('ast' in parseSearch('priority in (High, Medium)')).toBe(true);
+		expect('ast' in parseSearch('sprint in openSprints()')).toBe(true);
+		expect('ast' in parseSearch('issue in updatedBy("alice")')).toBe(true);
+		expect('ast' in parseSearch('status changed')).toBe(true);
+		expect(parseSearch('crash in login page')).toEqual({ text: 'crash in login page' });
+		expect(parseSearch('this is broken')).toEqual({ text: 'this is broken' });
+		expect(() => parseSearch('status = ')).toThrow();
+	});
+
+	it('sprint in openSprints() reads sprint states from the hits\' Projects', async () => {
+		const { cookie, userId } = await signIn();
+		const sid = await seedSpace(userId);
+		const row = await env.DB.prepare('select project_node_id from spaces where id = ?1').bind(sid).first<{ project_node_id: string }>();
+		const pid = row!.project_node_id;
+		const iterations = [
+			{ id: 'it_1', title: 'Sprint 1', startDate: '2026-11-23', duration: 14 },
+			{ id: 'it_2', title: 'Sprint 2', startDate: '2026-12-07', duration: 14 }
+		];
+		const withSprint = (n: number, it: (typeof iterations)[number]) => {
+			const h = hit(n, null);
+			return {
+				...h,
+				projectItems: {
+					nodes: h.projectItems.nodes.map((x) => ({
+						...x,
+						project: { id: pid },
+						fieldValues: { nodes: [{ __typename: 'ProjectV2ItemFieldIterationValue', iterationId: it.id, title: it.title, field: { id: 'F_sprint', name: 'Sprint' } }] }
+					}))
+				}
+			};
+		};
+		const cfg = config({ sprints: { it_1: { state: 'closed', goal: null, completedAt: '2026-12-06T10:00:00Z' }, it_2: { state: 'active', goal: null, completedAt: null } } });
+		const search = async (q: string) => {
+			const gh = mockGitHub()
+				.graphql('Projects', (c) => ({ nodes: ((c as GqlCall).variables.ids as string[]).map((id) => ({ id })) }))
+				.graphql('ReposById', (c) => ({ nodes: ((c as GqlCall).variables.ids as string[]).map((id) => ({ id, nameWithOwner: 'acme/web' })) }))
+				.graphql('Search', { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [withSprint(1, iterations[0]!), withSprint(2, iterations[1]!)] } })
+				.graphql('SearchSprints', { nodes: [{ ...project({ config: cfg, iterations }), id: pid }] });
+			const res = await call(`/api/search?q=${encodeURIComponent(q)}`, { cookie });
+			expect(res.status).toBe(200);
+			const keys = ((await res.json()) as { results: { item: { key: string } }[] }).results.map((r) => r.item.key);
+			const calls = gh.gqlCalls('SearchSprints').length;
+			vi.unstubAllGlobals();
+			return { keys, calls };
+		};
+		expect(await search('sprint in openSprints()')).toEqual({ keys: ['APP-2'], calls: 1 });
+		expect(await search('sprint in closedSprints()')).toEqual({ keys: ['APP-1'], calls: 1 });
+		// Names still match with sprint states loaded, and a query without sprint functions reads no Projects.
+		expect(await search('sprint in openSprints() OR sprint = "Sprint 1"')).toEqual({ keys: ['APP-1', 'APP-2'], calls: 1 });
+		expect(await search('sprint = "Sprint 1"')).toEqual({ keys: ['APP-1'], calls: 0 });
 	});
 
 	it('pushes assignee to GitHub search and filters status by name after fetching', async () => {

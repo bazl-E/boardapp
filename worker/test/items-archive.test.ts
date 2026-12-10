@@ -25,9 +25,12 @@ describe('archive', () => {
 		const b = issue(2);
 		b.projectItems.nodes[0]!.isArchived = true;
 		const page = itemsPage([a, b]);
-		mockGitHub().graphql('Space', { project: project(), issues: [] }).graphql('Items', page);
+		const gh = mockGitHub().graphql('Space', { project: project(), issues: [] }).graphql('ArchivedItems', page);
 		const res = await call(`/api/spaces/${sid}/archived`, { cookie });
 		expect(res.status).toBe(200);
 		expect(((await res.json()) as { items: { key: string }[] }).items.map((x) => x.key)).toEqual(['APP-2']);
+		// GitHub's `items` leaves archived items out by default (found on real GitHub): the query must ask for them.
+		expect(gh.gqlCalls('ArchivedItems')[0]!.query).toContain('archivedStates: [ARCHIVED]');
+		expect(gh.gqlCalls('Items')).toHaveLength(0);
 	});
 });
