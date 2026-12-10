@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -8,8 +9,16 @@ import { defineConfig, devices } from '@playwright/test';
  * Every test gets a fresh browser context, so a fresh sessionStorage, so a fresh copy of the seed.
  */
 const DEV = process.env.E2E_DEV === '1';
-// E2E_PORT lets parallel worktrees test at the same time on their own ports.
-const PORT = Number(process.env.E2E_PORT) || (DEV ? 5174 : 4174);
+// E2E_PORT (or a port number in the gitignored file e2e/.port) lets parallel worktrees test at the same time on
+// their own ports.
+function portFile(): number {
+	try {
+		return Number(readFileSync(new URL('./e2e/.port', import.meta.url), 'utf8').trim()) || 0;
+	} catch {
+		return 0;
+	}
+}
+const PORT = Number(process.env.E2E_PORT) || portFile() || (DEV ? 5174 : 4174);
 
 export default defineConfig({
 	testDir: './e2e',
