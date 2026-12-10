@@ -2,12 +2,13 @@
 // (order, hidden, optional tabs added, the tab the space opens on, and renamed tabs).
 import type { SpaceConfig } from '@boardapp/shared';
 
-export const TAB_IDS = ['backlog', 'board', 'list', 'releases', 'components', 'archived', 'attachments'] as const;
+export const TAB_IDS = ['summary', 'backlog', 'board', 'list', 'releases', 'components', 'archived', 'attachments'] as const;
 export type TabId = (typeof TAB_IDS)[number];
 /** Tabs a space shows only after an admin adds them. */
 export const OPTIONAL_TABS: readonly TabId[] = ['archived', 'attachments'];
 
 export const TAB_LABELS: Record<TabId, string> = {
+	summary: 'Summary',
 	backlog: 'Backlog',
 	board: 'Board',
 	list: 'List',
@@ -38,13 +39,17 @@ export function availableTabs(cfg: SpaceConfig | undefined): TabId[] {
 	});
 }
 
-/** Visible tabs in display order: the saved order first, then any tab the saved order does not name. The board is never hidden. */
+/**
+ * Visible tabs in display order: the saved order first, then any tab the saved order does not name. Summary comes
+ * first while the saved order does not name it (spaces saved before it existed). The board is never hidden.
+ */
 export function visibleTabs(cfg: SpaceConfig | undefined): TabId[] {
 	const avail = availableTabs(cfg);
 	const hidden = new Set(cfg?.tabs?.hidden ?? []);
 	const order = cfg?.tabs?.order ?? [];
 	const rank = (t: TabId) => {
 		const i = order.indexOf(t);
+		if (i === -1 && t === 'summary') return -1;
 		return i === -1 ? order.length + TAB_IDS.indexOf(t) : i;
 	};
 	return avail.filter((t) => t === 'board' || !hidden.has(t)).sort((a, b) => rank(a) - rank(b));

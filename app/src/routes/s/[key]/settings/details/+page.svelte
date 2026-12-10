@@ -56,7 +56,9 @@
 		color = c.color ?? 'blue';
 		features = { ...(c.features ?? {}) };
 		const saved = (c.tabs?.order ?? []).filter((t): t is TabId => (TAB_IDS as readonly string[]).includes(t));
-		order = [...saved, ...TAB_IDS.filter((t) => !saved.includes(t))];
+		// Summary leads while the saved order does not name it (as visibleTabs shows it).
+		const lead: TabId[] = saved.includes('summary') ? [] : ['summary'];
+		order = [...lead, ...saved, ...TAB_IDS.filter((t) => !saved.includes(t) && !lead.includes(t))];
 		hidden = [...(c.tabs?.hidden ?? [])];
 		added = [...(c.tabs?.added ?? [])];
 		defaultTabId = (TAB_IDS as readonly string[]).includes(c.tabs?.default ?? '') ? (c.tabs!.default as TabId) : 'board';

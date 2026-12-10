@@ -12,7 +12,7 @@
 	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
 	import { setTypeIcons } from '#lib/ui/typeIcons.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
-	import { Archive, ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
+	import { Archive, ChartColumn, ChevronsLeft, Gauge, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
 	import Menu from '#lib/ui/Menu.svelte';
 	import { defaultTab, tabLabel, visibleTabs } from '#lib/settings/tabs.js';
 	import { isStarred, starsKey, fetchStars, toggleStar } from '#lib/shell/stars.js';
@@ -114,7 +114,7 @@
 	// Space navigation: horizontal tabs under the space title. Scrum boards call the board "Active sprint".
 	const isKanban = $derived(space.data?.config.boards[0]?.type === 'kanban');
 	// Feature toggles and "Customise tabs" (space details settings) decide which tabs show and their order.
-	const TAB_ICONS = { backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle, archived: Archive, attachments: Paperclip };
+	const TAB_ICONS = { summary: Gauge, backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle, archived: Archive, attachments: Paperclip };
 	const tabs = $derived([
 		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: tabLabel(space.data?.config, t), I: TAB_ICONS[t] })),
 		{ href: `/s/${key}/reports`, label: 'Reports', I: ChartColumn },

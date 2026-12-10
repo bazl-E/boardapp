@@ -78,7 +78,7 @@ describe('space tabs: optional tabs, default tab and names', () => {
 	it('Archived items and Attachments show only once added, and can be hidden like the rest', () => {
 		expect(availableTabs(seedConfig())).not.toContain('archived');
 		const cfg = { ...seedConfig(), tabs: { order: [], hidden: [], added: ['archived', 'attachments'] } };
-		expect(visibleTabs(cfg)).toEqual(['backlog', 'board', 'list', 'releases', 'components', 'archived', 'attachments']);
+		expect(visibleTabs(cfg)).toEqual(['summary', 'backlog', 'board', 'list', 'releases', 'components', 'archived', 'attachments']);
 		expect(visibleTabs({ ...cfg, tabs: { ...cfg.tabs, hidden: ['archived'] } })).not.toContain('archived');
 	});
 	it('the default tab must be visible, else the board', () => {
