@@ -2,6 +2,8 @@
 
 Date: 2026-12-09 (security hardening worker). Reads [architecture.md](architecture.md) (principles 3 and 4), [review.md](review.md) (REV-01 to REV-33, all fixed or tracked there) and the code in `worker/src`.
 
+**Full audit before open-sourcing (2026-12-10): [security-audit.md](security-audit.md)** (threat model, 28 findings, fixes with tests, decisions for the owner).
+
 The rule everything below serves: **every GitHub call uses the signed-in person's own token, and that token never leaves the Worker.** The one place that cannot have a signed-in person (webhook automation) only acts for someone who said yes, in their name, visibly.
 
 ## 1. How tokens are stored
@@ -25,7 +27,7 @@ The browser never sees a GitHub token: `/me` returns the user, scopes and orgs o
 
 ### Requests
 - **CSRF:** every mutating API route needs `X-Boardapp: 1` (a custom header a cross-site form or image cannot send), plus SameSite=Lax cookies. Only the signed webhook is exempt.
-- **Input:** every route validates params, query and body with the shared zod contract before the handler runs. SQL uses bound parameters only; GraphQL values go in variables only.
+- **Input:** every route validates params, query and body with the shared zod contract before the handler runs. JSON bodies over 1 MB get 413 before parsing (SA-13). SQL uses bound parameters only; GraphQL values go in variables only.
 - **Rate limits** (`worker/src/ratelimit.ts`): 120 requests a minute per session, 60 a minute per IP without a session, 20 a minute per IP on `/auth/login` and `/auth/callback`. Over the limit: HTTP 429 `too_many_requests` with `Retry-After` and `retryAfter`. The bulk runner already waits and retries on 429; other queries show one friendly toast ("That was a lot of requests in a short time...") at most every 15 seconds. Signed webhook deliveries and `/health` are not limited.
   - Where the counts live: a D1 write or a Durable Object call per request would spend the free plan's D1 write and DO request budgets as fast as the Worker request budget itself, so the Worker uses Cloudflare's **Workers Rate Limiting** bindings when they are configured (free, counted per Cloudflare location) and otherwise counts in each isolate's memory (fixed one-minute windows, bounded map). The memory fallback stops a runaway script on one isolate, but is not a global guarantee. To turn on the bindings, add this to `wrangler.jsonc` (top level and `env.production`), no code change needed:
     ```jsonc
@@ -55,6 +57,7 @@ Before this round, webhook automation acted with the space creator's most recent
 - Turning it off: the consenting person or any space admin (`DELETE /spaces/:sid/automation/actor`).
 
 ### Webhooks
+- Unsigned deliveries and bodies over 25 MB are refused before the body is read (SA-13).
 - HMAC-SHA-256 signature over the raw body with `WEBHOOK_SECRET`, compared in constant time; unknown or tampered deliveries get 401 and make no GitHub call. Deliveries are de-duplicated by `X-GitHub-Delivery` (recorded only after routing worked, REV-29).
 
 ### Attachments
