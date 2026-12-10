@@ -148,7 +148,8 @@ test.describe('Collapse, board query, cards, copy settings (47, 48, 44, 49)', ()
 		await page.goto(`/s/${SPACE}/board`);
 		await expect(card(page, 'APP-7')).toBeVisible();
 		await expect(card(page, 'APP-8')).toHaveCount(0);
-		await expect(card(page, 'APP-7').locator('[data-card-extras]')).toContainText('Sprint: APP Sprint 1');
+		// The card's visible content sits next to its link, inside the card box (the link's parent).
+		await expect(card(page, 'APP-7').locator('..').locator('[data-card-extras]')).toContainText('Sprint: APP Sprint 1');
 		await expect(card(page, 'APP-7')).toHaveAttribute('data-stripe', /^#/);
 	});
 

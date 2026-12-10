@@ -24,7 +24,8 @@
 		{ id: 'sprints', label: 'Sprints', hint: 'Time-boxed iterations on scrum boards.' },
 		{ id: 'estimation', label: 'Estimation', hint: 'Story points on items, cards and sprint totals.' },
 		{ id: 'releases', label: 'Releases', hint: 'Fix versions (GitHub milestones).' },
-		{ id: 'components', label: 'Components', hint: 'Group work by part of the product.' }
+		{ id: 'components', label: 'Components', hint: 'Group work by part of the product.' },
+		{ id: 'standups', label: 'Stand-ups', hint: 'A Stand-up button on the board that walks through the team one person at a time. Off unless turned on.' }
 	] as const;
 	type Features = NonNullable<SpaceConfig['features']>;
 
@@ -74,7 +75,8 @@
 	});
 	const keyOk = $derived(/^[A-Z][A-Z0-9]{1,9}$/.test(key));
 	const problems = $derived([...(name.trim() ? [] : ['The space needs a name.']), ...(keyOk ? [] : ['The key is 2 to 10 capital letters or digits, starting with a letter.'])]);
-	const on = (f: keyof Features) => features[f] !== false;
+	// Stand-ups are off unless turned on; the other features are on unless turned off.
+	const on = (f: keyof Features) => (f === 'standups' ? features[f] === true : features[f] !== false);
 	function toggleFeature(f: keyof Features) {
 		features = { ...features, [f]: !on(f) };
 		touch();

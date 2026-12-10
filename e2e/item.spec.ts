@@ -86,7 +86,7 @@ test.describe('F06/F09/F10 work item panel', () => {
 		await p.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(p.getByText('1 of 4 done')).toBeVisible();
 		await expect(p.getByText('Write the filter tests')).toBeVisible();
-		await expect(card(page, 'APP-12')).toContainText('1/4');
+		await expect(card(page, 'APP-12').locator('..')).toContainText('1/4'); // the card box around the link
 		const it = await mockItem(page, 'APP-26');
 		expect([it.type, it.parentId, it.sprintId]).toEqual(['Subtask', 'I_12', 'it_1']);
 	});

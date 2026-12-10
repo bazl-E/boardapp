@@ -128,9 +128,10 @@ test.describe('Jira filters', () => {
 			it.labels.push({ name: 'type:Bug', color: 'ff0000' }, { name: 'ux', color: '00ff00' });
 			m.touch(s, it, 'riya-k');
 		});
-		await expect(card(page, 'APP-9').getByText('ux', { exact: true })).toBeVisible();
+		// Card text sits in the card box next to the link (the link's parent).
+		await expect(card(page, 'APP-9').locator('..').getByText('ux', { exact: true })).toBeVisible();
 		for (const k of ['APP-4', 'APP-7', 'APP-9']) {
-			const c = card(page, k);
+			const c = card(page, k).locator('..');
 			await expect(c.getByText(/^(flagged|component:|type:)/)).toHaveCount(0);
 		}
 		const m = await filterMenu(page);

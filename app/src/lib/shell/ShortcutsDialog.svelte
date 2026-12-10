@@ -23,6 +23,7 @@
 		['e', 'Edit story points of the selected item (board and backlog)'],
 		['n', 'First item of the next column or sprint'],
 		['p', 'First item of the previous column or sprint (when no item is open)'],
+		['-', 'Collapse or expand all swimlanes on the board'],
 		['?', 'Show this list'],
 		['Ctrl K', 'Command palette (Cmd K on a Mac)'],
 		['Esc', 'Close the panel or dialog']

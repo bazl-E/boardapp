@@ -213,6 +213,7 @@ test.describe('space templates', () => {
 		await page.getByRole('radio', { name: /Bug tracking/ }).click();
 		await page.getByRole('button', { name: 'Create space' }).click();
 		await expect(page).toHaveURL(/\/s\/BUGS\/board$/, { timeout: 15_000 });
-		for (const col of ['New', 'Triaged', 'Fixing', 'Verifying', 'Closed']) await expect(page.getByRole('button', { name: `Collapse ${col}`, exact: true })).toBeVisible();
+		// The template groups by priority, so the columns show as lane headings (no per-column collapse button).
+		for (const col of ['New', 'Triaged', 'Fixing', 'Verifying', 'Closed']) await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${col} ,`) })).toBeVisible();
 	});
 });

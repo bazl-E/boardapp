@@ -127,6 +127,23 @@ export type BoardColumn = z.infer<typeof BoardColumn>;
 export const CustomFilter = z.object({ id: z.string(), name: z.string(), query: z.string(), description: z.string().optional() });
 export type CustomFilter = z.infer<typeof CustomFilter>;
 
+/** Default card fields a board can hide (View settings). */
+export const CARD_DEFAULT_FIELDS = ['labels', 'epic', 'due', 'subtasks', 'points', 'priority', 'assignee'] as const;
+export const BoardView = z.object({
+	/** fixed: every column has the same width; flex: columns share the board width. */
+	columnSize: z.enum(['fixed', 'flex']).optional(),
+	/** column: each column scrolls on its own; board: the whole board scrolls. */
+	scroll: z.enum(['column', 'board']).optional(),
+	hide: z.array(z.enum(CARD_DEFAULT_FIELDS)).max(CARD_DEFAULT_FIELDS.length).optional(),
+	/** Filter part of the board URL (`a=me&type=Bug`), applied when the board opens without filters. */
+	filter: z.string().max(1000).optional(),
+	/** Swimlane grouping (a board LaneMode). */
+	lanes: z.string().max(20).optional(),
+	/** Collapsed column names. */
+	collapsed: z.array(z.string().max(80)).max(30).optional()
+});
+export type BoardView = z.infer<typeof BoardView>;
+
 export const Board = z.object({
 	id: z.string(),
 	name: z.string(),
@@ -134,7 +151,7 @@ export const Board = z.object({
 	filter: z.string(),
 	columns: z.array(BoardColumn),
 	swimlanes: z.object({
-		by: z.enum(['none', 'assignee', 'epic', 'priority', 'query', 'subtask']),
+		by: z.enum(['none', 'assignee', 'epic', 'priority', 'query', 'subtask', 'type', 'label']),
 		queries: z.array(z.object({ name: z.string(), query: z.string() })).optional()
 	}),
 	customFilters: z.array(CustomFilter),
@@ -154,7 +171,9 @@ export const Board = z.object({
 	/** The first image attachment shows as a cover on the card (off when absent). */
 	cardCovers: z.boolean().optional(),
 	/** The saved filter the board query was taken from (display only: `filter` holds the query itself). */
-	filterSource: z.object({ id: z.string(), name: z.string() }).nullable().optional()
+	filterSource: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+	/** The board's shared view (admins save it from the board): layout options and the starting filters, grouping and collapsed columns. */
+	view: BoardView.optional()
 });
 export type Board = z.infer<typeof Board>;
 
@@ -294,8 +313,8 @@ export const SpaceConfig = z.object({
 	/** Space details screen (optional, older configs have none). */
 	description: z.string().max(500).optional(),
 	color: z.string().max(20).optional(),
-	/** Agile feature toggles; a missing key means on. Off hides the matching tab. */
-	features: z.object({ backlog: z.boolean(), sprints: z.boolean(), estimation: z.boolean(), releases: z.boolean(), components: z.boolean() }).partial().optional(),
+	/** Agile feature toggles; a missing key means on (except `standups`, off unless true). Off hides the matching tab. */
+	features: z.object({ backlog: z.boolean(), sprints: z.boolean(), estimation: z.boolean(), releases: z.boolean(), components: z.boolean(), standups: z.boolean() }).partial().optional(),
 	/**
 	 * Space tabs by id (backlog, board, list, releases, components, and the optional archived and attachments):
 	 * order, hidden tabs, optional tabs added to the space, the tab the space opens on, and renamed tab labels.

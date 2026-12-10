@@ -22,6 +22,7 @@ import {
 	WorkType
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
+import { COVER_COLORS, COVER_GRADIENTS } from './cover';
 import { CustomField, IsoDateTime } from './domain';
 import { reportRouteShapes } from './reports/history';
 import { dashboardRouteShapes } from './reports/dashboards';
@@ -87,6 +88,12 @@ export const FieldName = z.enum(['status', 'priority', 'sprint', 'points', 'due'
 export type FieldName = z.infer<typeof FieldName>;
 
 /** One field write. `value` null clears the field. */
+export const CoverChoiceSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('image'), id: z.string().max(200) }),
+	z.object({ kind: z.literal('color'), color: z.enum([...COVER_COLORS, ...COVER_GRADIENTS]) }),
+	z.object({ kind: z.literal('none') })
+]);
+
 export const FieldWrite = z.discriminatedUnion('field', [
 	z.object({ field: z.literal('status'), value: z.string().nullable() }),
 	z.object({ field: z.literal('priority'), value: z.string().nullable() }),
@@ -323,7 +330,8 @@ export const routes = {
 	// Raw body (the file bytes) or multipart/form-data with a `file` field; `name` is required for a raw body.
 	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).
 	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: UploadedAttachment }),
-	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
+	/** `cover`: the card cover picked for the item (hidden marker in the issue body, shared/src/cover.ts); null when none was picked. */
+	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment), cover: CoverChoiceSchema.nullable().optional() }) }),
 	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
 	'GET /items/:iid/development': r({ params: Iid, response: Development }),
 	// GitHub Project fields the space did not create (text, number, date, single select, iteration).
