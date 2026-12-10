@@ -825,7 +825,8 @@ implement('POST /batch', async (c, { body, session }) => {
 	}
 	itemsHint(c, s.row.id, session, [...new Set([...changed, ...moved.map((m) => m.oldId)])]);
 	for (const sid of new Set(moved.map((m) => m.toSid))) itemsHint(c, sid, session, moved.filter((m) => m.toSid === sid).map((m) => m.newId));
-	notifyBatch(c, s, body.ops.filter((_, i) => results[i]!.ok));
+	// "Send notifications" off (bulk change): skip our in-app, push and email notices; GitHub's own still go out.
+	if (body.notify !== false) notifyBatch(c, s, body.ops.filter((_, i) => results[i]!.ok));
 	return retryAfter !== undefined ? { results, retryAfter } : { results };
 });
 

@@ -3,6 +3,7 @@ import { appUrl, layout, localParts, mailStatus, MAX_PER_RUN, MAX_PER_USER_HOUR,
 import { callRoute } from './mcp/server';
 import { loadSessionById } from './session';
 import { routeFromKey } from '@boardapp/shared/keys';
+import { runSprintAutomation } from './sprint-auto';
 
 /** Cron triggers (wrangler.jsonc). The free plan allows 5; we use 2. */
 export const DAILY_CRON = '0 3 * * *';
@@ -13,12 +14,19 @@ export const MAX_FILTER_RUNS = 5;
 /** Rows listed in a filter email. */
 export const FILTER_ROWS = 50;
 
-/** Hourly: daily digests that are due, then filter subscriptions, sharing one send budget (subrequests). */
-export async function hourly(env: Env, now = Date.now(), ctx?: ExecutionContext): Promise<{ digests: number; filters: number }> {
+/**
+ * Hourly: automatic sprint start and complete (as each space's automation account, sprint-auto.ts), then daily
+ * digests that are due, then filter subscriptions, sharing one send budget (subrequests).
+ */
+export async function hourly(env: Env, now = Date.now(), ctx?: ExecutionContext): Promise<{ digests: number; filters: number; sprints: number }> {
+	const sprints = await runSprintAutomation(env, now, ctx).catch((e) => {
+		console.warn('sprint automation failed', String(e));
+		return 0;
+	});
 	const d = await runDigests(env, now, MAX_PER_RUN);
-	if (d.limited) return { digests: d.sent, filters: 0 };
+	if (d.limited) return { digests: d.sent, filters: 0, sprints };
 	const f = await runFilterSubscriptions(env, now, ctx);
-	return { digests: d.sent, filters: f };
+	return { digests: d.sent, filters: f, sprints };
 }
 
 export interface SubDueRow {
