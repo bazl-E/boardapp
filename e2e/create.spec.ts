@@ -125,7 +125,7 @@ test.describe('F08 create a work item', () => {
 		const order = await d.locator('.field-label').allInnerTexts();
 		const names = order.map((t) => t.replace(/\s*\*$/, '').replace(' (required)', '').trim());
 		expect(names.slice(0, 5)).toEqual(['Space', 'Work type', 'Status', 'Summary', 'Description']);
-		expect(names.slice(5)).toEqual(['Attachments', 'Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions']);
+		expect(names.slice(5)).toEqual(['Attachments', 'Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions', 'Linked items']);
 		await d.getByLabel('Work type').selectOption('Bug');
 		await expect(d.getByLabel('Environment')).toBeVisible();
 		await d.getByLabel('Summary (required)').fill('Board scrolls to the top after a drag');
