@@ -1,13 +1,14 @@
-<!-- A card's cover image: asks for the item's attachments only once the card is near the viewport. -->
+<!-- A card's cover (picked image, colour or gradient, else the first image): asks for the item's attachments only once the card is near the viewport. -->
 <script lang="ts">
 	import { api } from '#lib/api.js';
-	import { cachedCover, loadCover, onCoverForgotten } from './covers';
+	import { cachedCover, loadCover, onCoverForgotten, type CoverView } from './covers';
+	import { COVER_NAMES, coverBackground } from './coverStyle';
 
 	let { iid }: { iid: string } = $props();
 	let el: HTMLSpanElement | undefined = $state();
-	let cover = $state<{ url: string; name: string } | null>(null);
+	let cover = $state<CoverView | null>(null);
 	let failed = $state(false);
-	/** Bumped when this item's cover is forgotten (an upload or delete in the item view), so the card reads it again. */
+	/** Bumped when this item's cover is forgotten (an upload, delete or cover change), so the card reads it again. */
 	let version = $state(0);
 
 	$effect(() => onCoverForgotten((x) => x === iid && ((failed = false), version++)));
@@ -23,7 +24,7 @@
 			(entries) => {
 				if (!entries.some((e) => e.isIntersecting)) return;
 				io.disconnect();
-				void loadCover(id, async (x) => (await api('GET /items/:iid/attachments', { params: { iid: x } })).attachments).then((c) => (cover = c));
+				void loadCover(id, (x) => api('GET /items/:iid/attachments', { params: { iid: x } })).then((c) => (cover = c));
 			},
 			{ rootMargin: '200px' }
 		);
@@ -33,7 +34,9 @@
 </script>
 
 <span bind:this={el} class="block" data-card-cover>
-	{#if cover && !failed}
+	{#if cover && 'color' in cover}
+		<span class="block h-10 w-full rounded-xs" style:background={coverBackground(cover.color)} role="img" aria-label={`Cover: ${COVER_NAMES[cover.color]}`} data-testid="card-cover-color" data-cover={cover.color}></span>
+	{:else if cover && !failed}
 		<img src={cover.url} alt="" loading="lazy" decoding="async" class="block h-28 w-full rounded-xs object-cover" onerror={() => (failed = true)} data-testid="card-cover" />
 	{/if}
 </span>

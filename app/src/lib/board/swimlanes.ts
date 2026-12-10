@@ -208,6 +208,14 @@ export function loadCollapsed(boardKey: string): Set<string> {
 		return new Set();
 	}
 }
+/** Whether this browser remembers collapsed ids for the board (else the board's saved view applies). */
+export function hasCollapsed(boardKey: string): boolean {
+	try {
+		return localStorage.getItem(`boardapp:lanes:${boardKey}`) !== null;
+	} catch {
+		return false;
+	}
+}
 export function saveCollapsed(boardKey: string, ids: Set<string>): void {
 	try {
 		localStorage.setItem(`boardapp:lanes:${boardKey}`, JSON.stringify([...ids]));

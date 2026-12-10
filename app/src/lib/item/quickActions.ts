@@ -119,5 +119,8 @@ export async function removeFromSprint(qc: QueryClient, sid: string, it: Pick<It
 
 /** Copy text and say so (clipboard errors are ignored: some browsers block it). */
 export function copyText(text: string, message: string): Promise<void> {
-	return (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => toast(message)).catch(() => toast('Could not copy: your browser blocked the clipboard', 'error'));
+	return (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(
+		() => void toast(message),
+		() => void toast('Could not copy: your browser blocked the clipboard', 'error')
+	);
 }

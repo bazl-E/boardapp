@@ -20,6 +20,10 @@
 	import { fetchSpace } from '#lib/queries.js';
 	import Modal from '#lib/ui/Modal.svelte';
 	import { DEFAULT_WEEKDAYS, WEEKDAY_NAMES, parseDates } from '@boardapp/shared/reports/workdays';
+	import { putStatuses as writeStatuses, type StatusInput } from '#lib/settings/statuses.js';
+	import { statusTypesText } from '#lib/board/statusTypes.js';
+	import { CARD_FIELD_LABELS, type CardField } from '#lib/board/view.js';
+	import { CARD_DEFAULT_FIELDS } from '@boardapp/shared';
 
 	const ctx = getSpaceCtx();
 	const qctx = $derived(completionContext(ctx.space ? [ctx.space] : [], ctx.items ?? []));
@@ -51,6 +55,7 @@
 	// Card options.
 	let daysInColumn = $state(false);
 	let cardCovers = $state(false);
+	let cardHide = $state<CardField[]>([]);
 	let filterSource = $state<Board['filterSource']>(null);
 	let dirty = $state(false);
 	let saving = $state(false);
@@ -78,6 +83,7 @@
 		wdOff = (wd?.nonWorking ?? []).join('\n');
 		daysInColumn = !!b.daysInColumn;
 		cardCovers = !!b.cardCovers;
+		cardHide = [...(b.view?.hide ?? [])];
 		filterSource = b.filterSource ?? null;
 		dirty = false;
 		loadedRev = space.config.rev;
@@ -174,6 +180,11 @@
 			filterSource: filterSource && boardQuery.trim() ? filterSource : null,
 			card: { fields: cardFields, colorBy, colors: colorQueries.map((c) => ({ query: c.query.trim(), color: c.color })) }
 		};
+		// Hidden default fields are part of the board's saved view (also saved from the board's View menu).
+		const view = { ...(board.view ?? {}), hide: CARD_DEFAULT_FIELDS.filter((f) => cardHide.includes(f)) };
+		if (!view.hide.length) delete (view as { hide?: unknown }).hide;
+		if (Object.keys(view).length) next.view = view;
+		else delete next.view;
 		try {
 			await api('PATCH /spaces/:sid/config', { params: { sid: ctx.sid }, body: { rev: space.config.rev, patch: { boards: [next, ...space.config.boards.slice(1)], ...workingDaysPatch() } } });
 			dirty = false;
@@ -207,25 +218,9 @@
 	let moveTo = $state('');
 	let renaming = $state<Record<string, string>>({});
 
-	async function putStatuses(options: (Omit<StatusOption, 'id'> & { id?: string })[], moves: Record<string, string> = {}) {
+	async function putStatuses(options: StatusInput[], moves: Record<string, string> = {}) {
 		if (!ctx.sid) return false;
-		try {
-			// The Worker moves items in batches; while pendingMoves > 0 the same request must be sent again,
-			// with the previous answer's cursor so the scan goes on past the items it already read (REV-02).
-			let cursor: string | undefined;
-			for (let i = 0; i < 200; i++) {
-				const r = await api('PUT /spaces/:sid/statuses', { params: { sid: ctx.sid }, body: { options, moves, cursor } });
-				if (!r.pendingMoves) break;
-				cursor = r.cursor ?? undefined;
-				toast(`Moving items: ${r.pendingMoves} left…`);
-			}
-			await qc.invalidateQueries({ queryKey: qk.space(ctx.sid) });
-			await qc.invalidateQueries({ queryKey: qk.items(ctx.sid) });
-			return true;
-		} catch (e) {
-			toastError(e, 'Could not change statuses');
-			return false;
-		}
+		return !!(await writeStatuses(qc, ctx.sid, options, moves));
 	}
 	async function createStatus(e: SubmitEvent) {
 		e.preventDefault();
@@ -365,9 +360,13 @@
 							onfinalize={(e) => chipsEvent(ci, e, true)}
 						>
 							{#each c.chips as ch (ch.id)}
-								<div class="flex items-center justify-between rounded-sm bg-raised px-2 py-1 shadow-raised">
-									<StatusLozenge status={statusOf(ch.id)} />
-									<span class="text-xs text-muted">{countIn(ch.id)}</span>
+								{@const used = statusTypesText(space.config, ch.id)}
+								<div class="flex flex-col rounded-sm bg-raised px-2 py-1 shadow-raised">
+									<span class="flex items-center justify-between">
+										<StatusLozenge status={statusOf(ch.id)} />
+										<span class="text-xs text-muted">{countIn(ch.id)}</span>
+									</span>
+									{#if used}<span class="truncate text-xs text-muted" title={`Used by: ${used}`} data-testid="status-types">Used by: {used}</span>{/if}
 								</div>
 							{/each}
 						</div>
@@ -384,10 +383,14 @@
 					onconsider={(e) => unmappedEvent(e, false)}
 					onfinalize={(e) => unmappedEvent(e, true)}
 				>
-					{#each unmapped as ch (ch.id)}
-						<div class="flex w-52 items-center justify-between rounded-sm bg-raised px-2 py-1 shadow-raised">
-							<StatusLozenge status={statusOf(ch.id)} />
-							<span class="text-xs text-muted">{countIn(ch.id)}</span>
+						{#each unmapped as ch (ch.id)}
+						{@const used = statusTypesText(space.config, ch.id)}
+						<div class="flex w-52 flex-col rounded-sm bg-raised px-2 py-1 shadow-raised">
+							<span class="flex items-center justify-between">
+								<StatusLozenge status={statusOf(ch.id)} />
+								<span class="text-xs text-muted">{countIn(ch.id)}</span>
+							</span>
+							{#if used}<span class="truncate text-xs text-muted" title={`Used by: ${used}`} data-testid="status-types">Used by: {used}</span>{/if}
 						</div>
 					{/each}
 				</div>
@@ -523,6 +526,12 @@
 				<label class="flex items-center gap-1.5"><input type="checkbox" checked={cardFields.includes(f.id)} onchange={(e) => { cardFields = e.currentTarget.checked ? [...cardFields, f.id] : cardFields.filter((x) => x !== f.id); changed(); }} />{f.label}</label>
 			{/each}
 		</fieldset>
+		<fieldset class="mb-3 flex flex-wrap gap-4 text-sm" disabled={!admin}>
+			<legend class="mb-1 text-sm font-semibold">Default fields shown</legend>
+			{#each CARD_DEFAULT_FIELDS as f (f)}
+				<label class="flex items-center gap-1.5"><input type="checkbox" checked={!cardHide.includes(f)} onchange={(e) => { cardHide = e.currentTarget.checked ? cardHide.filter((x) => x !== f) : [...cardHide, f]; changed(); }} />{CARD_FIELD_LABELS[f]}</label>
+			{/each}
+		</fieldset>
 		<fieldset class="mb-3 flex flex-col gap-2 text-sm" disabled={!admin}>
 			<legend class="mb-1 text-sm font-semibold">Card extras</legend>
 			<label class="flex items-start gap-2"><input type="checkbox" bind:checked={daysInColumn} onchange={changed} data-testid="opt-days-in-column" />
@@ -554,7 +563,7 @@
 		<p class="mb-3 text-sm text-muted">Split the board into horizontal lanes. People can still pick another grouping from the board for their own view.</p>
 		<fieldset class="mb-3 flex flex-wrap gap-4 text-sm" disabled={!admin}>
 			<legend class="sr-only">Group lanes by</legend>
-			{#each [['none', 'No lanes'], ['assignee', 'Assignee'], ['epic', 'Epic'], ['query', 'Queries']] as [v, l] (v)}
+				{#each [['none', 'No lanes'], ['assignee', 'Assignee'], ['epic', 'Epic'], ['priority', 'Priority'], ['type', 'Work type'], ['label', 'Label'], ['query', 'Queries']] as [v, l] (v)}
 				<label class="flex items-center gap-1.5"><input type="radio" name="laneBy" value={v} checked={laneBy === v} onchange={() => { laneBy = v as Board['swimlanes']['by']; changed(); }} />{l}</label>
 			{/each}
 		</fieldset>

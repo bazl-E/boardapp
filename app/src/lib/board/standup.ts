@@ -1,7 +1,10 @@
 // Row 33: stand-up mode steps through the people on the board one at a time and filters the board to each.
-import type { Item, User } from '@boardapp/shared';
+import type { Item, SpaceConfig, User } from '@boardapp/shared';
 
 export const UNASSIGNED = '__unassigned';
+
+/** Stand-up mode on the board: off unless the space turns it on (Details settings, Features, row 141). */
+export const standupsOn = (cfg: Pick<SpaceConfig, 'features'> | undefined) => cfg?.features?.standups === true;
 
 export interface Speaker {
 	/** Login, or UNASSIGNED. */

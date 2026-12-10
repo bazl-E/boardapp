@@ -1,18 +1,29 @@
-// Card covers: the first image attachment of an item, read when its card scrolls into view
-// (GET /items/:iid/attachments, one GitHub call each), at most MAX_PARALLEL at a time, kept for the session.
+// Card covers: the cover picked for an item (a hidden marker in its body, shared/src/cover.ts: an image attachment,
+// a colour or gradient, or none), else its first image attachment. Read when its card scrolls into view
+// (GET /items/:iid/attachments, which returns the marker too), at most MAX_PARALLEL at a time, kept for the session.
 import type { Attachment } from '@boardapp/shared/attachments';
+import type { CoverChoice, CoverColor } from '@boardapp/shared/cover';
+
+/** What a card shows: an image or a colour. */
+export type CoverView = { url: string; name: string } | { color: CoverColor };
+type Att = Pick<Attachment, 'kind' | 'url' | 'name'> & { id?: string };
 
 export const MAX_PARALLEL = 3;
 /** A cover read is reused for this long (an upload in the item view clears it at once through `forgetCover`). */
 export const COVER_TTL_MS = 30 * 60_000;
 
-/** The cover of a list of attachments: the first image, by upload order. */
-export const coverOf = (list: Pick<Attachment, 'kind' | 'url' | 'name'>[]): { url: string; name: string } | null => {
-	const img = list.find((a) => a.kind === 'image');
+/** The cover of an item: the picked one (a missing picked image falls back), else the first image by upload order. */
+export const coverOf = (list: Att[], choice: CoverChoice | null = null): CoverView | null => {
+	if (choice?.kind === 'none') return null;
+	if (choice?.kind === 'color') return { color: choice.color };
+	const picked = choice?.kind === 'image' ? list.find((a) => a.id === choice.id && a.kind === 'image') : undefined;
+	const img = picked ?? list.find((a) => a.kind === 'image');
 	return img ? { url: img.url, name: img.name } : null;
 };
 
-type Entry = { cover: { url: string; name: string } | null; at: number };
+const urlOf = (c: CoverView | null) => (c && 'url' in c ? c.url : '');
+
+type Entry = { cover: CoverView | null; at: number };
 const memory = new Map<string, Entry>();
 const KEY = 'boardapp.board.covers';
 let loaded = false;
@@ -22,7 +33,7 @@ function restore() {
 	loaded = true;
 	try {
 		const raw = sessionStorage.getItem(KEY);
-		if (raw) for (const [k, v] of JSON.parse(raw) as [string, Entry][]) if (!v.cover?.url.startsWith('blob:')) memory.set(k, v);
+		if (raw) for (const [k, v] of JSON.parse(raw) as [string, Entry][]) if (!urlOf(v.cover).startsWith('blob:')) memory.set(k, v);
 	} catch {
 		/* storage blocked */
 	}
@@ -30,7 +41,7 @@ function restore() {
 function save() {
 	try {
 		// blob: URLs (the mock) die with the page, so they are not stored.
-		sessionStorage.setItem(KEY, JSON.stringify([...memory.entries()].filter(([, v]) => !v.cover?.url.startsWith('blob:')).slice(-500)));
+		sessionStorage.setItem(KEY, JSON.stringify([...memory.entries()].filter(([, v]) => !urlOf(v.cover).startsWith('blob:')).slice(-500)));
 	} catch {
 		/* storage full or blocked */
 	}
@@ -75,7 +86,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** The item's cover, from the cache or one attachments read. Errors count as "no cover" for this session. */
-export function loadCover(iid: string, read: (iid: string) => Promise<Pick<Attachment, 'kind' | 'url' | 'name'>[]>): Promise<Entry['cover']> {
+export function loadCover(iid: string, read: (iid: string) => Promise<Att[] | { attachments: Att[]; cover?: CoverChoice | null }>): Promise<Entry['cover']> {
 	const hit = cachedCover(iid);
 	if (hit) return Promise.resolve(hit.cover);
 	let p = pending.get(iid);
@@ -83,7 +94,8 @@ export function loadCover(iid: string, read: (iid: string) => Promise<Pick<Attac
 		p = slot(async () => {
 			let cover: Entry['cover'] = null;
 			try {
-				cover = coverOf(await read(iid));
+				const got = await read(iid);
+				cover = Array.isArray(got) ? coverOf(got) : coverOf(got.attachments, got.cover ?? null);
 			} catch {
 				cover = null;
 			}
