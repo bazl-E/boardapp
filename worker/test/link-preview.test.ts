@@ -108,6 +108,8 @@ describe('link previews: what they show', () => {
 		expect((await ticketPreview(env, 'LIMA-1', undefined, fakeFetch(() => new Response('', { status: 403 })).f)).public).toBe(false);
 		const closed = await ticketPreview(env, 'LIMA-2', undefined, fakeFetch(() => Response.json({ ...issue, state: 'closed', state_reason: 'not_planned', assignees: [] })).f);
 		expect(closed.description).toMatch(/^Closed as not planned in acme\/web, unassigned\./);
+		const pr = await ticketPreview(env, 'LIMA-3', undefined, fakeFetch(() => Response.json({ ...issue, state: 'closed', pull_request: { merged_at: '2026-12-01T00:00:00Z' } })).f);
+		expect(pr.description).toMatch(/^Merged pull request in acme\/web, assigned to ann\./);
 	});
 
 	it('answers are cached: the second preview does not ask GitHub again', async () => {

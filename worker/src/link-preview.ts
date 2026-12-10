@@ -60,7 +60,7 @@ interface GhIssue {
 	body?: string | null;
 	assignees?: { login: string }[];
 	labels?: ({ name?: string } | string)[];
-	pull_request?: unknown;
+	pull_request?: { merged_at?: string | null } | null;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
@@ -88,9 +88,12 @@ export function genericPreview(key: string): TicketPreview {
 }
 
 export function publicPreview(key: string, repoFullName: string, issue: GhIssue): TicketPreview {
+	const merged = !!issue.pull_request?.merged_at;
 	const state =
 		issue.state === 'closed'
-			? issue.state_reason === 'not_planned'
+			? merged
+				? 'Merged'
+				: issue.state_reason === 'not_planned'
 				? 'Closed as not planned'
 				: issue.state_reason === 'duplicate'
 					? 'Closed as a duplicate'
