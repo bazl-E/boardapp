@@ -1,6 +1,6 @@
 # MCP server: AI assistants in the board app
 
-Date: 2026-12-09 (MCP worker). Code: `worker/src/mcp/`, tests: `worker/test/mcp/`, shared types: `shared/src/mcp/types.ts`,
+Date: 2026-12-09 (MCP worker), tools completed 2026-12-10. Code: `worker/src/mcp/`, tests: `worker/test/mcp/`, shared types: `shared/src/mcp/types.ts`,
 page: `app/src/routes/settings/connected-apps/`, migration: `worker/migrations/0004_mcp.sql`.
 
 ## What it is
@@ -34,29 +34,207 @@ one connection, so the assistant can never do more than the person can on GitHub
 
 | Scope | Allows |
 | --- | --- |
-| `read` | list, get, search, reports (burndown too), dashboards, notifications, saved filters, attachments download |
-| `write` | create, edit, move, comment, sprints (create, edit, start, complete), versions and components (create, edit), links, sub-tasks, votes, watchers, attachments upload and delete, archive, branch |
-| `admin` | space and board settings, workflow (statuses), priorities, labels, repositories, custom fields, automation (consent and rules), delete and transfer items, delete sprints, versions, components |
+| `read` | list, get, search, item history, reports and Summary (burndown too), dashboards, notifications and their preferences and rules, saved filters and subscriptions, stars, templates, work log and time report, attachments download, deployments |
+| `write` | create, edit, move, merge, comment, sprints (create, edit, start, complete), versions and components (create, edit), links, sub-tasks, votes, watchers, covers, work log, attachments upload and delete, archive, branch; the person's own stars, saved filters, filter emails, private dashboards, notification preferences and templates |
+| `admin` | space and board settings, workflow (statuses), priorities, labels, repositories, custom fields, organization work types, automation (consent and rules), notification rules, time recount, create, adopt and remove spaces, delete and transfer items, delete sprints, versions, components |
 
 `admin` includes `write`, `write` includes `read`. The consent screen offers read and write ticked; admin is never pre-ticked,
 even when the client asks for it. The person can also limit the connection to chosen spaces.
 
-## Tools (89: read 31, write 38, admin 20)
+## Tools (127: read 44, write 56, admin 27)
 
-Tools marked * are destructive: annotated `destructiveHint`, and they only describe what would happen unless called with
-`confirm: true` (15 tools). Read tools are annotated `readOnlyHint`. Arguments: the route's path ids at the top level
-(`sid`, `iid`, `spid`, `cid`, `fid`...), plus `query` (paging and filters) and `body` (the route's own fields, checked by
-the route's zod schema) where the route has them.
+Every route of the API contract has a tool unless there is a reason not to: the route-to-tool table and those reasons
+are in [mcp-coverage.md](mcp-coverage.md) (135 routes, 116 with a tool, 19 without), and
+`worker/test/mcp/coverage.test.ts` fails when a new route has neither. Tools marked * are destructive: annotated
+`destructiveHint`, and they only describe what would happen unless called with `confirm: true` (22 tools). Read tools
+are annotated `readOnlyHint`. Arguments: the route's path ids at the top level (`sid`, `iid`, `spid`, `cid`, `fid`,
+`did`, `tid`, `id`...), plus `query` (paging and filters) and `body` (the route's own fields, checked by the route's zod
+schema) where the route has them. Each tool's own description (in `tools/list`) says which body fields it takes. Tools
+marked (new) were added on 2026-12-10 for full app coverage.
+### Spaces and space settings
 
-- **read:** `list_spaces`, `get_space` (board columns, sprints, workflow, settings), `list_items` (board and backlog, paged),
-  `get_item_by_number`, `list_archived_items`, `list_members`, `list_labels`, `list_work_types`, `list_components`,
-  `list_versions`, `list_custom_fields`, `get_automation`, `search_items` (query language; also runs a saved filter's
-  query), `get_item` (with links, sub-tasks), `list_comments`, `get_item_social` (votes, watchers), `list_attachments`,
-  `get_attachment` (base64, 5 MB at most, images as image content), `get_development` (linked PRs, branches),
-  `report_summary` (counts by status, priority, assignee, open vs done, points), `report_history` (status, close,
-  reopen and assignment events, from the reports worker's route), the six report tools below, `dashboard_list`,
-  `dashboard_get`, `list_notifications`, `list_saved_filters` (yours and the ones shared with you), `list_stars`
-  (starred spaces and items), `list_space_attachments` (every attachment in a space).
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_spaces` | read | List spaces |
+| `get_space` | read | Get a space |
+| `get_me` | read | Who am I (new) |
+| `list_repos` | read | List your repositories (new); not for space-limited connections |
+| `create_space` | admin | Create a space (new); not for space-limited connections |
+| `adopt_space` | admin | Adopt a Project as a space (new); not for space-limited connections |
+| `delete_space`* | admin | Remove a space from the app (new) |
+| `update_space_config` | admin | Change space settings |
+| `set_statuses` | admin | Set workflow statuses |
+| `set_priorities` | admin | Set priorities |
+| `set_labels` | admin | Set labels |
+| `set_space_repos` | admin | Set space repositories |
+| `list_members` | read | List space members |
+| `list_labels` | read | List labels |
+| `list_work_types` | read | List work types |
+| `list_org_work_types` | read | List organization work types (new) |
+| `create_org_work_type` | admin | Create an organization work type (new) |
+| `edit_org_work_type` | admin | Edit an organization work type (new) |
+| `list_custom_fields` | read | List custom fields |
+| `create_custom_field` | admin | Create a custom field |
+| `edit_custom_field` | admin | Edit a custom field |
+| `delete_custom_field`* | admin | Delete a custom field |
+| `list_space_templates` | read | List space templates (new) |
+| `save_space_template` | write | Save a space as a template (new) |
+| `delete_space_template`* | write | Delete a space template (new); not for space-limited connections |
+
+### Board, backlog and list
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_items` | read | List board and backlog items |
+| `list_archived_items` | read | List archived items |
+| `search_items` | read | Search items |
+| `rank_item` | write | Rank an item |
+| `batch_update` | write | Bulk change items |
+| `merge_items`* | write | Merge items |
+| `set_card_cover` | write | Set a card cover |
+
+### Item view and editor
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_item` | read | Get an item |
+| `get_item_by_number` | read | Get an item by number |
+| `get_item_history` | read | Get item history (new) |
+| `create_item` | write | Create an item |
+| `update_item` | write | Update an item |
+| `set_item_fields` | write | Set board fields |
+| `set_start_date` | write | Set start date |
+| `set_custom_field` | write | Set a custom field |
+| `add_child` | write | Add a sub-task |
+| `remove_child`* | write | Remove a sub-task link |
+| `add_blocked_by` | write | Add a blocking link |
+| `remove_blocked_by`* | write | Remove a blocking link |
+| `add_relates` | write | Add a relates link |
+| `close_item` | write | Close or reopen an item |
+| `archive_item`* | write | Archive an item |
+| `restore_item` | write | Restore an archived item |
+| `transfer_item`* | admin | Transfer an item |
+| `delete_item`* | admin | Delete an item |
+| `get_item_social` | read | Get votes and watchers |
+| `vote_item` | write | Vote |
+| `unvote_item` | write | Remove vote |
+| `watch_item` | write | Watch an item |
+| `unwatch_item` | write | Stop watching |
+| `add_watcher` | write | Add a watcher |
+| `remove_watcher`* | write | Remove a watcher |
+| `get_development` | read | Get linked pull requests and branches |
+| `get_deployments` | read | Get deployments (new) |
+| `create_branch` | write | Create a branch |
+
+### Comments
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_comments` | read | List comments |
+| `add_comment` | write | Add a comment |
+| `edit_comment` | write | Edit a comment |
+| `delete_comment`* | write | Delete a comment |
+| `react_comment` | write | React to a comment |
+| `unreact_comment` | write | Remove a reaction |
+
+### Attachments
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_attachments` | read | List attachments |
+| `list_space_attachments` | read | List attachments in a space |
+| `get_attachment` | read | Get an attachment |
+| `upload_attachment` | write | Upload an attachment |
+| `delete_attachment`* | write | Delete an attachment |
+
+### Work log and time tracking
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_work_log` | read | Get the work log |
+| `log_work` | write | Log work |
+| `edit_work_log` | write | Edit a work log entry (new) |
+| `delete_work_log`* | write | Delete a work log entry (new) |
+| `set_estimate` | write | Set the original estimate |
+| `recount_work_log` | admin | Recount time totals (new) |
+| `time_report` | read | Time report |
+
+### Sprints, versions and components
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `create_sprint` | write | Create a sprint |
+| `edit_sprint` | write | Edit a sprint |
+| `start_sprint` | write | Start a sprint |
+| `complete_sprint`* | write | Complete a sprint |
+| `delete_sprint`* | admin | Delete a sprint |
+| `list_versions` | read | List versions |
+| `create_version` | write | Create a version |
+| `edit_version` | write | Edit a version |
+| `delete_version`* | admin | Delete a version |
+| `list_components` | read | List components |
+| `create_component` | write | Create a component |
+| `edit_component` | write | Edit a component |
+| `delete_component`* | admin | Delete a component |
+
+### Reports, Summary and dashboards
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `report_summary` | read | Report summary |
+| `report_history` | read | Report history |
+| `report_velocity` | read | Velocity per sprint |
+| `report_cycle_time` | read | Cycle time |
+| `report_time_in_status` | read | Average time in each status |
+| `report_workload` | read | Workload by assignee |
+| `report_cumulative_flow` | read | Cumulative flow |
+| `report_burndown` | read | Sprint burndown |
+| `dashboard_list` | read | List dashboards |
+| `dashboard_get` | read | Get a dashboard |
+| `save_dashboard` | write | Save a private dashboard (new) |
+| `delete_dashboard`* | write | Delete a private dashboard (new) |
+
+### Navigation: stars and saved filters
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_stars` | read | List starred spaces and items |
+| `star` | write | Star a space or item (new) |
+| `unstar` | write | Remove a star (new) |
+| `list_saved_filters` | read | List saved filters |
+| `create_saved_filter` | write | Save a filter (new) |
+| `update_saved_filter` | write | Change a saved filter (new) |
+| `delete_saved_filter`* | write | Delete a saved filter (new) |
+| `list_filter_subscriptions` | read | List filter subscriptions (new) |
+| `subscribe_filter` | write | Email a filter (new) |
+| `unsubscribe_filter`* | write | Stop emailing a filter (new) |
+
+### Notifications
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_notifications` | read | List notifications |
+| `mark_notifications_read` | write | Mark notifications read |
+| `get_notification_prefs` | read | Get notification preferences (new) |
+| `set_notification_prefs` | write | Set notification preferences (new); not for space-limited connections |
+| `get_notification_rules` | read | Get notification rules (new) |
+| `set_notification_rules` | admin | Set notification rules (new) |
+
+### Automation
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_automation` | read | Get automation state |
+| `enable_automation` | admin | Run automation as me |
+| `disable_automation`* | admin | Turn automation off |
+| `list_automation_rules` | admin | List automation rules |
+| `create_automation_rule` | admin | Create an automation rule |
+| `update_automation_rule` | admin | Change an automation rule |
+| `delete_automation_rule`* | admin | Delete an automation rule |
+| `dry_run_automation_rule` | admin | Dry-run an automation rule |
+
+### Details
+
 - **reports (read):** `report_velocity` (committed and completed items and points per started sprint, average cycle
   time), `report_cycle_time` (items completed in the range: average, median, 85th percentile, per sprint, the 20 slowest),
   `report_time_in_status` (average days per status), `report_workload` (items and points per assignee, split by
@@ -79,21 +257,14 @@ the route's zod schema) where the route has them.
   `dashboard_get` takes `did` and returns one dashboard with its widgets (kind, range, filters, query, sprint). Names,
   widget titles, queries and filter names come back as `untrusted_text`. The assistant runs a widget with the report
   tools or `search_items`.
-- **write:** `create_item`, `update_item` (title, description, status, assignees, priority, labels, sprint, points, due
-  date, components, fix version, flag), `set_item_fields` and `rank_item` (both take an optional
-  `body.transition` = `{ resolution, comment, assignee }` for a status move whose workflow transition rule needs
-  fields; a missing field is `workflow_fields` with `details.missing`, a move a rule keeps from the person is
-  `workflow_forbidden`; `batch_update` also takes the `transfer` op), `set_start_date`, `set_custom_field`,
-  `add_child`, `add_blocked_by`, `add_relates`, `close_item` (resolution, or reopen), `restore_item`, `vote_item`,
-  `unvote_item`, `watch_item`, `unwatch_item`, `add_watcher`, `create_branch`, `batch_update`, `upload_attachment`
-  (base64, 10 MB, the app's type and content checks), `add_comment`, `edit_comment`, `react_comment`, `unreact_comment`,
-  `create_sprint`, `edit_sprint`, `start_sprint`, `complete_sprint`*, `create_version`, `edit_version`,
-  `create_component`, `edit_component`, `mark_notifications_read`, `archive_item`*, `remove_child`*,
-  `remove_blocked_by`*, `remove_watcher`*, `delete_comment`*, `delete_attachment`*.
-- **admin:** `update_space_config`, `set_statuses`, `set_priorities`, `set_labels`, `set_space_repos`,
-  `create_custom_field`, `edit_custom_field`, `list_automation_rules`, `create_automation_rule`,
-  `update_automation_rule`, `delete_automation_rule`*, `dry_run_automation_rule`, `enable_automation`, `disable_automation`*, `transfer_item`*,
-  `delete_item`*, `delete_sprint`*, `delete_version`*, `delete_component`*, `delete_custom_field`*.
+- **full coverage (2026-12-10):** `get_item_history` returns the item's History tab alone (status changes plus the
+  other events, including the field changes the app records in D1: priority, story points, sprint, due and start
+  dates, estimate, custom fields), oldest first. `report_summary` now also has the Summary tab's tiles (done, updated
+  and created in the last 7 days, open items due in the next 7), the status category counts and the work type
+  counts. `star` and `unstar` take `sid` and `body { kind, targetId }`; the space is filled in from `sid`.
+  `create_space` answers with its steps; when one failed, call it again with `body.spaceId` to resume. Saved filters,
+  filter subscriptions, notification preferences, stars, templates and private dashboards belong to the person (D1)
+  and need the write scope to change.
 
 The automation rule tools (round 4) read the space's rules with `GET /spaces/:sid/automation-rules` and save the
 whole list with `PUT` (the route's schema, admin check and 20-rule limit decide): create adds one (an `id` is made up
@@ -140,7 +311,7 @@ connections; deleting the account removes them (foreign key cascade). Audit rows
 | Consent CSRF and clickjacking | Signed-in session required; CSRF token in an encrypted, HttpOnly, SameSite=Lax cookie bound to the user; `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `no-store`. | oauth: no sign-in, no or wrong CSRF, frame headers |
 | Connecting someone else's GitHub | The GitHub account authorized for the connection must be the signed-in person's. | oauth: other GitHub account refused |
 | Sharing a browser session's token | Each connection gets its own GitHub token (separate GitHub authorization with PKCE), AES-256-GCM with `SESSION_KEY` in `mcp_grants`; refreshed with its own refresh token. | tools: GitHub sees the grant's token |
-| Over-reach by the assistant | Scopes checked on every call against both the grant row and the token; space allow-list on every tool that names a space, and for space-limited grants every item, link target, bulk op, comment and attachment repo must be inside an allowed space; search and lists are cut to those spaces. | tools: per-category scope tests, allow-list sweep over every spaced tool, containment tests |
+| Over-reach by the assistant | Scopes checked on every call against both the grant row and the token; space allow-list on every tool that names a space, and for space-limited grants every item, link and duplicate target, linked create parent, bulk op and its move target space, item star, comment and attachment repo must be inside an allowed space, and saved filters and their email subscriptions must belong to one; search and lists are cut to those spaces; tools that reach beyond one space (repositories, new spaces, account-wide preferences, templates) are refused. | tools: per-category scope tests, allow-list sweep over every spaced tool, containment tests; coverage: new tools' reach |
 | Permission bypass | GitHub decides: calls use the person's own (connection's) token, so a person without write access gets GitHub's refusal. | tools: GitHub refusal passes through |
 | Prompt injection in board content | User-written text only inside `untrusted_text`; server instructions and every tool description say it is data; tools never act on returned text; destructive tools need `confirm: true`, otherwise they only describe. | tools: injection via saved filter and via an item title; confirm sweep |
 | Secret leakage | Errors are our own codes and short messages (no stacks); every tool result is scrubbed of the grant's GitHub token and any token-shaped text (GitHub error text can echo headers), error results also of long hex and base64 runs, with the helper in `worker/src/redact.ts` that the app API's error bodies use too; audit rows hold ids and field names only, never values or file contents. | tools: leak sweep over every tool and error path with a hostile GitHub that echoes the Authorization header |
@@ -158,5 +329,8 @@ connections; deleting the account removes them (foreign key cascade). Audit rows
   themselves are not space-scoped.
 - Tools with extra ids beyond the route's path (`dashboard_get` `did`, rule tools `ruleId`) declare them in `ToolDef.args`;
   the scope, allow-list, confirm, injection and leak sweeps in `worker/test/mcp/tools.test.ts` loop over `TOOLS`, and
-  their `argsFor` fills these ids, so every new tool is covered.
+  their `argsFor` fills these ids, so every new tool is covered. `worker/test/mcp/coverage.test.ts` checks the
+  route coverage and the new tools' space limits; `worker/test/mcp/e2e.test.ts` runs a sample of them end to end
+  through `/mcp` with a connection made by the real OAuth flow (GitHub mocked).
+- Scope refusals (`insufficient_scope`) and argument errors are not written to the audit log: nothing ran.
 - Client ID Metadata Documents are off (needs the `global_fetch_strictly_public` flag); clients use dynamic registration.
