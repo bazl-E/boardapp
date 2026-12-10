@@ -25,9 +25,10 @@ export const FOLD_WINDOW_MS = 60_000;
 
 export const DEFAULT_PREFS: NotificationPrefs = {
 	pushEnabled: true,
-	events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started'],
+	events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started', 'labeled', 'renamed'],
 	mutedSpaces: [],
-	onlyMyItems: false
+	onlyMyItems: false,
+	githubChanges: true
 };
 
 export interface NotifyEvent {
@@ -52,6 +53,8 @@ export interface NotifyEvent {
 	exclude?: string[];
 	/** Space notification rules add recipients (default true). */
 	applyRules?: boolean;
+	/** Made directly on github.com (github-notify.ts): people who turned off "Changes made on github.com" skip it. */
+	fromGithub?: boolean;
 }
 
 const lc = (s: string) => s.toLowerCase();
@@ -88,8 +91,9 @@ export function selectRecipients(ev: Pick<NotifyEvent, 'actor' | 'assignees' | '
 }
 
 /** Does this recipient want this event? */
-export function wants(prefs: NotificationPrefs, ev: Pick<NotifyEvent, 'kind' | 'spaceId' | 'assignees' | 'author' | 'targets'>, login: string): boolean {
+export function wants(prefs: NotificationPrefs, ev: Pick<NotifyEvent, 'kind' | 'spaceId' | 'assignees' | 'author' | 'targets' | 'fromGithub'>, login: string): boolean {
 	if (!prefs.events.includes(ev.kind)) return false;
+	if (ev.fromGithub && prefs.githubChanges === false) return false;
 	if (prefs.mutedSpaces.includes(ev.spaceId)) return false;
 	if (prefs.onlyMyItems) {
 		const me = lc(login);
@@ -112,12 +116,13 @@ interface PrefsRow {
 	events: string;
 	muted_spaces: string;
 	only_my_items: number;
+	github_changes: number | null;
 }
 
 function parsePrefs(r: PrefsRow | undefined): NotificationPrefs {
 	if (!r) return DEFAULT_PREFS;
 	try {
-		return { pushEnabled: !!r.push_enabled, events: JSON.parse(r.events), mutedSpaces: JSON.parse(r.muted_spaces), onlyMyItems: !!r.only_my_items };
+		return { pushEnabled: !!r.push_enabled, events: JSON.parse(r.events), mutedSpaces: JSON.parse(r.muted_spaces), onlyMyItems: !!r.only_my_items, githubChanges: r.github_changes !== 0 };
 	} catch {
 		return DEFAULT_PREFS;
 	}
@@ -144,6 +149,11 @@ export interface NotifyOptions {
 	push?: (userId: string, payload: PushPayload) => Promise<number>;
 	/** Replaces the per-watcher GitHub access check (tests). */
 	access?: (userId: string, issueId: string) => Promise<boolean | null>;
+	/**
+	 * Outgoing requests this event may still make (access checks, pushes, emails), shared by several events of one
+	 * invocation (github-notify.ts). Without it each event has its own caps (MAX_WATCHER_CHECKS, MAX_PUSHES).
+	 */
+	budget?: { left: number };
 }
 
 /** Watchers checked against GitHub per event (one GraphQL call each, inside the 50-subrequest budget). */
@@ -186,7 +196,16 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 	// Space notification rules (space settings) add recipients on top of the usual audience; prefs still decide.
 	const ruleSet = ev.applyRules === false ? null : await loadRules(env, ev.spaceId).catch(() => null);
 	const rule = ruleSet?.rules[ev.kind as RuleEvent];
-	const check = opts.access ?? ((uid: string, iid: string) => userCanReadIssue(env, uid, iid));
+	const realCheck = opts.access ?? ((uid: string, iid: string) => userCanReadIssue(env, uid, iid));
+	const budget = opts.budget;
+	// Out of budget: the person stays unknown (not notified, watch kept), as when GitHub does not answer.
+	const check = async (uid: string, iid: string): Promise<boolean | null> => {
+		if (budget) {
+			if (budget.left <= 0) return null;
+			budget.left--;
+		}
+		return realCheck(uid, iid);
+	};
 	let checks = 0;
 
 	let watchers: string[] = [];
@@ -236,7 +255,7 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 		users = keep;
 	}
 	if (!users.length) return result;
-	const prefsRows = (await db.prepare(`select user_id, push_enabled, events, muted_spaces, only_my_items from notification_prefs where user_id in (${placeholders(users.length)})`)
+	const prefsRows = (await db.prepare(`select user_id, push_enabled, events, muted_spaces, only_my_items, github_changes from notification_prefs where user_id in (${placeholders(users.length)})`)
 		.bind(...users.map((u) => u.id))
 		.all<PrefsRow>()).results;
 	const prefsOf = new Map(prefsRows.map((r) => [r.user_id, parsePrefs(r)]));
@@ -285,14 +304,26 @@ export async function notify(env: Env, ev: NotifyEvent, opts: NotifyOptions = {}
 
 	// Email (off unless a provider is set up): only new rows, never folded repeats.
 	const fresh = new Set(result.inserted);
-	await emailForEvent(env, ev, wanted.filter((u) => fresh.has(u.id)), watchers, now).catch((e) => console.warn('mail failed', String(e)));
+	const mailMax = budget ? Math.max(0, Math.min(budget.left, 3)) : undefined;
+	if (mailMax !== 0) {
+		const sent = await emailForEvent(env, ev, wanted.filter((u) => fresh.has(u.id)), watchers, now, mailMax).catch((e) => (console.warn('mail failed', String(e)), 0));
+		if (budget) budget.left -= sent;
+	}
 
 	if (pushTo.length) {
 		const payload: PushPayload = { title: `${ev.issueKey}: ${ev.actor}`, body: summary, url: itemUrl(ev), tag: `${ev.issueId}:${ev.kind}` };
-		// Pushes are subrequests: at most MAX_PUSHES per event. Everyone still gets the inbox row.
+		// Pushes are subrequests: at most MAX_PUSHES per event (and what the shared budget has left). Everyone still gets the inbox row.
+		const max = budget ? Math.max(0, Math.min(MAX_PUSHES, budget.left)) : MAX_PUSHES;
 		if (opts.push) {
-			for (const id of pushTo.slice(0, MAX_PUSHES)) result.pushed += await opts.push(id, payload).catch(() => 0);
-		} else result.pushed += await pushToUsers(env, pushTo, payload).catch(() => 0);
+			for (const id of pushTo.slice(0, max)) {
+				if (budget) budget.left--;
+				result.pushed += await opts.push(id, payload).catch(() => 0);
+			}
+		} else if (max > 0) {
+			const r = await pushToUsers(env, pushTo, payload, max).catch(() => ({ ok: 0, tried: 0 }));
+			result.pushed += r.ok;
+			if (budget) budget.left -= r.tried;
+		}
 	}
 	return result;
 }
@@ -302,15 +333,15 @@ export const MAX_PUSHES = 20;
 
 /** Push to every subscription of a user. Drops gone subscriptions (404, 410), counts other failures. Returns how many were delivered. */
 export async function pushToUser(env: Env, userId: string, payload: PushPayload): Promise<number> {
-	return pushToUsers(env, [userId], payload);
+	return (await pushToUsers(env, [userId], payload)).ok;
 }
 
-/** Push to the subscriptions of several users (at most MAX_PUSHES), with one D1 read and one D1 batch. */
-export async function pushToUsers(env: Env, userIds: string[], payload: PushPayload): Promise<number> {
+/** Push to the subscriptions of several users (at most `max`, MAX_PUSHES by default), with one D1 read and one D1 batch. `tried`: pushes sent out. */
+export async function pushToUsers(env: Env, userIds: string[], payload: PushPayload, max = MAX_PUSHES): Promise<{ ok: number; tried: number }> {
 	const keys = vapidKeys(env);
-	if (!keys || !userIds.length) return 0;
+	if (!keys || !userIds.length || max <= 0) return { ok: 0, tried: 0 };
 	const subs = (await env.DB.prepare(
-		`select id, endpoint, p256dh, auth from push_subscriptions where failure_count < 3 and user_id in (${placeholders(userIds.length)}) limit ${MAX_PUSHES}`
+		`select id, endpoint, p256dh, auth from push_subscriptions where failure_count < 3 and user_id in (${placeholders(userIds.length)}) limit ${Math.min(MAX_PUSHES, Math.floor(max))}`
 	)
 		.bind(...userIds)
 		.all<{ id: string; endpoint: string; p256dh: string; auth: string }>()).results;
@@ -333,7 +364,7 @@ export async function pushToUsers(env: Env, userIds: string[], payload: PushPayl
 		}
 	}
 	if (writes.length) await env.DB.batch(writes);
-	return ok;
+	return { ok, tried: subs.length };
 }
 
 /** Run notifications after the response (waitUntil); never fails the request. */

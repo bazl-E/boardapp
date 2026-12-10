@@ -16,6 +16,8 @@ import { compileAst, parseQuery, queryNeeds, QueryError, toGitHubSearch, walk, t
 import { group as groupVersions, type RestMilestone } from './extras';
 import { REPORT_BATCH } from './reports';
 import type { GitHub } from '../github';
+import { actorSession } from '../automation';
+import { addPending, checkGithubLater, checkGithubChanges } from '../github-notify';
 
 /* ---------- live ---------- */
 
@@ -70,6 +72,9 @@ implement('GET /spaces/:sid/changes', async (c, { params, query, session }) => {
 			console.warn('poll automation failed', String(e));
 		}
 	}
+	// github.com changes notify too (github-notify.ts): read with this person's token after the response. Pending
+	// issues of the space (left by an earlier check) are read even when nothing changed now.
+	checkGithubLater(c, session.token, { row, repos }, ids);
 	return { ids, full, now };
 });
 
@@ -85,6 +90,16 @@ interface WebhookPayload {
 	blocked_issue?: { node_id?: string };
 	pull_request?: { node_id?: string };
 	projects_v2_item?: { project_node_id?: string; content_node_id?: string };
+}
+
+/** Deliveries whose changes may notify (webhook mode). */
+export const GITHUB_NOTIFY_EVENTS: ReadonlySet<string> = new Set(['issues', 'issue_comment', 'projects_v2_item']);
+
+async function githubFromWebhook(c: Context<AppEnv>, sid: string, ids: string[]): Promise<void> {
+	const space = await getSpaceRow(c, sid);
+	const actor = await actorSession(c.env, sid);
+	if (!('session' in actor)) return addPending(c.env, sid, ids);
+	await checkGithubChanges(c.env, actor.session.token, space, ids);
 }
 
 /** Item ids a delivery is about. */
@@ -130,6 +145,16 @@ implement('POST /webhooks/github', async (c) => {
 			c.executionCtx.waitUntil(work);
 		} catch {
 			await work;
+		}
+	}
+	// github.com changes notify (github-notify.ts), read with the Automation person's token after the response; without
+	// one the issues wait for the next check.
+	if (spaceIds.size && ids.length && GITHUB_NOTIFY_EVENTS.has(event)) {
+		const notifyWork = Promise.all([...spaceIds].map((sid) => githubFromWebhook(c, sid, ids).catch((e) => console.warn('github notify failed', String(e)))));
+		try {
+			c.executionCtx.waitUntil(notifyWork);
+		} catch {
+			await notifyWork;
 		}
 	}
 	// Development automation: PR rules and smart commits (automation.ts), after the response.

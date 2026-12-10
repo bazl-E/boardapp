@@ -25,6 +25,7 @@ import type { FieldWrite } from '@boardapp/shared/api';
 import type { Item, SpaceDetail } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
 import { canWriteRepo, logAutomation } from './automation';
+import { recordAppWrites } from './github-notify';
 import type { AppEnv, Env, Session } from './env';
 import { settleStatus, writeField } from './handlers/items';
 import { loadSpace, priorities, projectItemOf, sprints, statuses, toItem, type SpaceCtx } from './space';
@@ -132,6 +133,8 @@ export async function runRules(c: Context<AppEnv>, session: Session, spaceId: st
 					skipped.push(`${p.text} (too many automated changes at once)`);
 					continue;
 				}
+				// Made by the app: the github.com change reader skips it (github-notify.ts).
+				await recordAppWrites(c.env, s.session.user.login, [{ issueId: item.id, kind: '*' }]);
 				const why = await act(s, item, p, rule, (ch) => recordFieldChanges(c.env, spaceId, item.id, session, [ch]));
 				if (why) {
 					skipped.push(`${p.text} (${why})`);

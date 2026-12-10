@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { AppEnv, Session } from './env';
 import { HttpError, unauthorized } from './errors';
+import { appWritesAfter, appWritesBefore, recordAppWrites } from './github-notify';
 
 /**
  * Route registry. Every route in the shared contract is registered here; a route without a
@@ -88,7 +89,16 @@ export function registerRoutes(app: Hono<AppEnv>): void {
 			const input = await readInput(c, key, method);
 			const handler = handlers.get(key);
 			if (!handler) throw new HttpError(501, 'not_implemented', `${key} is not implemented yet`);
+			// Changes this request makes on GitHub (app and MCP alike), so the github.com change reader skips them.
+			if (session) {
+				const before = appWritesBefore(key, input.params as Record<string, string>, input.body);
+				if (before.length) await recordAppWrites(c.env, session.user.login, before);
+			}
 			const out = await handler(c, { ...input, session: session as Session } as RouteInput<RouteKey>);
+			if (session) {
+				const after = appWritesAfter(key, out);
+				if (after.length) await recordAppWrites(c.env, session.user.login, after);
+			}
 			if (out instanceof Response) return out;
 			if (out === null || out === undefined) return c.body(null, 204);
 			return c.json(out as object);

@@ -100,6 +100,8 @@ export const TOOLS: ToolDef[] = [
 		args: ['did']
 	}),
 	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
+	t('get_notification_rules', 'GET /spaces/:sid/notification-rules', 'read', 'Get notification rules', 'The space\'s notification rules: for each event the extra recipients (assignee, reporter, watchers, space admins, named people), and githubChanges: whether changes made directly on github.com notify too (on by default).'),
+	t('get_notification_prefs', 'GET /me/notification-prefs', 'read', 'Get your notification settings', 'Your notification settings: events, muted spaces, only my items, push, and githubChanges (changes made directly on github.com).'),
 	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters and the ones shared with you (access: owner, edit or view), with name, description and query. Run one with search_items using its query.'),
 	t('list_stars', 'GET /me/stars', 'read', 'List starred spaces and items', 'Spaces and items you starred, newest first (kind, targetId, spaceId, key, title).'),
 	t('get_work_log', 'GET /items/:iid/worklog', 'read', 'Get the work log', 'Work log entries of an item (who, minutes, date started, note) and its time totals in minutes: estimate, time spent, remaining (stored and counted from the entries).', { query: true }),
@@ -143,6 +145,7 @@ export const TOOLS: ToolDef[] = [
 	t('create_component', 'POST /spaces/:sid/components', 'write', 'Create a component', 'Create a component.', W),
 	t('edit_component', 'PATCH /spaces/:sid/components', 'write', 'Edit a component', 'Edit a component.', W),
 	t('mark_notifications_read', 'POST /notifications/read', 'write', 'Mark notifications read', 'body.ids or body.all: true.', W),
+	t('set_notification_prefs', 'PUT /me/notification-prefs', 'write', 'Change your notification settings', 'body: { pushEnabled, events, mutedSpaces, onlyMyItems, githubChanges? } (read them first with get_notification_prefs and send them back changed). githubChanges false stops notifications about changes made directly on github.com; left out, it stays as it is.', W),
 
 	// ---- destructive (write scope, confirm required)
 	t('complete_sprint', 'POST /spaces/:sid/sprints/:spid/complete', 'write', 'Complete a sprint', 'Complete a sprint; open items go to body.destination (backlog, new, or a sprint id).', D),
@@ -162,6 +165,7 @@ export const TOOLS: ToolDef[] = [
 	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space.', W),
 	t('create_custom_field', 'POST /spaces/:sid/fields', 'admin', 'Create a custom field', 'Create a custom field: dataType TEXT, NUMBER, DATE or SINGLE_SELECT (with options), or a kind of our own (paragraph, checkbox, url, people, labels with optional choices, formula with formula like "{Story points} * 2", cascade with tree { parent: [children] }, timestamp).', W),
 	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options, formula, dependent dropdown tree or label choices.', W),
+	t('set_notification_rules', 'PUT /spaces/:sid/notification-rules', 'admin', 'Change notification rules', 'Space admins only. body: { rules, githubChanges? }: rules replaces every event\'s extra recipients (read them first with get_notification_rules), githubChanges turns notifications about changes made directly on github.com on or off for the space (left out, it stays as it is).', W),
 	t('list_automation_rules', 'GET /spaces/:sid/automation-rules', 'admin', 'List automation rules', 'Automation rules of the space (when an event happens, if a query matches, then act), with who changed them last.'),
 	t('create_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Create an automation rule', 'Add a rule. body: { id? (made up when left out), name, enabled, trigger: { event: created, status_changed (toStatus?), assigned, field_changed (field), commented, pr_opened or pr_merged }, condition (query, \'\' for every item), actions (1 to 5: set_field, assign, add_label, comment, transition), triggersOthers? }. Try it first with dry_run_automation_rule. A space has 20 rules at most.', { body: true, custom: 'rules' }),
 	t('update_automation_rule', 'PUT /spaces/:sid/automation-rules', 'admin', 'Change an automation rule', 'Change the rule ruleId: body holds the fields to change (name, enabled, trigger, condition, actions, triggersOthers); the rest stays.', {

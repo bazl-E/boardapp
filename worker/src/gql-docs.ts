@@ -268,6 +268,24 @@ fragment DevPR on PullRequest { id number title url state isDraft repository { n
   search(query: $q, type: ISSUE, first: 100) { issueCount nodes { __typename ... on Issue { id updatedAt } } }
 }`,
 
+	/**
+	 * github.com changes (github-notify.ts): facts and timeline events since a time of up to 20 changed issues, in one call.
+	 * Comment bodies only feed @mention detection; they are never stored or shown in a notification.
+	 */
+	GithubTimeline: `query GithubTimeline($ids: [ID!]!, $since: DateTime!) { nodes(ids: $ids) { ... on Issue { id number title author { login } assignees(first: 20) { nodes { login } } repository { id } projectItems(first: 20) { nodes { project { id } } }
+  timelineItems(since: $since, first: 25, itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT, LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT, RENAMED_TITLE_EVENT, ISSUE_COMMENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+    pageInfo { hasNextPage }
+    nodes { __typename
+      ... on AssignedEvent { id createdAt actor { login } assignee { ... on User { login } } }
+      ... on UnassignedEvent { id createdAt actor { login } assignee { ... on User { login } } }
+      ... on LabeledEvent { id createdAt actor { login } label { name } }
+      ... on UnlabeledEvent { id createdAt actor { login } label { name } }
+      ... on ClosedEvent { id createdAt actor { login } stateReason }
+      ... on ReopenedEvent { id createdAt actor { login } }
+      ... on RenamedTitleEvent { id createdAt actor { login } previousTitle currentTitle }
+      ... on IssueComment { id createdAt author { login } body }
+      ... on ProjectV2ItemStatusChangedEvent { id createdAt actor { login } previousStatus status wasAutomated project { id } } } } } } }`,
+
 	/** A watcher's access check, with the watcher's own token (notify.ts). */
 	WatchAccess: `query WatchAccess($id: ID!) { node(id: $id) { ... on Issue { id } } }`,
 

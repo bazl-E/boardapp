@@ -254,28 +254,31 @@ implement('POST /notifications/read', async (c, { body, session }) => {
 
 const DEFAULT_PREFS: NotificationPrefs = {
 	pushEnabled: true,
-	events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started'],
+	events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started', 'labeled', 'renamed'],
 	mutedSpaces: [],
-	onlyMyItems: false
+	onlyMyItems: false,
+	githubChanges: true
 };
 
 implement('GET /me/notification-prefs', async (c, { session }) => {
-	const r = await c.env.DB.prepare('select push_enabled, events, muted_spaces, only_my_items from notification_prefs where user_id = ?1')
+	const r = await c.env.DB.prepare('select push_enabled, events, muted_spaces, only_my_items, github_changes from notification_prefs where user_id = ?1')
 		.bind(session.user.id)
-		.first<{ push_enabled: number; events: string; muted_spaces: string; only_my_items: number }>();
+		.first<{ push_enabled: number; events: string; muted_spaces: string; only_my_items: number; github_changes: number }>();
 	if (!r) return DEFAULT_PREFS;
-	return { pushEnabled: !!r.push_enabled, events: JSON.parse(r.events), mutedSpaces: JSON.parse(r.muted_spaces), onlyMyItems: !!r.only_my_items };
+	return { pushEnabled: !!r.push_enabled, events: JSON.parse(r.events), mutedSpaces: JSON.parse(r.muted_spaces), onlyMyItems: !!r.only_my_items, githubChanges: r.github_changes !== 0 };
 });
 
 implement('PUT /me/notification-prefs', async (c, { body, session }) => {
+	// `githubChanges` left out (older clients, MCP) keeps the saved value.
 	await c.env.DB.prepare(
-		`insert into notification_prefs (user_id, push_enabled, events, muted_spaces, only_my_items) values (?1, ?2, ?3, ?4, ?5)
+		`insert into notification_prefs (user_id, push_enabled, events, muted_spaces, only_my_items, github_changes) values (?1, ?2, ?3, ?4, ?5, coalesce(?6, 1))
 		 on conflict (user_id) do update set push_enabled = excluded.push_enabled, events = excluded.events, muted_spaces = excluded.muted_spaces,
-		   only_my_items = excluded.only_my_items, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`
+		   only_my_items = excluded.only_my_items, github_changes = coalesce(?6, notification_prefs.github_changes), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`
 	)
-		.bind(session.user.id, body.pushEnabled ? 1 : 0, JSON.stringify(body.events), JSON.stringify(body.mutedSpaces), body.onlyMyItems ? 1 : 0)
+		.bind(session.user.id, body.pushEnabled ? 1 : 0, JSON.stringify(body.events), JSON.stringify(body.mutedSpaces), body.onlyMyItems ? 1 : 0, body.githubChanges === undefined ? null : body.githubChanges ? 1 : 0)
 		.run();
-	return body;
+	const r = await c.env.DB.prepare('select github_changes from notification_prefs where user_id = ?1').bind(session.user.id).first<{ github_changes: number }>();
+	return { ...body, githubChanges: r?.github_changes !== 0 };
 });
 
 /* ---------- push subscriptions (sending lives in notify.ts) ---------- */

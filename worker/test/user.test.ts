@@ -55,7 +55,8 @@ describe('user data (D1)', () => {
 		expect(d).toMatchObject({ pushEnabled: true, onlyMyItems: false });
 		const prefs = { pushEnabled: false, events: ['assigned'], mutedSpaces: ['s1'], onlyMyItems: true };
 		await call('/api/me/notification-prefs', { method: 'PUT', cookie, body: json(prefs) });
-		expect(await (await call('/api/me/notification-prefs', { cookie })).json()).toEqual(prefs);
+		// githubChanges left out keeps its value (on by default).
+		expect(await (await call('/api/me/notification-prefs', { cookie })).json()).toEqual({ ...prefs, githubChanges: true });
 		const sub = { endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`, keys: { p256dh: 'k', auth: 'a' } };
 		await call('/api/push/subscriptions', { method: 'POST', cookie, body: json(sub) });
 		await call('/api/push/subscriptions', { method: 'POST', cookie, body: json({ ...sub, keys: { p256dh: 'k2', auth: 'a' } }) });
