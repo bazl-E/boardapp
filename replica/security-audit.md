@@ -155,5 +155,5 @@ Severity: critical, high, medium, low, info. Line numbers are from before the fi
 All run on this branch after the fixes (2026-12-10):
 - `pnpm -r typecheck`: clean (shared, app, worker).
 - `pnpm test`: shared 287 passed, app 482 passed, worker 473 passed (0 failed).
-- Playwright (port 4194): see the final line of the run in the session report; `e2e/security-audit.spec.ts` (2 tests) and the related settings specs passed (17 of 17).
+- Playwright, whole suite (port 4194): 397 passed, 125 skipped (live-GitHub and opt-in specs), 0 failed; `e2e/security-audit.spec.ts` (2 tests) included.
 - New tests: `worker/test/hardening.test.ts` (9), `worker/test/space-fields.test.ts` (+1), `worker/test/notify.test.ts` (+1), `worker/test/space-admin.test.ts` (+2), `worker/test/mcp/tools.test.ts` (+3), `app/test/csv-export.test.ts` (2), `app/test/space-settings.test.ts` (extended), `e2e/security-audit.spec.ts` (2).
