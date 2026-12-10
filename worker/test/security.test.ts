@@ -1,11 +1,17 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, cleanup } from '../src/index';
 import { LIMITS, MemoryLimiter, memoryLimiter, WINDOW_MS } from '../src/ratelimit';
 import { IDLE_DAYS, SESSION_DAYS, slidingExpiry } from '../src/session';
-import { call, signIn } from './helpers';
+import { call, mockGitHub, signIn } from './helpers';
 
 /** Security hardening: rate limits, session lifetimes, HSTS. */
+
+// GET /me reads the person's organizations from GitHub. Without this the tests made real network calls with a
+// fake token, which timed out (5 s) on a slow connection.
+beforeEach(() => {
+	mockGitHub().on('GET', /^\/user\/orgs/, []);
+});
 
 afterEach(() => {
 	vi.unstubAllGlobals();
