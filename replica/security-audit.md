@@ -84,7 +84,7 @@ Severity: critical, high, medium, low, info. Line numbers are from before the fi
 | SA-14 | low | data safety | Space removal wrote the README copy from the start of the request; consent row left | fixed |
 | SA-15 | low | DoS | Smart commit key regex quadratic on long commit lines | fixed |
 | SA-16 | low | exposure | Local home paths and the owner's first name in docs; `.gitignore` gaps | fixed |
-| SA-17 | medium | exposure | Every commit's author email is a personal address | open: needs a history rewrite (decision 1) |
+| SA-17 | medium | exposure | Every commit's author email is a personal address | accepted: the owner keeps the full history (decision 1, 2026-12-10) |
 | SA-18 | low | exposure | Internal agent notes in replica/ (build logs, session logs, permission notes) | open: decision 2 |
 | SA-19 | low | authorization | Any writer can turn on sprint auto start and complete, which the cron runs as the consenting admin | open: decision 3 |
 | SA-20 | low | authorization | `permissionOf` treats ADMIN on any linked repo as space admin | open: needs a live GitHub check (decision 4) |
@@ -143,6 +143,7 @@ Severity: critical, high, medium, low, info. Line numbers are from before the fi
 ## 5. Decisions for the owner
 
 1. **Rewrite history before the first public push?** Author emails on all 305 commits (SA-17) and the old push contact address (commit 21061db, SA-07) and local paths are only removable by rewriting history (`git filter-repo` with a mailmap and a replace-text file), which changes every commit id. Alternative: publish a fresh single-commit history. Either way, do it before anyone forks.
+   **Owner's decision (2026-12-10): keep the full history as it is.** The author email in old commits and the old push contact in 21061db will be public. New commits can use the GitHub noreply address (GitHub, Settings, Emails, "Keep my email addresses private", then `git config user.email` with that address in this repository).
 2. **Keep the internal notes public?** `replica/build-log.md`, `status.md`, `bugs.md`, `wave5/*.md`, `review*.md`, `ui-review.md`, `live-recon-gap.md` are agent working notes (now free of personal paths and names). Suggest moving a cleaned design summary to `docs/` and dropping the rest from the public tree.
 3. **Where automation that acts as a person is configured.** Today PR rules live in the README (any Project writer can edit them on github.com) and sprint auto flags can be set by any writer, while the actions run as the consenting admin. Options: (a) move PR rules and sprint auto flags to D1 next to `automation_consent`, changeable by admins only, as `automation_rules` already are; (b) keep them in the README but make the cron and webhook ignore values not last written by an admin through the app (store a D1 hash of the admin-approved values). (a) is simpler and closes SA-19 and SA-25.
 4. **Space admin for organisation Projects (SA-20).** Check on GitHub whether a Project writer can link a repo they administer; if yes, base space admin on the default repo only (or the org role), as the notification-rules comment already suggests.
