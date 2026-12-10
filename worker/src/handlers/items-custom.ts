@@ -1,4 +1,5 @@
 import type { CustomField, SpaceConfig } from '@boardapp/shared';
+import { KindValueError, parseKindValue, withKind } from '@boardapp/shared/fieldKinds';
 import { DOCS } from '../gql-docs';
 import { invalid, notFound } from '../errors';
 import { implement } from '../routes';
@@ -8,17 +9,35 @@ import { itemsHint } from '../ctx';
 const CUSTOM_TYPES = new Set(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT', 'ITERATION']);
 
 /** Project fields the space did not create (its own status, priority, sprint, points and due fields are left out). */
-export function customFields(cfg: Pick<SpaceConfig, 'fields'>, fields: GhField[]): CustomField[] {
+export function customFields(cfg: Pick<SpaceConfig, 'fields' | 'fieldKinds'>, fields: GhField[]): CustomField[] {
 	const ours = new Set(Object.values(cfg.fields));
 	return fields
 		.filter((f) => f.id && !ours.has(f.id) && CUSTOM_TYPES.has(f.dataType))
-		.map((f) => ({
+		.map((f) => withKind({
 			id: f.id,
 			name: f.name,
 			dataType: f.dataType as CustomField['dataType'],
 			...(f.options ? { options: f.options.map((o) => ({ id: o.id, name: o.name, color: o.color })) } : {}),
 			...(f.configuration ? { iterations: f.configuration.iterations.map((i) => ({ id: i.id, title: i.title, startDate: i.startDate })) } : {})
-		}));
+		}, kindHintFor(cfg, f)));
+}
+
+/** The config's kind entry for a field, when its stored GitHub type still fits the kind. */
+function kindHintFor(cfg: Pick<SpaceConfig, 'fieldKinds'>, f: GhField) {
+	const h = cfg.fieldKinds?.[f.id];
+	if (!h) return undefined;
+	return (h.k === 'formula' ? f.dataType === 'NUMBER' : f.dataType === 'TEXT') ? h : undefined;
+}
+
+/** The GraphQL value for a field of our own kind (checked and normalized), or null to clear. */
+export function kindValue(f: CustomField, value: string | number | boolean | null): { text: string } | null {
+	try {
+		const v = parseKindValue(f, value);
+		return v === null ? null : { text: v };
+	} catch (e) {
+		if (e instanceof KindValueError) throw invalid(e.message);
+		throw e;
+	}
 }
 
 /** The GraphQL `ProjectV2FieldValue` for a custom field write, or an error when the value does not fit the field. */
@@ -80,8 +99,12 @@ implement('PUT /items/:iid/custom/:fid', async (c, { params, body, session }) =>
 	const f = customFields(s.config, s.project.fields.nodes).find((x) => x.id === params.fid);
 	if (!f) throw notFound('No such custom field in this space');
 	const base = { pid: s.project.id, item: pi.id, field: f.id };
-	if (body.value === null || body.value === '') await s.github.graphql(DOCS.ClearCustomValue, base);
-	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: customValue(f, body.value) });
+	if (f.kind) {
+		const v = kindValue(f, body.value);
+		if (v === null) await s.github.graphql(DOCS.ClearCustomValue, base);
+		else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: v });
+	} else if (body.value === null || body.value === '') await s.github.graphql(DOCS.ClearCustomValue, base);
+	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: customValue(f, body.value as string | number) });
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return fetchItem(s, params.iid);
 });

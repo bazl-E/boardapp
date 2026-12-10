@@ -1,4 +1,5 @@
 import type { SpaceConfig } from './domain';
+import { requiredMessage, type RequirableField } from './fieldRules';
 
 export type WorkflowRules = { mode: 'free' | 'restricted'; transitions: { from: string; to: string; name?: string }[]; global: string[] };
 
@@ -130,7 +131,8 @@ export function missingFields(required: RuleField[], input: TransitionInput | nu
 
 export type MoveCheck =
 	| { ok: true; rules: TransitionRule[]; assign: string | null }
-	| { ok: false; code: 'workflow_forbidden' | 'workflow_fields'; message: string; missing: RuleField[] };
+	| { ok: false; code: 'workflow_forbidden' | 'workflow_fields'; message: string; missing: RuleField[] }
+	| { ok: false; code: 'required_fields'; message: string; missing: RuleField[]; required: RequirableField[] };
 
 export interface MoveFacts {
 	type: string | null | undefined;
@@ -144,6 +146,8 @@ export interface MoveFacts {
 	reporter: string | null | undefined;
 	hasAssignee: boolean;
 	input?: TransitionInput | null;
+	/** Required layout fields (shared/fieldRules.ts `missingOnItem`) the item leaves empty; they block moves to a done status. */
+	missingRequired?: RequirableField[];
 }
 
 const listText = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -156,6 +160,8 @@ export function allowedText(rules: TransitionRule[]): string {
 
 /** Every rule check for one move (the allowed-targets check is separate: `isMoveAllowed`). */
 export function checkMove(config: RulesConfig, m: MoveFacts): MoveCheck {
+	if (m.toDone && m.missingRequired?.length)
+		return { ok: false, code: 'required_fields', message: `${requiredMessage(m.missingRequired, m.type)}. Fill them in before moving to "${m.toName}".`, missing: [], required: m.missingRequired };
 	const rules = rulesFor(config, m.type, m.from, m.to);
 	if (!rules.length) return { ok: true, rules, assign: null };
 	if (!mayMove(rules, m.role, m.login))
