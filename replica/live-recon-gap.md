@@ -2,7 +2,7 @@
 
 Source: the second Jira recon in `/Users/bazie/Downloads/Books/screen_shot/replica` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
 
-Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option) and to skip row 140 (global fields table), so 35 missing, 6 skip and 4 ask.
+Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option) and rows 91 and 189 (work log and time tracking, batch G), and to skip row 140 (global fields table), so 37 missing, 6 skip and 2 ask.
 
 Path shorthands used in the table:
 
@@ -119,7 +119,7 @@ Path shorthands used in the table:
 | 88 | Activity tabs all / comments / history | done | IV:1128-1164; e2e KB-3 (work log is row 91) | | |
 | 89 | Activity sort newest or oldest first | missing | IV:1156 always newest first | Newest / oldest toggle in the Activity header, saved per person. | S |
 | 90 | History entries with old and new values | partial | ItemDetail.timeline is StatusChange[] only (shared/src/domain.ts:380; IV:737-747) | Worker reads more timeline events (assigned, labeled, renamed, milestoned, closed / reopened, parent) and the History tab shows from and to for each. | M |
-| 91 | Work log list and empty state | ask | | Time tracking was excluded at the start. | |
+| 91 | Work log list and empty state | missing | | Owner decided 2026-12-10: build (batch G). Work log tab in Activity listing entries (who, when, time, note) with edit and delete; empty state with Log time. | M |
 | 92 | Comments with reply / like / reactions / edit / delete / copy link | partial | IV:749-785 | Reply: quotes the comment, mentions its author and shows the reply indented (marker in the body; GitHub has no threads). | S |
 | 93 | Comment quick-reply starters and M to comment | partial | IV:362-365 M key, hint IV:1143 | Starter chips under the empty comment box that fill in a short reply. | S |
 | 94 | Suggested mention chip in the comment box | missing | | Chip that suggests mentioning the assignee or reporter and inserts the @mention. | S |
@@ -217,7 +217,7 @@ Path shorthands used in the table:
 | 186 | Subtasks table with progress and column picker | done | app/src/lib/item/ChildTable.svelte; e2e I4-1 | | |
 | 187 | Epic page child items table with progress | done | ChildTable for any parent IV:1085-1097 | | |
 | 188 | Sprint field in work item details | done | IV:838-843 | | |
-| 189 | Log work dialog | ask | | Time tracking was excluded at the start. | |
+| 189 | Log work dialog | missing | | Owner decided 2026-12-10: build (batch G). Log work dialog (time spent, date started, remaining, note), time tracking bar in Details, time columns in the list, a time report per person and sprint with CSV export, and an MCP tool. Each entry is a GitHub comment with a hidden marker; totals in Project NUMBER fields Original estimate, Time spent and Remaining (recounted from the comments when needed). | M |
 | 190 | Clone with options | partial | IV:248-259 copyItem(ALL_PARTS) | Dialog with the new summary and checkboxes for attachments, children, links, comments and sprint. | S |
 | 191 | Move a work item to another space (wizard) | partial | IV:406-428 (repos of the same space); bulk move to another space BB:307-340 | Single-item Move to another space: pick space and repo, map status and type. | S |
 | 192 | Attachments: list or strip / download all / delete all / preview | partial | AttachmentList.svelte; app/src/lib/attachments/zip/DownloadAllButton.svelte; app/src/lib/media/MediaViewer.svelte | Delete all (writers, with confirm). | S |
@@ -291,11 +291,14 @@ Rows 42, 46, 133, 134, 135, 136, 137, 138, 139, 195.
 Files: SW plus a new app/src/lib/settings/WorkflowDiagram.svelte, SF, app/src/lib/item/FieldLayoutSection.svelte and fieldLayout.ts, CustomFieldsPanel.svelte, app/src/lib/ui/TypeIcon.svelte, a new app/src/routes/s/[key]/summary route reusing app/src/lib/reports charts, shared/src/config.ts (field type hints, layout rules, type icons), worker custom field routes.
 Tests: shared unit tests for field type parsing (checkbox, URL, people, formula, dependent options) and required-field checks; app unit tests for the diagram layout and summary aggregates; worker tests for custom field writes with type hints; e2e/settings-wave5.spec.ts (diagram shows nodes and arrows, zoom and keyboard move, type icon pick, required field blocks create, new field types edit in the item) and e2e/summary.spec.ts (tiles, donut, activity, breakdowns, epic progress).
 
+### Batch G: Work log and time tracking (2 rows, owner decision 2026-12-10)
+Rows 91, 189. Built after batch B merges (both change the item view's Activity and Details).
+Files: a new app/src/lib/item/WorkLog.svelte and LogWorkDialog.svelte, IV (Activity tab and Details time bar), shared/src/worklog.ts (marker format, duration parsing like 2h 30m, totals), worker routes for logging (comment plus Project number fields, created on first use), list columns, a time report in app/src/lib/reports with CSV export, an MCP tool.
+Tests: shared unit tests for duration parsing, markers and recounting; worker tests for log, edit, delete and field creation; e2e/worklog.spec.ts.
+
 ## 4. Ask the owner
 
 | # | question |
 |---|---|
-| 91 | Time tracking was excluded at the start: should the History area get a Work log tab after all? |
 | 110 | Bulk merge (fold several items into one): wanted, given GitHub has no merge and we would close the others as duplicates? |
 | 148 | Onboarding spotlight cards for first-time users: wanted? |
-| 189 | Log work dialog (time spent / remaining): build it, and if so in D1 or as comments? |
