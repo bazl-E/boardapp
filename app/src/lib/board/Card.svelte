@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Item, SpaceDetail } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
@@ -103,7 +104,7 @@
 	<span class="flex items-center gap-1.5">
 		<TypeIcon type={item.type} />
 		{#if flagged}<Flag size={12} class="fill-current text-flagged-icon" aria-label="Flagged" />{/if}
-		<span class="font-mono text-xs text-muted {resolved ? 'line-through' : ''}">{item.key}</span>
+		<ItemKey itemKey={item.key} compact done={resolved} />
 		<span class="flex-1"></span>
 		{#if days != null}
 			<span class="flex items-center gap-0.5" title={daysText} aria-label={daysText} role="img" data-testid="days-in-column" data-days={Math.floor(days)}>

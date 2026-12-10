@@ -154,7 +154,7 @@
 		<ul class="divide-y divide-line text-sm" data-testid="widget-list">
 			{#each view.chart.items as it (it.id)}
 				<li class="flex items-center gap-2 py-1.5">
-					<a class="shrink-0 font-mono text-xs text-link hover:underline" href={`/s/${spaceKey}/item/${it.number}`}>{it.key}</a>
+					<a class="shrink-0 font-mono text-xs whitespace-nowrap text-link hover:underline" href={`/s/${spaceKey}/item/${it.number}`}>{it.key}</a>
 					<span class="min-w-0 flex-1 truncate" title={it.title}>{it.title}</span>
 					<span class="shrink-0 text-xs text-muted">{it.status}</span>
 				</li>

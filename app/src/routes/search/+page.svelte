@@ -1,5 +1,6 @@
 <!-- Search across spaces. The query lives in ?q=; ?mode=query switches to the query language with autocomplete. -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import { ApiRequestError, formatQueryError, parseQuery, type SpaceDetail } from '@boardapp/shared';
 	import { createQueries, createQuery } from '@tanstack/svelte-query';
 	import { goto } from '$app/navigation';
@@ -258,7 +259,7 @@
 					<input type="checkbox" class="ml-3" aria-label={`Select ${r.item.key}`} checked={selected.has(r.item.id)} onchange={() => toggleSel(r)} />
 					<a href={`/s/${r.spaceKey}/backlog?item=${r.item.number}`} class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 hover:bg-hover {view === 'detail' && pickedKey === r.item.key ? 'bg-hover' : ''}" aria-current={view === 'detail' && pickedKey === r.item.key ? 'true' : undefined} onclick={(e) => pick(r.item.key, e)}>
 						<TypeIcon type={r.item.type} />
-						<span class="w-20 shrink-0 font-mono text-xs text-muted {r.item.state === 'CLOSED' ? 'line-through' : ''}">{r.item.key}</span>
+						<ItemKey itemKey={r.item.key} compact done={r.item.state === 'CLOSED'} class="min-w-20 shrink-0" />
 						<span class="min-w-0 flex-1 truncate">{r.item.title}</span>
 						{#if view === 'list'}<span class="max-md:hidden"><StatusLozenge status={loaded.find((d) => d.key === r.spaceKey)?.statuses.find((x) => x.id === r.item.statusId)} /></span>{/if}
 						<span class="text-xs text-muted max-sm:hidden">{timeAgo(r.item.updatedAt)}</span>

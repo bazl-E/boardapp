@@ -5,6 +5,7 @@
 	Field changes run through /batch with progress; close and delete run one item at a time.
 -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { BatchOp, Item, Space, SpaceDetail } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
@@ -284,7 +285,7 @@
 				<ul class="max-h-72 overflow-auto rounded-sm border border-line text-sm" aria-label="Changes">
 					{#each plan as c (c.item.id)}
 						<li class="flex flex-col gap-0.5 border-b border-line px-2 py-1.5 last:border-b-0">
-							<span><span class="font-mono text-xs text-muted">{c.item.key}</span> {c.item.title}</span>
+							<span><ItemKey itemKey={c.item.key} /> {c.item.title}</span>
 							<span class="text-xs">
 								{#if c.add.length}<span class="text-success-text">Adds {c.add.join(', ')}</span>{/if}
 								{#if c.add.length && c.remove.length}; {/if}
@@ -331,7 +332,7 @@
 			<p class="text-sm">These items move:</p>
 			<ul class="max-h-48 overflow-auto rounded-sm border border-line text-sm" aria-label="Items to move">
 				{#each chosen as it (it.id)}
-					<li class="flex min-w-0 gap-2 border-b border-line px-2 py-1 last:border-b-0"><span class="font-mono text-xs text-muted">{it.key}</span><span class="truncate">{it.title}</span></li>
+					<li class="flex min-w-0 gap-2 border-b border-line px-2 py-1 last:border-b-0"><ItemKey itemKey={it.key} /><span class="truncate">{it.title}</span></li>
 				{/each}
 			</ul>
 		{/if}

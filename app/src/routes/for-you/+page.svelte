@@ -1,5 +1,6 @@
 <!-- For you: your open work across spaces, items you opened lately, starred filters and items you watch. -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { Item } from '@boardapp/shared';
 	type SearchResult = { spaceId: string; spaceKey: string; item: Item };
 	import { createQuery } from '@tanstack/svelte-query';
@@ -57,7 +58,7 @@
 			<li>
 				<a href={itemHref(r)} class="flex items-center gap-3 px-4 py-2.5 hover:bg-hover">
 					<TypeIcon type={r.item.type} />
-					<span class="w-24 shrink-0 font-mono text-xs text-muted {r.item.state === 'CLOSED' ? 'line-through' : ''}">{r.item.key}</span>
+					<ItemKey itemKey={r.item.key} compact done={r.item.state === 'CLOSED'} class="min-w-24 shrink-0" />
 					<span class="min-w-0 flex-1 truncate">{r.item.title}</span>
 					<span class="text-xs text-muted max-sm:hidden">{timeAgo(r.item.updatedAt)}</span>
 					{#if r.item.assignees[0]}<Avatar user={r.item.assignees[0]} size={22} />{/if}

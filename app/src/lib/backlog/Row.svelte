@@ -3,6 +3,7 @@
 	summary, assignee, priority, parent and estimate in place: Enter saves, Escape cancels.
 -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Item, SpaceDetail } from '@boardapp/shared';
 	import { displayLabels, isFlagged } from '@boardapp/shared';
@@ -111,7 +112,7 @@
 	>
 		{#if show('type')}<TypeIcon type={item.type} />{/if}
 		{#if isFlagged(item)}<Flag size={12} class="fill-current text-flagged-icon" aria-label="Flagged" />{/if}
-		<span class="w-16 shrink-0 font-mono text-xs text-muted {item.state === 'CLOSED' ? 'line-through' : ''}">{item.key}</span>
+		<ItemKey itemKey={item.key} compact done={item.state === 'CLOSED'} class="min-w-16 shrink-0" />
 		<span class="min-w-0 flex-1 truncate">{item.title}</span>
 		{#if epic && show('epic')}<span class="max-w-32 truncate rounded-xs bg-type-epic/15 px-1.5 text-xs font-semibold text-type-epic uppercase max-lg:hidden" title={`Epic: ${epic.title}`}>{epic.title}</span>{/if}
 		{#if show('labels')}<span class="flex gap-1 max-md:hidden">{#each labels as l (l.name)}<LabelChip label={l} />{/each}</span>{/if}
@@ -129,7 +130,7 @@
 				save();
 			}}
 		>
-			<span class="w-16 shrink-0 font-mono text-xs text-muted">{item.key}</span>
+			<ItemKey itemKey={item.key} compact class="min-w-16 shrink-0" />
 			<span class="text-xs text-muted">{LABEL[editing]}</span>
 			{#if editing === 'title'}
 				<input class="input h-7 flex-1" aria-label="Summary" bind:value={draft} onkeydown={key} use:focus />

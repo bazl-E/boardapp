@@ -689,7 +689,7 @@
 	{@const done = r.state === 'CLOSED' || space.statuses.find((s) => s.id === r.statusId)?.category === 'done'}
 	<li class="group flex items-center gap-2 rounded-sm px-2 py-1 hover:bg-hover" data-done={done ? 'true' : undefined}>
 		<TypeIcon type={r.type} label={false} />
-		<a href={`/s/${ctx.key}/item/${r.number}`} class="font-mono text-xs text-muted {done ? 'line-through' : ''}">{r.key}</a>
+		<a href={`/s/${ctx.key}/item/${r.number}`} class="font-mono text-xs whitespace-nowrap text-muted {done ? 'line-through' : ''}">{r.key}</a>
 		<span class="min-w-0 flex-1 truncate text-sm {done ? 'text-muted line-through' : ''}">{r.title}</span>
 		<StatusLozenge status={space.statuses.find((s) => s.id === r.statusId)} />
 		{#if onremove && canEdit}<button class="icon-btn size-6 opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={`Remove link to ${r.key}`} onclick={onremove}><X size={14} /></button>{/if}

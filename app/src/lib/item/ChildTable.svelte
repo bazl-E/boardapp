@@ -108,7 +108,7 @@
 								{#if c === 'key'}
 									<span class="flex items-center gap-1.5 whitespace-nowrap">
 										<TypeIcon type={r.type} label={false} />
-										<a href={`/s/${spaceKey}/item/${r.number}`} class="font-mono text-xs text-muted hover:underline {isDone ? 'line-through' : ''}">{r.key}</a>
+										<a href={`/s/${spaceKey}/item/${r.number}`} class="font-mono text-xs whitespace-nowrap text-muted hover:underline {isDone ? 'line-through' : ''}">{r.key}</a>
 									</span>
 								{:else if c === 'title'}
 									<span class="line-clamp-2 min-w-32 {isDone ? 'text-muted line-through' : ''}">{r.title}</span>

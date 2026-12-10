@@ -1,6 +1,7 @@
 <!-- Kanban backlog (inventory 15): the first board column's items, plus "Selected for development" (the next
      column). Dragging a row into "Selected for development" moves it onto the board. -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { BoardColumn, Item, SpaceDetail } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { tick } from 'svelte';
@@ -92,7 +93,7 @@
 						{:else}
 							<a href={`/s/${spaceKey}/item/${it.number}`} class="flex h-row items-center gap-2 border-b border-line bg-surface px-3 text-sm hover:bg-hover" onclick={(e) => open(it, e)}>
 								<TypeIcon type={it.type} />
-								<span class="font-mono text-xs text-muted">{it.key}</span>
+								<ItemKey itemKey={it.key} compact />
 								<span class="min-w-0 flex-1 truncate">{it.title}</span>
 								<StatusLozenge status={space.statuses.find((s) => s.id === it.statusId)} />
 							</a>

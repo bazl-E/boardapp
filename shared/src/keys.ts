@@ -63,3 +63,21 @@ export function routeFromKey(key: string): string | null {
 	const k = parseKey(key);
 	return k ? itemRouteSegment(k.repoName, k.number, !!k.repoName) : null;
 }
+
+/**
+ * A key short enough for tight spots (backlog rows, cards): in a multi-repo key the repository part keeps its first
+ * and last characters around an ellipsis, so the space key, the end of the repo name and the number stay visible
+ * (SMK-boardapp-sandbox-2-1 becomes SMK-boa…x-2-1). Short keys, and keys without a repo part, are unchanged.
+ */
+export function compactKey(key: string, max = 14): string {
+	if (key.length <= max) return key;
+	const p = parseKey(key);
+	if (!p?.repoName) return key;
+	const fixed = p.spaceKey.length + String(p.number).length + 3; // two dashes and the ellipsis
+	const room = Math.max(2, max - fixed);
+	const repo = p.repoName;
+	if (repo.length <= room) return key;
+	const head = Math.ceil(room / 2);
+	const tail = room - head;
+	return `${p.spaceKey}-${repo.slice(0, head)}…${tail ? repo.slice(-tail) : ''}-${p.number}`;
+}

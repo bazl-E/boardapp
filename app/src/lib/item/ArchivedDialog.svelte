@@ -1,5 +1,6 @@
 <!-- Archived work items of a space (hidden from board and backlog), with Restore. -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { Item } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
@@ -39,7 +40,7 @@
 			{#each q.data.items as it (it.id)}
 				<li class="flex items-center gap-2 py-1.5">
 					<TypeIcon type={it.type} label={false} />
-					<span class="font-mono text-xs text-muted">{it.key}</span>
+					<ItemKey itemKey={it.key} />
 					<span class="min-w-0 flex-1 truncate text-sm">{it.title}</span>
 					<button class="btn btn-subtle h-7" disabled={busy === it.id} aria-label={`Restore ${it.key}`} onclick={() => restore(it)}>Restore</button>
 				</li>

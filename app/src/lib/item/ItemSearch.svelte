@@ -1,5 +1,6 @@
 <!-- Pick a work item of the space by key or title. -->
 <script lang="ts">
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { Item } from '@boardapp/shared';
 	import TypeIcon from '#lib/ui/TypeIcon.svelte';
 
@@ -27,7 +28,7 @@
 							q = '';
 						}}
 					>
-						<TypeIcon type={it.type} label={false} /><span class="font-mono text-xs text-muted">{it.key}</span><span class="truncate">{it.title}</span>
+						<TypeIcon type={it.type} label={false} /><ItemKey itemKey={it.key} /><span class="truncate">{it.title}</span>
 					</button>
 				</li>
 			{/each}
