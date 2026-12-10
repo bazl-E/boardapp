@@ -257,13 +257,14 @@ export async function checkGithubChanges(env: Env, token: string, space: { row: 
 	const out: GithubCheckResult = { notified: [], skipped: [], pending: [] };
 	const rules = await loadRules(env, sid);
 	if (!rules.githubChanges) {
-		// Off: nothing is read, and turning it back on starts from then (no backlog of old changes).
+		// Off: nothing is read, and turning it back on starts from the last check made while off (the watermark is set
+		// one overlap ahead, so the next read begins at this moment, not a few minutes before it).
 		if (!issueIds.length) return { ...out, off: true };
 		await env.DB.prepare(
-			`insert into github_sync_state (space_id, watermark, pending, updated_at) values (?1, ?2, '[]', ?2)
+			`insert into github_sync_state (space_id, watermark, pending, updated_at) values (?1, ?2, '[]', ?3)
 			 on conflict (space_id) do update set watermark = excluded.watermark, pending = '[]', updated_at = excluded.updated_at`
 		)
-			.bind(sid, nowIso)
+			.bind(sid, new Date(now + OVERLAP_MS).toISOString(), nowIso)
 			.run();
 		return { ...out, off: true };
 	}

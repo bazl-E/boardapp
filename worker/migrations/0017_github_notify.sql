@@ -11,6 +11,34 @@
 alter table space_notification_rules add column github_changes integer not null default 1 check (github_changes in (0, 1));
 alter table notification_prefs add column github_changes integer not null default 1 check (github_changes in (0, 1));
 
+-- Two new notification kinds for github.com changes: labeled (labels added or removed) and renamed (title). SQLite
+-- cannot change a CHECK constraint, so the table is rebuilt with the same columns, rows and indexes.
+create table notifications_new (
+  id             text primary key,
+  user_id        text not null references users (id) on delete cascade,
+  space_id       text references spaces (id) on delete cascade,
+  issue_node_id  text not null,
+  issue_key      text not null,
+  kind           text not null check (kind in (
+                   'assigned', 'unassigned', 'status_changed', 'priority_changed',
+                   'sprint_changed', 'commented', 'mentioned', 'created',
+                   'sprint_started', 'sprint_completed', 'labeled', 'renamed')),
+  actor_login    text not null,
+  summary        text not null check (length(summary) <= 300),
+  burst_count    integer not null default 1 check (burst_count >= 1),
+  read_at        text,
+  created_at     text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at     text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+insert into notifications_new (id, user_id, space_id, issue_node_id, issue_key, kind, actor_login, summary, burst_count, read_at, created_at, updated_at)
+  select id, user_id, space_id, issue_node_id, issue_key, kind, actor_login, summary, burst_count, read_at, created_at, updated_at from notifications;
+drop table notifications;
+alter table notifications_new rename to notifications;
+create index notifications_user_created on notifications (user_id, created_at desc);
+create index notifications_user_unread on notifications (user_id) where read_at is null;
+create index notifications_user_issue on notifications (user_id, issue_node_id, kind, created_at);
+create index notifications_space on notifications (space_id);
+
 -- Per space: timeline events before `watermark` (minus a small overlap) are done. `pending` holds issue ids that a
 -- check could not finish (caps), so the next check reads them again even when they did not change since.
 create table github_sync_state (
