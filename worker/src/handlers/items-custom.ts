@@ -2,7 +2,8 @@ import type { CustomField, SpaceConfig } from '@boardapp/shared';
 import { DOCS } from '../gql-docs';
 import { invalid, notFound } from '../errors';
 import { implement } from '../routes';
-import { fetchItem, loadSpace, requireIssue, requireProjectItem, type GhField } from '../space';
+import { fetchItem, loadSpace, requireIssue, requireProjectItem, toItem, type GhField } from '../space';
+import { customFieldChange, recordFieldChanges } from '../field-history';
 import { itemsHint } from '../ctx';
 
 const CUSTOM_TYPES = new Set(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT', 'ITERATION']);
@@ -64,8 +65,10 @@ implement('PUT /items/:iid/start-date', async (c, { params, body, session }) => 
 		fid = made.createProjectV2Field.projectV2Field.id;
 	}
 	const base = { pid: s.project.id, item: pi.id, field: fid };
+	const old = toItem(s.config, s.keyRepos, issue, pi).custom?.[fid] ?? null;
 	if (body.date === null) await s.github.graphql(DOCS.ClearCustomValue, base);
 	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: { date: body.date } });
+	await recordFieldChanges(c.env, s.row.id, params.iid, session, [customFieldChange({ id: fid, name: START_DATE, dataType: 'DATE' }, old, body.date)]);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	const item = await fetchItem(s, params.iid);
 	// A field made just now is not in this request's field list yet; make sure the value shows.
@@ -80,8 +83,11 @@ implement('PUT /items/:iid/custom/:fid', async (c, { params, body, session }) =>
 	const f = customFields(s.config, s.project.fields.nodes).find((x) => x.id === params.fid);
 	if (!f) throw notFound('No such custom field in this space');
 	const base = { pid: s.project.id, item: pi.id, field: f.id };
-	if (body.value === null || body.value === '') await s.github.graphql(DOCS.ClearCustomValue, base);
-	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: customValue(f, body.value) });
+	const old = toItem(s.config, s.keyRepos, issue, pi).custom?.[f.id] ?? null;
+	const cleared = body.value === null || body.value === '';
+	if (cleared) await s.github.graphql(DOCS.ClearCustomValue, base);
+	else await s.github.graphql(DOCS.SetCustomValue, { ...base, value: customValue(f, body.value!) });
+	await recordFieldChanges(c.env, s.row.id, params.iid, session, [customFieldChange(f, old, cleared ? null : body.value)]);
 	itemsHint(c, s.row.id, session, [params.iid]);
 	return fetchItem(s, params.iid);
 });

@@ -6,7 +6,7 @@ import { addIteration, buildSelectOptions, deleteIteration, type IterationField,
 import { DEFAULT_PRIORITIES, desiredStatusOptions } from '../src/handlers/spaces';
 import schemaSdl from './fixtures/github-schema.graphql?raw';
 import { DOCS } from '../src/gql-docs';
-import { addClose, addFieldWrite, addLink, addPosition, addReopen, addSubIssue, MutationBuilder } from '../src/gql';
+import { addClose, addFieldWrite, addLink, addNumberWrite, addPosition, addReopen, addSubIssue, MutationBuilder } from '../src/gql';
 
 /**
  * Validates every GraphQL document the Worker sends against GitHub's public schema
@@ -45,6 +45,10 @@ function dynamicDocs(): Record<string, string> {
 		addFieldWrite(mb, 'points', c, 'P', 'I', { field: 'points', value: 3 });
 		addFieldWrite(mb, 'due', c, 'P', 'I', { field: 'due', value: '2026-12-31' });
 		addFieldWrite(mb, 'clear', c, 'P', 'I', { field: 'sprint', value: null });
+	});
+	build('SetTimeFields', (mb) => {
+		addNumberWrite(mb, 'spent', 'P', 'I', 'F1', 2.5);
+		addNumberWrite(mb, 'remaining', 'P', 'I', 'F2', null);
 	});
 	build('ResetStatus', (mb) => addFieldWrite(mb, 'set', c, 'P', 'I', { field: 'status', value: 'opt' }));
 	build('BatchResetStatus', (mb) => {

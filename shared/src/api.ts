@@ -32,6 +32,7 @@ import { templateRouteShapes } from './templates';
 import { Login, MAX_FILTER_SHARES, navRouteShapes } from './nav';
 import { orgTypeRouteShapes } from './orgTypes';
 import { automationRuleRouteShapes } from './automationRules';
+import { worklogRouteShapes } from './worklog';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -471,7 +472,8 @@ export const routes = {
 	...templateRouteShapes,
 	...orgTypeRouteShapes,
 	...automationRuleRouteShapes,
-	...navRouteShapes
+	...navRouteShapes,
+	...worklogRouteShapes
 } as const;
 
 export type Routes = typeof routes;

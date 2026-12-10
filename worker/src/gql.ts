@@ -66,6 +66,15 @@ export function addFieldWrite(mb: MutationBuilder, alias: string, cfg: SpaceConf
 	else mb.add(alias, `updateProjectV2ItemFieldValue(input: { projectId: ${p}, itemId: ${i}, fieldId: ${f}, value: ${mb.v('ProjectV2FieldValue!', val)} }) { clientMutationId }`);
 }
 
+/** Set a NUMBER field of a Project item, or clear it with null (time tracking fields). */
+export function addNumberWrite(mb: MutationBuilder, alias: string, projectId: string, itemId: string, fieldId: string, value: number | null): void {
+	const p = mb.v('ID!', projectId);
+	const i = mb.v('ID!', itemId);
+	const f = mb.v('ID!', fieldId);
+	if (value === null) mb.add(alias, `clearProjectV2ItemFieldValue(input: { projectId: ${p}, itemId: ${i}, fieldId: ${f} }) { clientMutationId }`);
+	else mb.add(alias, `updateProjectV2ItemFieldValue(input: { projectId: ${p}, itemId: ${i}, fieldId: ${f}, value: ${mb.v('ProjectV2FieldValue!', { number: value })} }) { clientMutationId }`);
+}
+
 export function addClose(mb: MutationBuilder, alias: string, issueId: string, reason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' = 'COMPLETED', duplicateOf?: string): void {
 	const id = mb.v('ID!', issueId);
 	const r = mb.v('IssueClosedStateReason', reason);

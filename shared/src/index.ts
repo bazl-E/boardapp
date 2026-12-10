@@ -9,3 +9,4 @@ export * from './query';
 export * from './workflow';
 export * from './nav';
 export * from './cover';
+export * from './worklog';

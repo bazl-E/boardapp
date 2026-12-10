@@ -29,6 +29,7 @@ import {
 } from '../space';
 import { scanPages } from './items-scan';
 import { historyEvents, type HistoryNode } from '../history';
+import { boardFieldChange, readFieldChanges, recordChanges, recordFieldChanges, type FieldChange } from '../field-history';
 import { importRepoIssues } from '../import';
 import { isTypeLabel, typeWrite } from '../workTypes';
 import { applyMovePlan, assertTransition } from '../workflowGuard';
@@ -226,7 +227,9 @@ implement('PATCH /items/:iid/fields', async (c, { params, body, session }) => {
 	const { sid: _sid, transition, ...w } = body;
 	const fw = w as FieldWrite;
 	const plan = fw.field === 'status' ? assertTransition(s, issue, pi, fw.value as string | null, { login: session.user.login, input: transition }) : null;
+	const before = toItem(s.config, s.keyRepos, issue, pi);
 	const change = await writeField(s, issue, pi, fw);
+	await recordFieldChanges(c.env, s.row.id, params.iid, session, [boardFieldChange(s, before, fw)]);
 	await applyMovePlan(s, issue, plan);
 	const item = fw.field === 'status' && fw.value ? await settleStatus(s, params.iid, fw.value as string, !!change) : await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
@@ -403,10 +406,12 @@ implement('GET /spaces/:sid/items/by-number/:n', async (c, { params, query, sess
 async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid: string, pre?: SpaceCtx) {
 	const params = { iid };
 	// The space (with the issue's Project values) and the issue detail are independent reads: run them together.
-	const [s, det, watch] = await Promise.all([
+	const [s, det, watch, fieldEvents] = await Promise.all([
 		pre ?? loadSpace(c, session, sid, [params.iid]),
 		readDetail(gh(session), params.iid),
-		c.env.DB.prepare('select 1 as w from watches where user_id = ?1 and issue_node_id = ?2').bind(session.user.id, params.iid).first()
+		c.env.DB.prepare('select 1 as w from watches where user_id = ?1 and issue_node_id = ?2').bind(session.user.id, params.iid).first(),
+		// Project field changes the app recorded (migration 0015); shown only after the item checks below pass.
+		readFieldChanges(c.env, sid, params.iid)
 	]);
 	const issue = requireIssue(s, params.iid);
 	const pi = requireProjectItem(s, issue);
@@ -434,7 +439,7 @@ async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid
 				from: n.previousStatus ? (statusName.get(n.previousStatus) ?? n.previousStatus) : null,
 				to: n.status ? (statusName.get(n.status) ?? n.status) : null
 			})),
-		events: historyEvents(det.events?.nodes, (p) => ref(p as Ref).key),
+		events: [...historyEvents(det.events?.nodes, (p) => ref(p as Ref).key), ...fieldEvents].sort((a, b) => a.at.localeCompare(b.at)),
 		viewerCanUpdate: det.viewerCanUpdate,
 		watching: !!watch
 	};
@@ -704,6 +709,8 @@ implement('POST /batch', async (c, { body, session }) => {
 	// Bulk move to another space: each target space is loaded once; moved issues are hinted in both spaces.
 	const targets = new Map<string, Promise<SpaceCtx>>();
 	const moved: { toSid: string; oldId: string; newId: string }[] = [];
+	// Board field changes for History (D1), recorded for the ops that went through.
+	const fieldChanges: { i: number; issueId: string; change: FieldChange }[] = [];
 
 	body.ops.forEach((op, i) => {
 		try {
@@ -725,6 +732,8 @@ implement('POST /batch', async (c, { body, session }) => {
 				if (op.write.field === 'status' && op.write.value) settle.push({ i, issueId: issue.id, projectItemId: pi.id, status: op.write.value as string, sent: !!change });
 				addFieldWrite(mb, `o${i}`, s.config, s.project.id, pi.id, op.write);
 				aliasOf.set(`o${i}`, i);
+				const fc = boardFieldChange(s, toItem(s.config, s.keyRepos, issue, pi), op.write);
+				if (fc) fieldChanges.push({ i, issueId: issue.id, change: fc });
 			} else if (op.op === 'rank') {
 				const pi = requireProjectItem(s, issue);
 				const after = op.afterItemId ? (isProjectItemId(op.afterItemId) ? op.afterItemId : requireProjectItem(s, requireIssue(s, op.afterItemId)).id) : null;
@@ -815,6 +824,7 @@ implement('POST /batch', async (c, { body, session }) => {
 			results[r.i] = { ok: false, error: e instanceof GitHubError ? e.code : (e as Error).message };
 		}
 	}
+	await recordChanges(c.env, s.row.id, session, fieldChanges.filter((f) => results[f.i]!.ok));
 	const changed = body.ops.filter((op, i) => results[i]!.ok && op.op !== 'transfer').map((op) => op.itemId);
 	// Changed items, read back in one request so the browser can skip a list refetch. Best effort.
 	if (changed.length && retryAfter === undefined) {

@@ -24,3 +24,4 @@ import './templates';
 import './org-types';
 import './automation-rules';
 import './nav';
+import './worklog';

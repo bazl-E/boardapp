@@ -236,6 +236,11 @@ fragment DevPR on PullRequest { id number title url state isDraft repository { n
   updateProjectV2ItemFieldValue(input: { projectId: $pid, itemId: $item, fieldId: $field, value: $value }) { clientMutationId } }`,
 	ClearCustomValue: `mutation ClearCustomValue($pid: ID!, $item: ID!, $field: ID!) {
   clearProjectV2ItemFieldValue(input: { projectId: $pid, itemId: $item, fieldId: $field }) { clientMutationId } }`,
+	/** Work log (handlers/worklog.ts): an issue's comments with only what the entries need, 100 per page. */
+	WorklogComments: `query WorklogComments($id: ID!, $after: String) { node(id: $id) { ... on Issue { id comments(first: 100, after: $after) {
+  pageInfo { hasNextPage endCursor } nodes { id body createdAt updatedAt viewerCanUpdate viewerCanDelete author { login avatarUrl } } } } } }`,
+	/** Time report: the newest 100 comments of up to 100 issues in one call (only issues with time logged are read). */
+	WorklogReport: `query WorklogReport($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id comments(last: 100) { totalCount nodes { body createdAt author { login } } } } } }`,
 	/** Create a branch from a work item: the issue's repository and its default branch head. */
 	BranchBase: `query BranchBase($id: ID!) { node(id: $id) { ... on Issue { id repository { id nameWithOwner url defaultBranchRef { name target { oid } } } } } }`,
 	CreateBranch: `mutation CreateBranch($issue: ID!, $oid: GitObjectID!, $name: String!, $repo: ID!) {

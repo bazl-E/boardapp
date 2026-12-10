@@ -102,6 +102,8 @@ export const TOOLS: ToolDef[] = [
 	t('list_notifications', 'GET /notifications', 'read', 'List notifications', 'Your notifications, paged with query.cursor.', { query: true }),
 	t('list_saved_filters', 'GET /filters', 'read', 'List saved filters', 'Your saved filters and the ones shared with you (access: owner, edit or view), with name, description and query. Run one with search_items using its query.'),
 	t('list_stars', 'GET /me/stars', 'read', 'List starred spaces and items', 'Spaces and items you starred, newest first (kind, targetId, spaceId, key, title).'),
+	t('get_work_log', 'GET /items/:iid/worklog', 'read', 'Get the work log', 'Work log entries of an item (who, minutes, date started, note) and its time totals in minutes: estimate, time spent, remaining (stored and counted from the entries).', { query: true }),
+	t('time_report', 'GET /spaces/:sid/worklog', 'read', 'Time report', 'Work logged in the space: one row per entry (person, item key, sprint id, minutes, date started), read from the items with time logged. partial = true when not every item could be read.'),
 	t('list_space_attachments', 'GET /spaces/:sid/attachments', 'read', 'List attachments in a space', 'Every attachment of the items in the space (name, size, kind, repo and issue number). partial = true when GitHub cut the list short.'),
 
 	// ---- items (write)
@@ -123,6 +125,8 @@ export const TOOLS: ToolDef[] = [
 	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),
 	t('create_branch', 'POST /items/:iid/branch', 'write', 'Create a branch', 'Create a development branch for an item.', W),
 	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app). Set notify to false to skip boardapp\'s in-app, push and email notices; GitHub\'s own notifications still go out.', { body: true, space: 'required' }),
+	t('log_work', 'POST /items/:iid/worklog', 'write', 'Log work', 'Log time on an item. body: minutes (whole minutes, 2h 30m = 150), started (YYYY-MM-DD), note (optional), remaining (optional minutes: set the remaining time; left out, it goes down by the time logged). The entry is a comment on the issue; the Time spent and Remaining fields are recounted. Needs write access to the space; the time fields are made on first use.', W),
+	t('set_estimate', 'PUT /items/:iid/estimate', 'write', 'Set the original estimate', 'body.minutes: the original estimate in minutes, or null to clear it. Remaining is recounted from it.', W),
 	t('upload_attachment', 'POST /items/:iid/attachments', 'write', 'Upload an attachment', 'Attach a file: name, contentType and base64 content (10 MB at most; executables and scripts are refused).', { custom: 'upload' }),
 	// ---- comments (write)
 	t('add_comment', 'POST /items/:iid/comments', 'write', 'Add a comment', 'body.body: the comment text (markdown).', W),
