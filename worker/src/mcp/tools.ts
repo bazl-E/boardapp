@@ -214,6 +214,32 @@ export const TOOLS: ToolDef[] = [
 	t('delete_custom_field', 'DELETE /spaces/:sid/fields/:fid', 'admin', 'Delete a custom field', 'Delete a custom field and its values.', { destructive: true })
 ];
 
+/**
+ * Routes of the API contract that have no tool on purpose, with the reason (replica/mcp-coverage.md lists them;
+ * worker/test/mcp/coverage.test.ts checks that every route is either here or behind a tool).
+ */
+export const NOT_TOOLS: Partial<Record<RouteKey, string>> = {
+	'GET /auth/login': 'Browser sign-in redirect to GitHub; an MCP connection has its own OAuth flow.',
+	'GET /auth/callback': 'GitHub sign-in callback (also ends the MCP connection flow); not an action.',
+	'POST /auth/logout': 'Ends the browser session; MCP connections are revoked on the Connected apps page instead.',
+	'DELETE /me': 'Deletes the account and every connection; only the person, in the browser, after typing a confirmation.',
+	'GET /spaces/:sid/changes': 'Cheap poll that keeps an open browser tab fresh; tools read current data on every call.',
+	'PUT /items/:iid/presence': 'Browser heartbeat showing who has an item open; an assistant has no open view.',
+	'POST /markdown': 'Renders a markdown preview to HTML for the editor; tools take and return markdown text.',
+	'GET /push/vapid-key': 'Browser push setup (public key for the service worker).',
+	'POST /push/subscriptions': 'Registers a browser for push notifications; tied to a device.',
+	'DELETE /push/subscriptions': 'Removes a browser push registration; tied to a device.',
+	'GET /spaces/:sid/live': 'WebSocket upgrade for live hints between browser tabs.',
+	'POST /webhooks/github': 'Called by GitHub with a signed payload, never by a person.',
+	'GET /me/email': "Holds the person's email address; email settings stay in the browser so an assistant never reads or changes where mail goes.",
+	'PUT /me/email': 'Changes the email address and sends a confirmation mail; kept out of reach of assistants (mail to an address the assistant picked).',
+	'POST /me/email/confirm-again': 'Sends a confirmation mail; part of the browser email setup.',
+	'POST /email/confirm': 'Confirms an address with the token from the mail (public route, the token is a secret).',
+	'POST /email/unsubscribe': 'One-click unsubscribe from a mail link (public route, signed token).',
+	'GET /dev/mail': 'Development mailbox, local only.',
+	'DELETE /dev/mail': 'Development mailbox, local only.'
+};
+
 /** Path parameters of a route key, in order (`:sid`, `:iid`...). */
 export function pathParams(route: RouteKey): string[] {
 	return [...route.matchAll(/:(\w+)/g)].map((m) => m[1]!);
