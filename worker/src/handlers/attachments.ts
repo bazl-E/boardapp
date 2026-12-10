@@ -121,7 +121,9 @@ async function readUpload(c: Context<AppEnv>, queryName: string | undefined): Pr
 	if (Number.isFinite(len) && len > MAX_ATTACHMENT_BYTES + 64 * 1024) throw tooLarge();
 	const ct = c.req.header('content-type') ?? '';
 	if (/^multipart\/form-data/i.test(ct)) {
-		const form = await c.req.raw.formData();
+		// Read with the cap first: a chunked body has no Content-Length, and formData() alone would buffer it all.
+		const buf = await readLimited(c.req.raw.body, MAX_ATTACHMENT_BYTES + 64 * 1024);
+		const form = await new Response(buf, { headers: { 'content-type': ct } }).formData();
 		const f = form.get('file');
 		if (!f || typeof f === 'string') throw invalid('Multipart upload needs a `file` field');
 		if (f.size > MAX_ATTACHMENT_BYTES) throw tooLarge();

@@ -104,3 +104,29 @@ describe('smart commits on a hostile commit message (SA-15)', () => {
 		expect(out).toEqual([{ key: 'APP-7', statusSlug: 'done' }]);
 	});
 });
+
+describe('attachment uploads without Content-Length (SA-28)', () => {
+	it('a chunked multipart body over the limit is refused with 413 while reading, before GitHub is called', async () => {
+		const { cookie } = await signIn('alice');
+		const gh = mockGitHub();
+		const chunk = new Uint8Array(1024 * 1024).fill(65);
+		let sent = 0;
+		const body = new ReadableStream<Uint8Array>({
+			pull(ctl) {
+				if (sent++ < 30) ctl.enqueue(chunk);
+				else ctl.close();
+			}
+		});
+		const res = await call('/api/items/I_1/attachments', {
+			method: 'POST',
+			cookie,
+			body,
+			headers: { 'content-type': 'multipart/form-data; boundary=xyz' },
+			// @ts-expect-error: Node and workerd need this for a streamed request body
+			duplex: 'half'
+		});
+		expect(res.status).toBe(413);
+		expect(sent).toBeLessThan(30);
+		expect(gh.calls.length).toBe(0);
+	});
+});
