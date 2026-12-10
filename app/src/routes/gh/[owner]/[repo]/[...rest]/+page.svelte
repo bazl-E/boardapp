@@ -229,7 +229,7 @@
 
 				{#if b.repo.hasIssues}
 					<div class="flex flex-wrap items-center gap-2" role="search">
-						<label class="relative">
+						<label class="relative max-sm:w-full">
 							<span class="sr-only">Search issues</span>
 							<Search size={14} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
 							<input class="input h-8 w-56 pl-7 max-sm:w-full" type="search" placeholder="Search title or #number" bind:value={filter.q} />
