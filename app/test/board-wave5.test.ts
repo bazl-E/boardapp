@@ -209,7 +209,7 @@ describe('card menu (rows 8, 10, 12, 171)', () => {
 	const columns = [col('To Do', ['st_todo']), col('Doing', ['st_ip']), col('Empty', [])];
 	it('lists the actions in order, with move targets for the other mapped columns', () => {
 		const it = item({ sprintId: 'it_1' });
-		const labels = cardMenuItems(it, { canWrite: true, me: 'zoe', columns, inSprint: true, covers: true, actions }).map((m) => m.label);
+		const labels = cardMenuItems(it, { canWrite: true, me: 'zoe', columns, inSprint: true, actions }).map((m) => m.label);
 		expect(labels).toEqual([
 			'Open',
 			'Edit summary',
@@ -229,18 +229,18 @@ describe('card menu (rows 8, 10, 12, 171)', () => {
 			'Delete'
 		]);
 	});
-	it('leaves out cover and sprint entries when they do not apply, and names the flag and parent state', () => {
+	it('leaves out sprint entries when they do not apply, offers Cover always, and names the flag and parent state', () => {
 		const it = item({ labels: [{ name: 'flagged', color: 'x' }], parentId: 'I_1', assignees: [{ login: 'zoe', name: null }] });
-		const labels = cardMenuItems(it, { canWrite: true, me: 'zoe', columns, inSprint: true, covers: false, actions }).map((m) => m.label);
+		const labels = cardMenuItems(it, { canWrite: true, me: 'zoe', columns, inSprint: true, actions }).map((m) => m.label);
 		expect(labels).toContain('Remove flag');
 		expect(labels).toContain('Change parent');
 		expect(labels).toContain('Unassign me');
-		expect(labels).not.toContain('Cover');
+		expect(labels).toContain('Cover');
 		expect(labels).not.toContain('Remove from sprint');
 	});
 	it('readers can open and copy only; entries call their action with the item', () => {
 		const it = item();
-		const menu = cardMenuItems(it, { canWrite: false, me: 'zoe', columns, inSprint: false, covers: true, actions });
+		const menu = cardMenuItems(it, { canWrite: false, me: 'zoe', columns, inSprint: false, actions });
 		expect(menu.filter((m) => !m.disabled).map((m) => m.label)).toEqual(['Open', 'Copy link', 'Copy key']);
 		menu.find((m) => m.label === 'Copy key')!.onclick();
 		expect(actions.copyKey).toHaveBeenCalledWith(it);

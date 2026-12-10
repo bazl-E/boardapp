@@ -1,10 +1,18 @@
 import type { Item, Me, SpaceDetail } from '@boardapp/shared';
 import { getContext, setContext } from 'svelte';
+import type { CreateLinkKind } from './item/createPrefs';
 
 /** App-wide UI state (not server data). */
 export const ui = $state({
 	createOpen: false,
-	createDefaults: {} as { sprintId?: string | null; statusId?: string | null; parentId?: string | null; type?: string },
+	createDefaults: {} as {
+		sprintId?: string | null;
+		statusId?: string | null;
+		parentId?: string | null;
+		type?: string;
+		/** Linked items filled in (an item's link form, "Create new"): kinds read from the new item's side. */
+		links?: { kind: CreateLinkKind; id: string; key: string }[];
+	},
 	sidebarCollapsed: false,
 	drawerOpen: false,
 	searchFocus: 0,

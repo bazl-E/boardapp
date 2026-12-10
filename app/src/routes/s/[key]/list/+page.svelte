@@ -33,6 +33,7 @@
 	import { applyViewParams, baseView, compactView, loadPersonal, normalizeView, sameView, savePersonal, urlHasView } from '#lib/list/listView.js';
 	import { colorClass, formatFor } from '#lib/list/formatRules.js';
 	import ListChart from '#lib/list/ListChart.svelte';
+	import { groupFoldsKey, loadGroupFolds, saveGroupFolds } from '#lib/list/groupFolds.js';
 	import FormatRulesDialog from '#lib/list/FormatRulesDialog.svelte';
 	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
 	import { toast, toastError } from '#lib/toast.svelte.js';
@@ -83,8 +84,24 @@
 	/* rows in pages of 50 (gap row 118) */
 	let limit = $state(PAGE_SIZE);
 	const paging = $derived(pageInfo(rows.length, limit));
-	/* Folded groups (this visit only): the group header stays, its rows fade out (motion.md row 10). */
+	/*
+	 * Folded groups: the group header stays, its rows fade out (motion.md row 10). Remembered per person, per
+	 * space and per grouping in this browser (list/groupFolds.ts); restored folds apply without motion.
+	 */
 	const foldedGroups = new SvelteSet<string>();
+	const foldsKey = $derived(groupFoldsKey(me ?? '', ctx.key, groupBy));
+	$effect(() => {
+		const k = foldsKey;
+		untrack(() => {
+			foldedGroups.clear();
+			for (const g of loadGroupFolds(k)) foldedGroups.add(g);
+		});
+	});
+	function toggleGroup(key: string) {
+		if (foldedGroups.has(key)) foldedGroups.delete(key);
+		else foldedGroups.add(key);
+		saveGroupFolds(foldsKey, foldedGroups);
+	}
 	const display = $derived.by(() => {
 		let offset = 0;
 		const out = [];
@@ -715,7 +732,7 @@
 										class="-ml-1 flex items-center gap-1 rounded-xs px-1 hover:bg-hover"
 										aria-expanded={!foldedGroups.has(g.key)}
 										aria-label={`${foldedGroups.has(g.key) ? 'Expand' : 'Collapse'} ${g.name}`}
-										onclick={() => (foldedGroups.has(g.key) ? foldedGroups.delete(g.key) : foldedGroups.add(g.key))}
+										onclick={() => toggleGroup(g.key)}
 									><ChevronRight size={14} class="chev" /><span>{g.name} <span class="font-normal">({g.items.length})</span></span></button>
 									{#if ctx.canWrite && CREATE_IN_GROUP.has(groupBy)}
 										<button class="icon-btn size-6" aria-label={`Create in ${g.name}`} title={`Create in ${g.name}`} onclick={() => { creatingIn = g.key; newTitle = ''; }}><Plus size={14} /></button>

@@ -17,6 +17,7 @@
 	import { getSpaceCtx } from '#lib/ui.svelte.js';
 	import { CalendarClock, ChevronRight, CircleCheck, Ellipsis, Flag, ListChecks, Pencil } from '@lucide/svelte';
 	import CardCover from './CardCover.svelte';
+	import { cardCoverMode } from './covers';
 	import { fold } from '#lib/ui/motion.js';
 	import { dotsFor } from './daysInColumn';
 	import type { CardField } from './view';
@@ -53,7 +54,7 @@
 		stripe?: string | null;
 		/** Days in the current column (board setting "Days in column"); null hides the dots. */
 		days?: number | null;
-		/** Show the cover (board setting "Card covers"). */
+		/** The board's automatic cover (setting "Card covers": the first image). A picked cover shows either way. */
 		cover?: boolean;
 		/** Default fields the board's view hides. */
 		hide?: CardField[];
@@ -158,7 +159,7 @@
 	{:else}
 		<a {href} draggable="false" onclick={onopen} aria-label={aria} title={item.title} class="absolute inset-0 rounded-sm outline-offset-[-2px]" data-stripe={stripe ?? undefined}></a>
 		<div class="pointer-events-none relative flex flex-1 flex-col gap-1.5 p-2">
-			{#if cover}<CardCover iid={item.id} />{/if}
+			{#if cardCoverMode(cover, item.cover).show !== 'none'}<CardCover iid={item.id} auto={cover} picked={item.cover} />{/if}
 			<span class="line-clamp-2 text-sm font-medium {onmenu ? 'pr-12' : ''}" aria-hidden="true">{item.title}</span>
 			<!-- The card's own controls sit right-aligned and narrow, so the middle of a card always opens it. -->
 			{#if labels.length || (epic && shown('epic'))}

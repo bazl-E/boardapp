@@ -28,6 +28,20 @@ describe('items', () => {
 		expect(gh.gqlCalls('Items')[1]!.variables.after).toBe('CUR2');
 	});
 
+	it('GET items carries the picked card cover from the body marker, and nothing else of the body', async () => {
+		const { cookie, sid } = await setup();
+		const withBody = (n: number, body: string) => ({ ...issue(n), body });
+		mockGitHub()
+			.graphql('Space', { project: project(), issues: [] })
+			.graphql('Items', itemsPage([withBody(1, 'Text\n\n<!-- boardapp:cover color dusk -->'), withBody(2, 'No marker'), withBody(3, '<!-- boardapp:cover none -->')]));
+		const res = await call(`/api/spaces/${sid}/items`, { cookie });
+		const d = (await res.json()) as { items: Record<string, unknown>[] };
+		expect(d.items[0]!.cover).toEqual({ kind: 'color', color: 'dusk' });
+		expect('cover' in d.items[1]!).toBe(false);
+		expect(d.items[2]!.cover).toEqual({ kind: 'none' });
+		expect(d.items.some((i) => 'body' in i)).toBe(false);
+	});
+
 	it('GET items returns reporter, created and resolved dates, and the viewer\'s watching flag', async () => {
 		const { cookie, sid, userId } = await setup();
 		const a = { ...issue(1), author: { login: 'bob', avatarUrl: 'https://a/bob' }, createdAt: '2026-12-01T10:00:00Z', closedAt: null };

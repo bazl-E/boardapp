@@ -51,8 +51,12 @@ export async function gotoBacklog(page: Page, query = '') {
 }
 
 /** A board column (a section labelled by its h2, whose name starts with the column name). */
+/**
+ * An open board column. The folded strip ("To Do, collapsed, 4 items") is left out on purpose: while a column
+ * folds or unfolds, both exist for a moment, and a locator matching both would see two regions.
+ */
 export function column(page: Page, name: string): Locator {
-	return page.getByRole('region', { name: new RegExp(`^${escape(name)} ?,`) });
+	return page.getByRole('region', { name: new RegExp(`^${escape(name)} ?,(?! collapsed,)`) });
 }
 
 /** A board card by key. Its accessible name is "APP-7, title, type, ...". */
@@ -63,6 +67,23 @@ export function card(scope: Page | Locator, key: string): Locator {
 /** A backlog row by key (its name is the row text: type, key, title...). */
 export function row(scope: Page | Locator, key: string): Locator {
 	return scope.getByRole('link', { name: new RegExp(`\\b${escape(key)}\\b`) });
+}
+
+/**
+ * Opens a backlog row's right-click menu once the row has settled: no menu open and no move animation running on
+ * the row (a right-click while a moved row still slides can land on its neighbour). Retries until the row's own
+ * menu shows, then returns it.
+ */
+export async function openRowMenu(page: Page, key: string): Promise<Locator> {
+	const menu = page.getByRole('menu', { name: `${key} actions` });
+	await expect(async () => {
+		if (await page.getByRole('menu').count()) await page.keyboard.press('Escape');
+		await expect(page.getByRole('menu')).toHaveCount(0, { timeout: 1000 });
+		await expect.poll(() => row(page, key).evaluate((el) => el.closest('[data-row-id]')?.getAnimations({ subtree: true }).length ?? 0), { timeout: 2000 }).toBe(0);
+		await row(page, key).click({ button: 'right' });
+		await expect(menu).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	return menu;
 }
 
 /** Keys of the cards visible on the board, or in one column, in order. */

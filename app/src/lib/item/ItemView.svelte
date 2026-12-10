@@ -12,7 +12,8 @@
 	import { api } from '#lib/api.js';
 	import { fmtDate, timeAgo } from '#lib/board.js';
 	import { newRequestId, qk, replaceItem } from '#lib/queries.js';
-	import { getSpaceCtx, isTyping, ui } from '#lib/ui.svelte.js';
+	import { getSpaceCtx, isTyping, openCreate, ui } from '#lib/ui.svelte.js';
+	import { newItemLinkKind } from './createPrefs';
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { patchItem, setField, usersFor } from './actions';
 	import { recordRecentView } from '#lib/foryou/recent.js';
@@ -399,29 +400,12 @@
 		window.addEventListener('afterprint', done);
 		window.print();
 	}
-	/* Create a linked item from the link form (row 71). */
-	let linkCreate = $state(false);
-	let linkTitle = $state('');
-	let linkType = $state('');
-	let linkBusy = $state(false);
-	async function createLinked(e: SubmitEvent) {
-		e.preventDefault();
+	/* Create a linked item from the link form (row 71): the full create dialog, with the link filled in. */
+	function createLinked() {
 		const kind = linking;
-		const t = linkTitle.trim();
-		if (!it || !kind || !t || linkBusy) return;
-		linkBusy = true;
-		try {
-			const created = await api('POST /spaces/:sid/items', { params: { sid }, body: { repo: it.repo, type: linkType || null, title: t, fields: [], clientRequestId: newRequestId() } });
-			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, created));
-			linkTitle = '';
-			linkCreate = false;
-			await addLink(created, kind);
-			toast(`${created.key} created and linked`, 'success', { label: 'Open', run: () => goto(`/s/${ctx.key}/item/${created.number}`) });
-		} catch (err) {
-			toastError(err, 'Could not create the item');
-		} finally {
-			linkBusy = false;
-		}
+		if (!it || !kind) return;
+		linking = null;
+		openCreate({ links: [{ kind: newItemLinkKind(kind), id: it.id, key: it.key }] });
 	}
 
 	/* Item shortcuts: i assign to me, a assign, m comment, . actions, w watch, l labels, p priority, s status,
@@ -581,7 +565,6 @@
 	async function addLink(target: Item, kind = linking) {
 		if (!it) return;
 		linking = null;
-		linkCreate = false;
 		if (kind) await linkItems(qc, sid, it, kind, target);
 	}
 	async function removeLink(kind: 'blockedBy' | 'blocking', ref: ItemRef) {
@@ -1077,26 +1060,10 @@
 						{#if linking}
 							<div class="mb-2 rounded-sm border border-line p-2">
 								<p class="mb-1 text-sm">This item {LINK_TEXT[linking]}</p>
-								{#if linkCreate}
-									<form class="flex flex-col gap-1.5" onsubmit={createLinked} data-testid="create-linked">
-										<!-- svelte-ignore a11y_autofocus -->
-										<input class="input" bind:value={linkTitle} maxlength="256" placeholder="Summary of the new item" aria-label="Summary of the new linked item" autofocus />
-										{#if workTypes.length}
-											<select class="input h-8 text-sm" bind:value={linkType} aria-label="Work type of the new linked item">
-												{#each workTypes.filter((t) => t.level === 0) as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
-											</select>
-										{/if}
-										<span class="flex gap-2">
-											<button class="btn btn-primary btn-sm" disabled={linkBusy || !linkTitle.trim()}>{linkBusy ? 'Creating…' : 'Create and link'}</button>
-											<button type="button" class="btn btn-subtle btn-sm" onclick={() => (linkCreate = false)}>Back to search</button>
-										</span>
-									</form>
-								{:else}
-									<ItemSearch items={all} exclude={[it.id]} onselect={(t) => addLink(t)} />
-								{/if}
+								<ItemSearch items={all} exclude={[it.id]} onselect={(t) => addLink(t)} />
 								<span class="mt-1 flex gap-2">
-									{#if !linkCreate}<button class="btn btn-subtle btn-sm" onclick={() => ((linkCreate = true), (linkType = workTypes.find((t) => t.name === 'Task')?.name ?? workTypes.find((t) => t.level === 0)?.name ?? ''))}><Plus size={14} /> Create new</button>{/if}
-									<button class="btn btn-subtle btn-sm" onclick={() => ((linking = null), (linkCreate = false))}>Cancel</button>
+									<button class="btn btn-subtle btn-sm" onclick={createLinked}><Plus size={14} /> Create new</button>
+									<button class="btn btn-subtle btn-sm" onclick={() => (linking = null)}>Cancel</button>
 								</span>
 							</div>
 						{/if}

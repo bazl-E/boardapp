@@ -96,9 +96,13 @@ test.describe('item view wave 5', () => {
 		await page.getByRole('button', { name: 'Add a link' }).click();
 		await page.getByRole('menuitem', { name: 'Is blocked by…' }).click();
 		await page.getByRole('button', { name: 'Create new' }).click();
-		await page.getByRole('textbox', { name: 'Summary of the new linked item' }).fill('Ranking API');
-		await page.getByRole('combobox', { name: 'Work type of the new linked item' }).selectOption('Task');
-		await page.getByRole('button', { name: 'Create and link' }).click();
+		// The full create dialog (polish, row 71), with the link filled in from the new item's side.
+		const d = page.getByRole('dialog', { name: 'Create work item' });
+		await expect(d.getByRole('list', { name: 'Links to add' })).toContainText('blocks');
+		await expect(d.getByRole('list', { name: 'Links to add' })).toContainText('APP-9');
+		await d.getByLabel('Summary (required)').fill('Ranking API');
+		await d.getByLabel('Work type').selectOption('Task');
+		await d.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(page.getByText(/^APP-\d+ created and linked$/)).toBeVisible();
 		const key = (await page.getByText(/^APP-\d+ created and linked$/).textContent())!.match(/APP-\d+/)![0];
 		const created = await mockItem(page, key);

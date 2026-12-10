@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item, SpaceDetail } from '@boardapp/shared';
 import { BatchOp } from '@boardapp/shared';
 import { canRank, rankMove } from '../src/lib/list/view';
-import { moveOps, moveSummary, writableRepos } from '../src/lib/backlog/bulk';
+import { bulkMoveMapping, mappedMoveOps, moveOps, moveSummary, writableRepos } from '../src/lib/backlog/bulk';
 import { installMoveMock } from '../src/lib/backlog/mock-move';
 import { MockServer } from '../src/lib/mock/mockServer';
 
@@ -54,6 +54,40 @@ describe('move to another space', () => {
 		expect(moveSummary(items.slice(0, 1), 'Ops', 'acme/ops')).toMatch(/^APP-1 moves to Ops \(acme\/ops\)\./);
 		expect(moveSummary(items.slice(0, 3), 'Ops', 'acme/ops')).toMatch(/^APP-1, APP-2 and APP-3 move to Ops/);
 		expect(moveSummary(items, 'Ops', 'acme/ops')).toMatch(/APP-8 and 2 more move/);
+		expect(moveSummary(items.slice(0, 1), 'Ops', 'acme/ops', 8, true)).toContain('start in the statuses you chose');
+	});
+
+	it('bulk move maps each distinct status and type like the single-item move, and sends them per item', () => {
+		const from = [
+			{ id: 'a_todo', name: 'To Do', category: 'todo' as const },
+			{ id: 'a_rev', name: 'Review', category: 'inprogress' as const },
+			{ id: 'a_qa', name: 'QA', category: 'inprogress' as const }
+		];
+		const to = [
+			{ id: 'b_todo', name: 'to do', category: 'todo' as const },
+			{ id: 'b_prog', name: 'Doing', category: 'inprogress' as const },
+			{ id: 'b_rev', name: 'Review', category: 'inprogress' as const }
+		];
+		const items = [
+			{ id: 'I_1', statusId: 'a_todo', type: 'Story' },
+			{ id: 'I_2', statusId: 'a_qa', type: 'Bug' },
+			{ id: 'I_3', statusId: 'a_rev', type: 'Story' },
+			{ id: 'I_4', statusId: null, type: null }
+		];
+		const levels: Record<string, number> = { Story: 0, Bug: 0 };
+		const map = bulkMoveMapping(items, { statuses: from, levelOf: (t) => levels[t] }, { statuses: to, first: 'b_todo', types: [{ name: 'Task', level: 0 }, { name: 'Story', level: 0 }] });
+		// Same name wins (case-insensitive), then the same category, then the first column.
+		expect(map.status).toEqual({ a_todo: 'b_todo', a_qa: 'b_prog', a_rev: 'b_rev', '': 'b_todo' });
+		// Same type name kept; a missing type takes the first of its level.
+		expect(map.type).toEqual({ Story: 'Story', Bug: 'Task' });
+		map.status.a_qa = 'b_rev';
+		const ops = mappedMoveOps(['I_1', 'I_2', 'I_9'], items, 'sp_b', 'R_b', map);
+		for (const op of ops) expect(BatchOp.parse(op)).toEqual(op);
+		expect(ops).toEqual([
+			{ op: 'transfer', itemId: 'I_1', toSid: 'sp_b', repoId: 'R_b', statusId: 'b_todo' },
+			{ op: 'transfer', itemId: 'I_2', toSid: 'sp_b', repoId: 'R_b', statusId: 'b_rev', type: 'Task' },
+			{ op: 'transfer', itemId: 'I_9', toSid: 'sp_b', repoId: 'R_b' }
+		]);
 	});
 
 	it('the mock moves items into the other space, refuses bad targets and keeps other ops working', async () => {

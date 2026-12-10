@@ -37,8 +37,6 @@ export interface CardMenuEnv {
 	columns: BoardColumn[];
 	/** Scrum board showing a sprint: the item can go back to the backlog. */
 	inSprint: boolean;
-	/** Card covers are on for this board. */
-	covers: boolean;
 	actions: CardMenuActions;
 }
 
@@ -63,7 +61,8 @@ export function cardMenuItems(it: Item, env: CardMenuEnv): MenuEntry[] {
 		{ label: it.parentId ? 'Change parent' : 'Add parent', disabled: !w, onclick: () => a.parent(it) },
 		{ label: 'Labels', disabled: !w, onclick: () => a.labels(it) }
 	];
-	if (env.covers) out.push({ label: 'Cover', disabled: !w, onclick: () => a.cover(it) });
+	// A picked cover shows whether or not the board's automatic covers are on, so Cover is always offered.
+	out.push({ label: 'Cover', disabled: !w, onclick: () => a.cover(it) });
 	out.push({ label: isFlagged(it) ? 'Remove flag' : 'Add flag', disabled: !w, onclick: () => a.flag(it) });
 	if (env.inSprint && it.sprintId) out.push({ label: 'Remove from sprint', disabled: !w, onclick: () => a.removeFromSprint(it) });
 	out.push(

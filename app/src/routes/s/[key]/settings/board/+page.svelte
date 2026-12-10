@@ -537,7 +537,7 @@
 			<label class="flex items-start gap-2"><input type="checkbox" bind:checked={daysInColumn} onchange={changed} data-testid="opt-days-in-column" />
 				<span>Days in column<span class="block text-muted">Dots on each card for the days it has spent in its column, read from the status history of the cards on the board.</span></span></label>
 			<label class="flex items-start gap-2"><input type="checkbox" bind:checked={cardCovers} onchange={changed} data-testid="opt-card-covers" />
-				<span>Card covers<span class="block text-muted">The first image attached to an item shows at the top of its card. Images load as cards scroll into view.</span></span></label>
+				<span>Card covers<span class="block text-muted">When an item has no cover picked, its first image attachment shows at the top of its card. Covers people pick from a card's menu always show. Images load as cards scroll into view.</span></span></label>
 		</fieldset>
 		<label class="mb-2 flex items-center gap-2 text-sm">Colour cards by
 			<select class="input h-8 w-auto" bind:value={colorBy} disabled={!admin} onchange={changed}>{#each COLOR_BY as c (c.id)}<option value={c.id}>{c.label}</option>{/each}</select>

@@ -21,6 +21,18 @@ export const coverOf = (list: Att[], choice: CoverChoice | null = null): CoverVi
 	return img ? { url: img.url, name: img.name } : null;
 };
 
+/**
+ * What a card does about its cover: a picked colour shows at once (the board's item list carries the choice), a
+ * picked image is read from the attachments, and without a pick the first image is read only when the board's
+ * automatic "Card covers" option is on. A picked "no cover" shows nothing.
+ */
+export function cardCoverMode(auto: boolean, picked: CoverChoice | null | undefined): { show: 'none' } | { show: 'color'; color: CoverColor } | { show: 'load' } {
+	if (picked?.kind === 'none') return { show: 'none' };
+	if (picked?.kind === 'color') return { show: 'color', color: picked.color };
+	if (picked?.kind === 'image' || auto) return { show: 'load' };
+	return { show: 'none' };
+}
+
 const urlOf = (c: CoverView | null) => (c && 'url' in c ? c.url : '');
 
 type Entry = { cover: CoverView | null; at: number };

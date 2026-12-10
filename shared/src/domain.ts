@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COVER_COLORS, COVER_GRADIENTS } from './cover';
 
 /** Domain types shared by the Worker and the app. Work data comes from GitHub. */
 
@@ -442,7 +443,15 @@ export const Item = z.object({
 	closedAt: IsoDateTime.nullable().optional(),
 	watching: z.boolean().optional(),
 	/** GitHub Project custom fields we did not create, by field id: text, number, date (YYYY-MM-DD), option id or iteration id. */
-	custom: z.record(z.string(), z.union([z.string(), z.number()])).optional()
+	custom: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+	/** The card cover a person picked (marker in the issue body, shared/src/cover.ts); absent when none was picked. */
+	cover: z
+		.discriminatedUnion('kind', [
+			z.object({ kind: z.literal('image'), id: z.string().max(200) }),
+			z.object({ kind: z.literal('color'), color: z.enum([...COVER_COLORS, ...COVER_GRADIENTS]) }),
+			z.object({ kind: z.literal('none') })
+		])
+		.optional()
 });
 export type Item = z.infer<typeof Item>;
 

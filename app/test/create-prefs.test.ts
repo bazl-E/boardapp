@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	newItemLinkKind,
 	CREATE_HIDDEN_STORE,
 	CREATE_VIEW_STORE,
 	fieldShown,
@@ -101,5 +102,16 @@ describe('linked items on create', () => {
 		expect(linkCall('blocking', 'NEW', 'T')).toEqual({ route: 'POST /items/:iid/blocked-by', iid: 'T', issueId: 'NEW' });
 		expect(linkCall('relates', 'NEW', 'T')).toEqual({ route: 'POST /items/:iid/relates', iid: 'NEW', issueId: 'T' });
 		expect(linkCall('causes', 'NEW', 'T')).toEqual({ rel: 'causes' });
+	});
+});
+
+describe('newItemLinkKind (create a linked item from the link form)', () => {
+	it('reads the link from the new item side', () => {
+		expect(newItemLinkKind('blockedBy')).toBe('blocking');
+		expect(newItemLinkKind('blocking')).toBe('blockedBy');
+		expect(newItemLinkKind('relates')).toBe('relates');
+		expect(newItemLinkKind('clones')).toBe('is cloned by');
+		expect(newItemLinkKind('is caused by')).toBe('causes');
+		expect(newItemLinkKind('duplicates')).toBe('is duplicated by');
 	});
 });
