@@ -6,7 +6,7 @@
 <title>Self-hosting boardapp</title>
 <meta name="description" content="Run your own copy of boardapp on Cloudflare's free plan: GitHub OAuth app, D1, KV, Durable Object, secrets, deploy, updates, backups and troubleshooting." />
 <!-- The hosted boardapp that "Try it free" and "Sign in with GitHub" open. Self-hosters: set your own address. -->
-<meta name="boardapp-app-url" content="http://127.0.0.1:8787" />
+<meta name="boardapp-app-url" content="https://app.boardapp.alcovetasks.com" />
 <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -199,6 +199,9 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
     <li>remote D1 migrations (answer <code>y</code> to apply new ones);</li>
     <li><code>wrangler deploy --env production</code>, then a health check of <code>/api/health</code> and the home page headers.</li>
   </ol>
+  <p>Prefer to keep <code>wrangler.jsonc</code> as it is in the repository (easier to pull updates)? Leave the placeholders and pass the values in the environment instead; the script writes them into a temporary copy:</p>
+  <div class="code"><pre><code>BOARDAPP_D1_ID=&lt;database id&gt; BOARDAPP_KV_ID=&lt;namespace id&gt; BOARDAPP_DOMAIN=board.example.com scripts/deploy.sh</code></pre></div>
+  <p>Without <code>BOARDAPP_DOMAIN</code>, set <code>BOARDAPP_APP_URL</code> to your <code>workers.dev</code> address instead.</p>
   <p>Open your address and sign in. To connect an AI assistant, see <a href="mcp.html">AI assistants</a>.</p>
 </section>
 
@@ -230,8 +233,8 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
 <section id="custom-domain">
   <h2>Custom domain</h2>
   <ol>
-    <li>Add the domain to Cloudflare (it must use Cloudflare DNS).</li>
-    <li>In <code>wrangler.jsonc</code> under <code>env.production</code>, add <code>"routes": [{ "pattern": "board.example.com", "custom_domain": true }]</code> and set <code>APP_URL</code> to <code>https://board.example.com</code>. Cloudflare creates the DNS record and certificate.</li>
+    <li>Add the domain to Cloudflare (it must use Cloudflare DNS, on the same account as the Worker).</li>
+    <li>Deploy with <code>BOARDAPP_DOMAIN=board.example.com scripts/deploy.sh</code>. Cloudflare creates the DNS record and certificate (a name two levels down, such as <code>app.board.example.com</code>, can take a few minutes for its certificate), <code>APP_URL</code> becomes <code>https://board.example.com</code> and the <code>workers.dev</code> address is turned off. To do it by hand instead, add <code>"routes": [{ "pattern": "board.example.com", "custom_domain": true }]</code> under <code>env.production</code> and set <code>APP_URL</code>.</li>
     <li>Change the OAuth app's homepage and callback URL to the new host (<code>https://board.example.com/api/auth/callback</code>). An OAuth app has one callback host, so the <code>workers.dev</code> address stops working for sign-in; set <code>"workers_dev": false</code> once the domain works.</li>
     <li>Run <code>scripts/deploy.sh</code> again. Sessions are per host, so everyone signs in once more.</li>
   </ol>
@@ -241,7 +244,8 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
   <h2>The website's app address</h2>
   <p>The public website in <code>site/</code> is plain static HTML. Its <strong>Try it free</strong> and <strong>Sign in with GitHub</strong> buttons open the address in this tag, found near the top of every page (<code>site/*.html</code> and <code>site/help/*.html</code>):</p>
   <div class="code"><pre><code>&lt;meta name="boardapp-app-url" content="https://boardapp.&lt;your-subdomain&gt;.workers.dev" /&gt;</code></pre></div>
-  <p>Set it to your own address, no trailing slash, and host the <code>site/</code> folder on any static host. The website is optional: the app itself lives at your Worker's address.</p>
+  <p>Set it to your own address, no trailing slash. The website is optional: the app itself lives at your Worker's address.</p>
+  <p>To host the website on Cloudflare as well, <code>scripts/deploy-site.sh</code> publishes <code>site/</code> as static files on a second Worker, <code>boardapp-site</code> (no code runs; <code>site/_headers</code> adds the security headers). With <code>BOARDAPP_SITE_DOMAIN=www.example.com</code> it goes on that custom domain. Any other static host works too.</p>
 </section>
 
 <section id="updating">

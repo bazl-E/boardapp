@@ -22,3 +22,4 @@ blob-report
 
 # Local working notes (never published)
 /replica/
+.wrangler.production.jsonc

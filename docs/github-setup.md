@@ -69,20 +69,21 @@ Settings, Environments, **New environment** `production`.
 | Required reviewers | `bazl-E` | Every deploy waits until the owner approves the run. |
 | Deployment branches and tags | Selected branches: `main` | Another branch, a tag or a fork's branch can never deploy, even if a workflow is changed. |
 | Environment secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Only jobs in this environment (after approval) can read them. Never add them as repository secrets. |
+| Environment variables | `BOARDAPP_D1_ID`, `BOARDAPP_KV_ID`, `BOARDAPP_DOMAIN` (the app's custom domain), `BOARDAPP_SITE_DOMAIN` (the website's) | Identifiers, not credentials. `scripts/deploy.sh` and `scripts/deploy-site.sh` read them, so `wrangler.jsonc` keeps its placeholders for forks. |
 
 The Cloudflare API token: Cloudflare dashboard, My Profile, API Tokens, **Create Token**, custom token limited to
 this account, with **Account: Workers Scripts: Edit**, **Account: D1: Edit**, **Account: Workers KV Storage: Edit**
-and **Account: Account Settings: Read**. Add **Zone: Workers Routes: Edit** for the zone only when you move to a
-custom domain. Set a token expiry and renew it.
+and **Account: Account Settings: Read**, plus **Zone: Workers Routes: Edit** and **Zone: DNS: Edit** for the zone that
+holds the custom domains (only that zone). Set a token expiry and renew it.
 
 ```sh
 gh secret set CLOUDFLARE_API_TOKEN --env production --repo bazl-E/boardapp
 gh secret set CLOUDFLARE_ACCOUNT_ID --env production --repo bazl-E/boardapp
 ```
 
-Before the first deploy from Actions, commit the real production D1 id, KV id and `APP_URL` in `wrangler.jsonc`
-(`env.production`): they are identifiers, not secrets, and `scripts/deploy.sh` refuses to run while placeholders are
-left. The Worker's own secrets (`GITHUB_CLIENT_SECRET`, `SESSION_KEY` and the rest) stay in Cloudflare
+The production ids and domains come from the environment variables above, so nothing in `wrangler.jsonc` changes
+(`scripts/deploy.sh` refuses to run while a placeholder is neither filled in the file nor given in the environment).
+The Worker's own secrets (`GITHUB_CLIENT_SECRET`, `SESSION_KEY` and the rest) stay in Cloudflare
 (`wrangler secret put`) and never go to GitHub. Watch the first deploy run: `wrangler d1 migrations apply` asks for
 confirmation on a terminal and answers yes on its own in CI; if it ever waits for input, apply the migrations by hand
 once and rerun.

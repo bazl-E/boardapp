@@ -1,0 +1,14 @@
+{
+  // The public website (landing page, comparison and help desk): static files on their own Worker, no code.
+  // Deploy with scripts/deploy-site.sh; BOARDAPP_SITE_DOMAIN puts it on a custom domain of your Cloudflare account.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "boardapp-site",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": ".",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  "workers_dev": true,
+  "preview_urls": false
+}

@@ -6,18 +6,52 @@
 # Usage (from anywhere):  scripts/deploy.sh
 set -euo pipefail
 
+step() { printf '\n==> %s\n' "$*"; }
+fail() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
+
 cd "$(dirname "$0")/.."
 ENV=production
 WRANGLER=(npx --no-install wrangler)
 
-step() { printf '\n==> %s\n' "$*"; }
-fail() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
+# Production ids can come from the environment instead of being written into wrangler.jsonc (the deploy workflow
+# and anyone who keeps the repo's placeholders do this): BOARDAPP_D1_ID, BOARDAPP_KV_ID and BOARDAPP_APP_URL fill
+# REPLACE-WITH-PRODUCTION-D1-ID, REPLACE-WITH-PRODUCTION-KV-ID and the env.production APP_URL in a temporary copy
+# next to wrangler.jsonc (so its relative paths still work), which is removed when the script ends.
+# BOARDAPP_DOMAIN (for example app.example.com, a zone on the same Cloudflare account) serves the app on that
+# custom domain: Cloudflare creates the DNS record and certificate, APP_URL defaults to https://<domain>, and the
+# workers.dev address is turned off.
+CONFIG=wrangler.jsonc
+DOMAIN_ARGS=()
+if [ -n "${BOARDAPP_DOMAIN:-}" ]; then
+	[[ "$BOARDAPP_DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || fail "BOARDAPP_DOMAIN must be a host name such as app.example.com."
+	BOARDAPP_APP_URL=${BOARDAPP_APP_URL:-https://$BOARDAPP_DOMAIN}
+	export BOARDAPP_APP_URL
+	DOMAIN_ARGS=(--domain "$BOARDAPP_DOMAIN")
+fi
+if [ -n "${BOARDAPP_D1_ID:-}${BOARDAPP_KV_ID:-}${BOARDAPP_APP_URL:-}" ]; then
+	CONFIG=.wrangler.production.jsonc
+	trap 'rm -f .wrangler.production.jsonc' EXIT
+	node -e '
+		let t = require("fs").readFileSync("wrangler.jsonc", "utf8");
+		const { BOARDAPP_D1_ID: d1 = "", BOARDAPP_KV_ID: kv = "", BOARDAPP_APP_URL: url = "" } = process.env;
+		if (d1 && !/^[0-9a-f-]{36}$/.test(d1)) throw new Error("BOARDAPP_D1_ID is not a D1 database id");
+		if (kv && !/^[0-9a-f]{32}$/.test(kv)) throw new Error("BOARDAPP_KV_ID is not a KV namespace id");
+		if (url && !/^https:\/\/[a-z0-9.-]+$/i.test(url)) throw new Error("BOARDAPP_APP_URL must be https://host with no path or trailing slash");
+		if (d1) t = t.replace("REPLACE-WITH-PRODUCTION-D1-ID", d1);
+		if (kv) t = t.replace("REPLACE-WITH-PRODUCTION-KV-ID", kv);
+		if (url) t = t.replace("https://boardapp.REPLACE-SUBDOMAIN.workers.dev", url);
+		if (process.env.BOARDAPP_DOMAIN) t = t.replace(/("production"[\s\S]*?)"workers_dev":\s*true/, "$1\"workers_dev\": false");
+		require("fs").writeFileSync(".wrangler.production.jsonc", t);
+	' || fail "could not fill in the production ids from BOARDAPP_D1_ID, BOARDAPP_KV_ID and BOARDAPP_APP_URL."
+	echo "using production ids from the environment"
+fi
+
 
 step "1/8 Config placeholders"
 # Every placeholder in env.production, named with its line: REPLACE-* values anywhere outside comments,
 # and all-zero ids (the local dev D1 and KV ids) that would point production at nothing.
 PLACEHOLDERS=$(node -e '
-	const lines = require("fs").readFileSync("wrangler.jsonc", "utf8").split("\n");
+	const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n");
 	const start = lines.findIndex((l) => /"production"\s*:/.test(l));
 	const out = [];
 	lines.forEach((l, i) => {
@@ -30,21 +64,21 @@ PLACEHOLDERS=$(node -e '
 	});
 	if (start < 0) out.push("env.production is missing");
 	console.log(out.join("\n"));
-') || fail "could not read wrangler.jsonc."
+' "$CONFIG") || fail "could not read $CONFIG."
 if [ -n "$PLACEHOLDERS" ]; then
 	printf '%s\n' "$PLACEHOLDERS" >&2
 	HINT=""
 	grep -q 'REPLACE-WITH-PRODUCTION-D1-ID' <<<"$PLACEHOLDERS" && HINT+=" D1: 'npx wrangler d1 create boardapp' (self-hosting guide, "D1 database and migrations")."
 	grep -q 'REPLACE-SUBDOMAIN' <<<"$PLACEHOLDERS" && HINT+=" APP_URL: your workers.dev URL (step 2)."
 	grep -q 'REPLACE-WITH-PRODUCTION-KV-ID' <<<"$PLACEHOLDERS" && HINT+=" KV: 'npx wrangler kv namespace create OAUTH_KV' (step 2b)."
-	fail "wrangler.jsonc env.production still has the placeholders listed above.$HINT"
+	fail "$CONFIG env.production still has the placeholders listed above (or set BOARDAPP_D1_ID, BOARDAPP_KV_ID and BOARDAPP_APP_URL).$HINT"
 fi
-APP_URL=$(grep -o '"APP_URL": "https://[^"]*"' wrangler.jsonc | head -1 | sed 's/.*"\(https:[^"]*\)"/\1/')
+APP_URL=$(grep -o '"APP_URL": "https://[^"]*"' "$CONFIG" | head -1 | sed 's/.*"\(https:[^"]*\)"/\1/')
 [ -n "$APP_URL" ] || fail "no https APP_URL found in env.production of wrangler.jsonc."
 if node -e '
-	const t = require("fs").readFileSync("wrangler.jsonc", "utf8");
+	const t = require("fs").readFileSync(process.argv[1], "utf8");
 	const prod = t.slice(t.indexOf("\"production\""));
-	process.exit(/"DEV_MODE"\s*:/.test(prod) ? 0 : 1);'; then
+	process.exit(/"DEV_MODE"\s*:/.test(prod) ? 0 : 1);' "$CONFIG"; then
 	fail "DEV_MODE appears in env.production. Remove it: production must never run in dev mode."
 fi
 echo "APP_URL: $APP_URL"
@@ -57,7 +91,7 @@ fi
 echo "signed in to Cloudflare"
 
 step "3/8 Secrets present (names only)"
-SECRETS=$("${WRANGLER[@]}" secret list --env "$ENV" --format json 2>&1) || fail "'wrangler secret list --env $ENV' failed. Set the secrets first (self-hosting guide, "Secrets and variables")."
+SECRETS=$("${WRANGLER[@]}" secret list --config "$CONFIG" --env "$ENV" --format json 2>&1) || fail "'wrangler secret list --env $ENV' failed. Set the secrets first (self-hosting guide, "Secrets and variables")."
 MISSING=()
 for name in GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET SESSION_KEY WEBHOOK_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT; do
 	grep -q "\"$name\"" <<<"$SECRETS" || MISSING+=("$name")
@@ -78,14 +112,14 @@ pnpm build
 [ -f app/build/_headers ] || fail "app/build/_headers is missing: static pages would ship without security headers."
 grep -qi 'http-equiv="content-security-policy"' app/build/index.html || fail "app/build/index.html has no CSP meta tag (csp option of sveltekit() in app/vite.config.ts)."
 DRY=$(mktemp -d)
-"${WRANGLER[@]}" deploy --dry-run --env "$ENV" --outdir "$DRY" >/dev/null
+"${WRANGLER[@]}" deploy --dry-run --config "$CONFIG" --env "$ENV" --outdir "$DRY" >/dev/null
 rm -rf "$DRY"
 
 step "7/8 Remote D1 migrations (production database)"
-"${WRANGLER[@]}" d1 migrations apply boardapp --remote --env "$ENV"
+"${WRANGLER[@]}" d1 migrations apply boardapp --remote --config "$CONFIG" --env "$ENV"
 
 step "8/8 Deploy"
-"${WRANGLER[@]}" deploy --env "$ENV"
+"${WRANGLER[@]}" deploy --config "$CONFIG" --env "$ENV" ${DOMAIN_ARGS[@]+"${DOMAIN_ARGS[@]}"}
 
 step "Health check: $APP_URL/api/health"
 ok=""

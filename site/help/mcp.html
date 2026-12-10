@@ -6,7 +6,7 @@
 <title>Connect an AI assistant to boardapp</title>
 <meta name="description" content="boardapp is an MCP server. Connect Claude Code, Claude Desktop or any MCP client, choose read, write or admin and which spaces it may touch, and revoke it at any time." />
 <!-- The hosted boardapp that "Try it free" and "Sign in with GitHub" open. Self-hosters: set your own address. -->
-<meta name="boardapp-app-url" content="http://127.0.0.1:8787" />
+<meta name="boardapp-app-url" content="https://app.boardapp.alcovetasks.com" />
 <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -63,7 +63,8 @@
 
 <section id="claude-code">
   <h2>Claude Code</h2>
-  <div class="code"><pre><code>claude mcp add --transport http boardapp https://&lt;your-address&gt;/mcp</code></pre></div>
+  <div class="code"><pre><code>claude mcp add --transport http boardapp https://app.boardapp.alcovetasks.com/mcp</code></pre></div>
+  <p>That is our hosted copy. If you host your own, use your own address with <code>/mcp</code> at the end.</p>
   <p>Then run <code>/mcp</code> inside Claude Code and pick <code>boardapp</code>. Your browser opens the consent screen (sign in to boardapp first if asked), then GitHub's authorization, then returns to Claude Code.</p>
   <p>For a copy running on your own machine, use <code>http://localhost:8787/mcp</code>.</p>
 </section>

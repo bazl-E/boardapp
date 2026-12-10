@@ -43,9 +43,20 @@ jobs:
         run: pnpm install --frozen-lockfile
       # deploy.sh checks the config placeholders, the Cloudflare sign-in and the secret names, runs typecheck,
       # unit tests and the build again, applies new D1 migrations, deploys and checks /api/health.
-      - name: Deploy
+      # The production ids and domains are environment variables of `production` (not secrets: they are not
+      # credentials), so the repository's wrangler.jsonc keeps its placeholders for everyone who forks it.
+      - name: Deploy the app
         run: scripts/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOARDAPP_D1_ID: ${{ vars.BOARDAPP_D1_ID }}
+          BOARDAPP_KV_ID: ${{ vars.BOARDAPP_KV_ID }}
+          BOARDAPP_DOMAIN: ${{ vars.BOARDAPP_DOMAIN }}
           CI: "true"
+      - name: Deploy the website
+        run: scripts/deploy-site.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOARDAPP_SITE_DOMAIN: ${{ vars.BOARDAPP_SITE_DOMAIN }}
