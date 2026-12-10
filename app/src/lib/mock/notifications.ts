@@ -9,6 +9,8 @@ import type { Notification, NotificationKind, NotificationPrefs } from '@boardap
 export const NOTIFY_EVENT = 'boardapp:notifications';
 
 const FOLD_MS = 60_000;
+/** Two rows added in the same millisecond still get different ids. */
+let noteSeq = 0;
 /** A made-up key in the right shape; the mock never sends a push. */
 const MOCK_VAPID = 'BMockKeyForTheInMemoryServerOnly0000000000000000000000000000000000000000000000000000000';
 
@@ -42,7 +44,7 @@ export function seedNotifications(spaceId: string, spaceKey: string): MockNotify
 			n('N_2', 'status_changed', 'riya-k', 8, `moved ${spaceKey}-8 to In Review`, 90, false, 3),
 			n('N_1', 'commented', 'sam-ortiz', 7, `commented on ${spaceKey}-7`, 60 * 26, true)
 		],
-		prefs: { pushEnabled: false, events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started'], mutedSpaces: [], onlyMyItems: false },
+		prefs: { pushEnabled: false, events: ['assigned', 'status_changed', 'commented', 'mentioned', 'sprint_started', 'labeled', 'renamed'], mutedSpaces: [], onlyMyItems: false, githubChanges: true },
 		subs: []
 	};
 }
@@ -51,15 +53,16 @@ export class MockNotifications {
 	constructor(public state: MockNotifyState) {}
 
 	/** Add (or fold into a recent row) like the Worker does. */
-	add(n: Omit<Notification, 'id' | 'burstCount' | 'readAt' | 'createdAt'>) {
+	add(n: Omit<Notification, 'id' | 'burstCount' | 'readAt' | 'createdAt'>, o: { fromGithub?: boolean } = {}) {
 		const p = this.state.prefs;
 		if (!p.events.includes(n.kind) || (n.spaceId && p.mutedSpaces.includes(n.spaceId))) return;
+		if (o.fromGithub && p.githubChanges === false) return;
 		const now = Date.now();
 		const recent = this.state.items.find((x) => x.issueId === n.issueId && x.kind === n.kind && now - Date.parse(x.createdAt) < FOLD_MS);
 		if (recent) {
 			Object.assign(recent, { summary: n.summary, actorLogin: n.actorLogin, burstCount: recent.burstCount + 1, readAt: null, createdAt: new Date(now).toISOString() });
 			this.state.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-		} else this.state.items.unshift({ ...n, id: `N_${now}`, burstCount: 1, readAt: null, createdAt: new Date(now).toISOString() });
+		} else this.state.items.unshift({ ...n, id: `N_${now}_${++noteSeq}`, burstCount: 1, readAt: null, createdAt: new Date(now).toISOString() });
 		if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NOTIFY_EVENT));
 	}
 
@@ -75,7 +78,7 @@ export class MockNotifications {
 			},
 			'GET /me/notification-prefs': () => structuredClone(self.state.prefs),
 			'PUT /me/notification-prefs': ({ body }) => {
-				self.state.prefs = structuredClone(body);
+				self.state.prefs = { ...structuredClone(body), githubChanges: body.githubChanges ?? self.state.prefs.githubChanges ?? true };
 				return structuredClone(self.state.prefs);
 			},
 			'GET /push/vapid-key': () => ({ publicKey: MOCK_VAPID }),

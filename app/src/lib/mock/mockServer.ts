@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User, Version } from '@boardapp/shared';
+import type { Comment, Item, ItemDetail, ItemRef, Label, LiveHint, Notification, Priority, Repo, Space, SpaceConfig, SpaceDetail, Sprint, StatusOption, User, Version } from '@boardapp/shared';
 import { compileQuery, parseQuery } from '@boardapp/shared';
 import { renderMarkdown } from './markdown';
 import { isMoveAllowed } from '@boardapp/shared/workflow';
@@ -75,6 +75,13 @@ export class MockServer {
 	completeCalls: { destination: string; cursor: string | null }[] = [];
 	/** Next `GET /spaces/:sid/changes` answers `full: true` (a Project field edit on github.com). */
 	changesFull = false;
+	/**
+	 * github.com edits waiting for the next changes check (githubEdit). Like the Worker, the check turns them into
+	 * notifications for the people on the item, unless the space or the person turned github.com changes off.
+	 */
+	githubQueue: { sid: string; iid: string; actor: string; kind: Notification['kind']; summary: string; targets?: string[]; exclude?: string[] }[] = [];
+	/** Space toggle "Notify about changes made on github.com" (platform.ts keeps it with the notification rules). */
+	githubSpaceOn: (sid: string) => boolean = () => true;
 	filters: { id: string; name: string; query: string; spaceId: string | null; starred: boolean }[] = [
 		{ id: 'F_seed1', name: 'My open bugs', query: 'type = Bug AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC', spaceId: null, starred: true },
 		{ id: 'F_seed2', name: 'High priority on the board', query: '?prio=pr_highest,pr_high', spaceId: 'sp_app', starred: false }
@@ -159,11 +166,50 @@ export class MockServer {
 	ref(it: MockItem): ItemRef {
 		return { id: it.id, key: it.key, number: it.number, repoName: it.repoName, title: it.title, state: it.state, type: it.type, statusId: it.statusId };
 	}
-	/** An edit made on github.com: no live hint, only `updatedAt` moves (seen by GET /spaces/:sid/changes). */
-	githubEdit(iid: string, patch: Partial<Pick<MockItem, 'title' | 'state' | 'statusId' | 'points'>>) {
-		const { it } = this.findItem(iid);
-		Object.assign(it, patch);
+	/**
+	 * An edit made on github.com: no live hint, only `updatedAt` moves (seen by GET /spaces/:sid/changes). Title,
+	 * state, status, assignee and comment changes also queue a notification for the next changes check.
+	 */
+	githubEdit(
+		iid: string,
+		patch: Partial<Pick<MockItem, 'title' | 'state' | 'statusId' | 'points'>> & { assign?: string; comment?: string },
+		actor = 'riya-k'
+	) {
+		const { s, it } = this.findItem(iid);
+		const { assign, comment, ...fields } = patch;
+		const q = (kind: Notification['kind'], summary: string, targets?: string[], exclude?: string[]) => this.githubQueue.push({ sid: s.space.id, iid, actor, kind, summary, targets, exclude });
+		if (fields.title !== undefined && fields.title !== it.title) q('renamed', `renamed ${it.key} to ${fields.title}`);
+		if (fields.state && fields.state !== it.state) q('status_changed', fields.state === 'CLOSED' ? `closed ${it.key}` : `reopened ${it.key}`);
+		if (fields.statusId !== undefined && fields.statusId !== it.statusId) q('status_changed', `moved ${it.key} to ${s.statuses.find((x) => x.id === fields.statusId)?.name ?? 'no status'}`);
+		if (assign) {
+			const u = USERS.find((x) => x.login === assign) ?? { nodeId: `U_${assign}`, login: assign, name: null, avatarUrl: null };
+			if (!it.assignees.some((a) => a.login === assign)) it.assignees.push(u);
+			q('assigned', `assigned you ${it.key}: ${fields.title ?? it.title}`, [assign]);
+		}
+		if (comment) {
+			const mentions = [...comment.matchAll(/(^|\s)@([A-Za-z0-9-]+)/g)].map((m) => m[2]!.toLowerCase());
+			if (mentions.length) q('mentioned', `mentioned you in a comment on ${it.key}`, mentions);
+			// Like the Worker: people the comment mentions hear "mentioned" instead of "commented".
+			q('commented', `commented on ${it.key}`, undefined, mentions);
+		}
+		Object.assign(it, fields);
 		it.updatedAt = new Date(Date.now() + 1).toISOString();
+	}
+	/** The changes check: send the queued github.com edits of this space (once), like the Worker's github-notify.ts. */
+	flushGithub(sid: string) {
+		const s = this.st(sid);
+		const mine = this.githubQueue.filter((e) => e.sid === sid);
+		this.githubQueue = this.githubQueue.filter((e) => e.sid !== sid);
+		if (!this.githubSpaceOn(sid)) return;
+		for (const e of mine) {
+			const it = s.items.find((x) => x.id === e.iid);
+			if (!it || e.actor === ME.login) continue;
+			const me = ME.login.toLowerCase();
+			const onItem = it.assignees.some((a) => a.login === ME.login) || it.author?.login === ME.login || it.watching;
+			if (e.targets ? !e.targets.includes(me) : !onItem) continue;
+			if (e.exclude?.includes(me)) continue;
+			this.notes.add({ spaceId: sid, spaceKey: s.space.key, issueId: it.id, issueKey: it.key, number: it.number, kind: e.kind, actorLogin: e.actor, summary: e.summary }, { fromGithub: true });
+		}
 	}
 	touch(s: SpaceState, it: MockItem, by = ME.login) {
 		it.updatedAt = nowIso();
@@ -528,6 +574,7 @@ export class MockServer {
 			const since = Date.parse(query.since!);
 			const full = this.changesFull;
 			this.changesFull = false;
+			this.flushGithub(params.sid!);
 			return { ids: full ? [] : s.items.filter((x) => Date.parse(x.updatedAt) > since).map((x) => x.id), full, now: nowIso() };
 		},
 		'POST /spaces/:sid/items': ({ params, body }) => {

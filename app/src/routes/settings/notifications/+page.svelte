@@ -23,7 +23,9 @@
 		{ kind: 'sprint_changed', label: 'Sprint changes', hint: 'It moves into another sprint or back to the backlog' },
 		{ kind: 'created', label: 'New work items', hint: 'Something is added under an item you watch, or a space rule announces a new item' },
 		{ kind: 'sprint_started', label: 'Sprint started', hint: 'A sprint with your work in it begins' },
-		{ kind: 'sprint_completed', label: 'Sprint completed', hint: 'A sprint with your work in it ends' }
+		{ kind: 'sprint_completed', label: 'Sprint completed', hint: 'A sprint with your work in it ends' },
+		{ kind: 'labeled', label: 'Label changes', hint: 'A label is added to or removed from an item you are part of (on github.com)' },
+		{ kind: 'renamed', label: 'Title changes', hint: 'An item you are part of is renamed (on github.com)' }
 	];
 
 	let saving = $state(false);
@@ -126,6 +128,13 @@
 			<label class="mt-3 flex cursor-pointer items-center gap-2">
 				<input type="checkbox" class="size-4 accent-[var(--color-accent)]" checked={p.onlyMyItems} onchange={(e) => save({ ...p, onlyMyItems: e.currentTarget.checked })} />
 				<span>Only items I am assigned to or created (skip ones I only watch)</span>
+			</label>
+			<label class="mt-3 flex cursor-pointer items-start gap-2">
+				<input type="checkbox" class="mt-0.5 size-4 accent-[var(--color-accent)]" checked={p.githubChanges !== false} onchange={(e) => save({ ...p, githubChanges: e.currentTarget.checked })} />
+				<span>
+					<span class="block">Changes made on github.com</span>
+					<span class="block text-sm text-muted">Also tell me about the events above when someone makes them directly on GitHub, not in boardapp</span>
+				</span>
 			</label>
 		</section>
 
