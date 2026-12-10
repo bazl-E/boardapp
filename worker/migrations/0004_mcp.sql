@@ -1,4 +1,4 @@
--- MCP connected apps (replica/mcp.md). One row per OAuth grant given to an AI client.
+-- MCP connected apps. One row per OAuth grant given to an AI client.
 -- The grant has its OWN GitHub token (separate GitHub authorization during consent), AES-256-GCM encrypted.
 create table if not exists mcp_grants (
   id text primary key,                 -- our id (random UUID), also in the OAuth grant's props

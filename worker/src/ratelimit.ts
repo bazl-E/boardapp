@@ -3,7 +3,7 @@ import type { AppEnv, RateLimitBinding } from './env';
 import { errorJson } from './errors';
 
 /**
- * API rate limits (replica/security.md):
+ * API rate limits:
  * - 120 requests a minute per signed-in session,
  * - 60 a minute per IP for requests without a session,
  * - 20 a minute per IP for the sign-in routes (`/auth/login`, `/auth/callback`), on top of the above.

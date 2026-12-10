@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Production deploy for boardapp (Cloudflare Worker + Static Assets + D1 + Durable Object).
-# Runbook: replica/deploy.md. Stops at the first failure. Never prints secret values: it only reads
+# Guide: site/help/self-hosting.html. Stops at the first failure. Never prints secret values: it only reads
 # secret NAMES from `wrangler secret list`.
 #
 # Usage (from anywhere):  scripts/deploy.sh
@@ -34,7 +34,7 @@ PLACEHOLDERS=$(node -e '
 if [ -n "$PLACEHOLDERS" ]; then
 	printf '%s\n' "$PLACEHOLDERS" >&2
 	HINT=""
-	grep -q 'REPLACE-WITH-PRODUCTION-D1-ID' <<<"$PLACEHOLDERS" && HINT+=" D1: 'npx wrangler d1 create boardapp' (replica/deploy.md, step 2)."
+	grep -q 'REPLACE-WITH-PRODUCTION-D1-ID' <<<"$PLACEHOLDERS" && HINT+=" D1: 'npx wrangler d1 create boardapp' (self-hosting guide, "D1 database and migrations")."
 	grep -q 'REPLACE-SUBDOMAIN' <<<"$PLACEHOLDERS" && HINT+=" APP_URL: your workers.dev URL (step 2)."
 	grep -q 'REPLACE-WITH-PRODUCTION-KV-ID' <<<"$PLACEHOLDERS" && HINT+=" KV: 'npx wrangler kv namespace create OAUTH_KV' (step 2b)."
 	fail "wrangler.jsonc env.production still has the placeholders listed above.$HINT"
@@ -57,12 +57,12 @@ fi
 echo "signed in to Cloudflare"
 
 step "3/8 Secrets present (names only)"
-SECRETS=$("${WRANGLER[@]}" secret list --env "$ENV" --format json 2>&1) || fail "'wrangler secret list --env $ENV' failed. Set the secrets first (replica/deploy.md, step 4)."
+SECRETS=$("${WRANGLER[@]}" secret list --env "$ENV" --format json 2>&1) || fail "'wrangler secret list --env $ENV' failed. Set the secrets first (self-hosting guide, "Secrets and variables")."
 MISSING=()
 for name in GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET SESSION_KEY WEBHOOK_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT; do
 	grep -q "\"$name\"" <<<"$SECRETS" || MISSING+=("$name")
 done
-[ ${#MISSING[@]} -eq 0 ] || fail "missing secrets: ${MISSING[*]} (replica/deploy.md, step 4)."
+[ ${#MISSING[@]} -eq 0 ] || fail "missing secrets: ${MISSING[*]} (self-hosting guide, "Secrets and variables")."
 grep -q '"DEV_MODE"' <<<"$SECRETS" && fail "DEV_MODE is set as a production secret. Remove it: npx wrangler secret delete DEV_MODE --env $ENV"
 echo "all 7 secrets are set; DEV_MODE is not"
 

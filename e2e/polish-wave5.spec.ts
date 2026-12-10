@@ -1,4 +1,4 @@
-// Wave 5 polish (replica/wave5/polish.md): item panel and item dialog motion, create a linked item in the full
+// Polish: item panel and item dialog motion, create a linked item in the full
 // create dialog, required fields in the create dialog, picked card covers without the automatic option, bulk move
 // with status and work type mapping, and list group folds remembered per person.
 import type { Page } from '@playwright/test';

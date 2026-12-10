@@ -1,4 +1,4 @@
-<!-- Connected apps: AI assistants connected to the board app over MCP (replica/mcp.md). -->
+<!-- Connected apps: AI assistants connected to the board app over MCP (site/help/mcp.html). -->
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { qk } from '#lib/queries.js';

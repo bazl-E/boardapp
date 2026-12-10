@@ -20,21 +20,21 @@
       "migrations_dir": "worker/migrations"
     }
   ],
-  // MCP OAuth server storage (worker/src/mcp, replica/mcp.md). Local: any id works with wrangler dev.
+  // MCP OAuth server storage (worker/src/mcp). Local: any id works with wrangler dev.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "durable_objects": {
     "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SpaceRoom"] }],
   "triggers": { "crons": ["0 3 * * *", "0 * * * *"] },
-  // MAIL_PROVIDER: `log` keeps mail in D1 for /dev/mail (DEV_MODE only); production uses `resend` (replica/deploy.md).
+  // MAIL_PROVIDER: `log` keeps mail in D1 for /dev/mail (DEV_MODE only); production uses `resend` (self-hosting guide).
   "vars": { "APP_URL": "http://localhost:8787", "MAIL_PROVIDER": "log" },
   "observability": { "enabled": true },
 
   // Production: `wrangler deploy --env production` (scripts/deploy.sh). The top level above stays the local
   // dev config. Wrangler does not inherit vars, D1 or Durable Object bindings into an environment, so they are
   // repeated here; assets, the Durable Object migrations, observability and compatibility settings are inherited.
-  // DEV_MODE is deliberately absent: never add it here or as a secret. Secrets: see replica/deploy.md.
+  // DEV_MODE is deliberately absent: never add it here or as a secret. Secrets: see the self-hosting guide (site/help/self-hosting.html).
   "env": {
     "production": {
       // Same Worker name, so the URL is https://boardapp.<your-subdomain>.workers.dev (not boardapp-production).
@@ -55,7 +55,7 @@
           "migrations_dir": "worker/migrations"
         }
       ],
-      // REPLACE: the id printed by `npx wrangler kv namespace create OAUTH_KV` (replica/deploy.md).
+      // REPLACE: the id printed by `npx wrangler kv namespace create OAUTH_KV` (self-hosting guide).
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE-WITH-PRODUCTION-KV-ID" }],
       "durable_objects": {
         "bindings": [{ "name": "SPACE_ROOM", "class_name": "SpaceRoom" }]

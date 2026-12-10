@@ -1,4 +1,4 @@
-/* Copied from replica/design/tailwind.md ("app.css"). tokens.css is a copy of replica/design/tokens.css:
+/* The app's Tailwind theme. tokens.css holds the design tokens:
    re-copy both when the design worker changes them. */
 @import "tailwindcss";
 @import "./lib/styles/tokens.css";
@@ -213,7 +213,7 @@
 }
 
 /*
- * Motion pass (replica/wave5/motion.md). Transitions, not keyframes, so a second click mid-way reverses from where
+ * Motion. Transitions, not keyframes, so a second click mid-way reverses from where
  * it is. The duration tokens collapse to 1ms with reduced motion (tokens.css), so these become instant there.
  * Blocks that mount and unmount (folds, panels, toasts, rows) use the Svelte helpers in lib/ui/motion.ts.
  */

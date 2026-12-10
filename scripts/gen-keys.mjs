@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generates production secrets in the formats the Worker expects. Output goes to stdout so it can be piped
-// straight into `wrangler secret put` without showing on screen (see replica/deploy.md).
+// straight into `wrangler secret put` without showing on screen (see site/help/self-hosting.html, "Web push keys").
 //
 //   node scripts/gen-keys.mjs session   SESSION_KEY: 32 random bytes, base64 (AES-256-GCM key)
 //   node scripts/gen-keys.mjs webhook   WEBHOOK_SECRET: 32 random bytes, hex

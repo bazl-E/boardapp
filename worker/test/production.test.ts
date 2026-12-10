@@ -4,7 +4,7 @@ import { app } from '../src/index';
 
 /**
  * Production behaviour: the test pool runs with DEV_MODE=1 (vitest.config.ts), so these requests drop it
- * and use an https workers.dev origin, as the deployed Worker sees them (replica/deploy.md).
+ * and use an https workers.dev origin, as the deployed Worker sees them.
  */
 const PROD_ORIGIN = 'https://boardapp.example.workers.dev';
 const prodEnv = () => {

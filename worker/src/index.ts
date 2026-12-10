@@ -58,7 +58,7 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 }
 
 export default {
-	// MCP endpoint and its OAuth server (worker/src/mcp, replica/mcp.md); everything else is the app.
+	// MCP endpoint and its OAuth server (worker/src/mcp); everything else is the app.
 	fetch: (request, env, ctx) => (isMcpRequest(new URL(request.url)) ? mcpFetch(request, env, ctx) : app.fetch(request, env, ctx)),
 	async scheduled(controller, env, ctx) {
 		// Hourly: email digests and filter subscriptions (cron.ts). Daily at 03:00 UTC: cleanup.

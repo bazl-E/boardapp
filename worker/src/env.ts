@@ -26,7 +26,7 @@ export interface Env {
 	/** Sender, e.g. `boardapp <notifications@example.com>` (a domain verified at Resend). */
 	MAIL_FROM?: string;
 	/**
-	 * Optional Workers Rate Limiting bindings (free, see replica/security.md). Without them the Worker counts
+	 * Optional Workers Rate Limiting bindings (free, see the self-hosting guide, "Rate limits"). Without them the Worker counts
 	 * requests per isolate in memory (ratelimit.ts).
 	 */
 	RATE_LIMIT_SESSION?: RateLimitBinding;

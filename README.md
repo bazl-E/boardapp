@@ -45,8 +45,7 @@ goes far beyond that. Details: [site/help/index.html#limits](site/help/index.htm
 1. **Use ours.** Open the hosted copy from the website's *Try it free* button and sign in with GitHub. Read
    [Getting started](site/help/getting-started.html).
 2. **Host your own.** About twenty minutes with a GitHub account and a free Cloudflare account. Follow the
-   [self-hosting guide](site/help/self-hosting.html); the runbook in [replica/deploy.md](replica/deploy.md) has the
-   same steps.
+   [self-hosting guide](site/help/self-hosting.html).
 
 More help: [help desk](site/help/index.html), [AI assistants (MCP)](site/help/mcp.html),
 [privacy and security](site/help/security.html).
@@ -111,7 +110,6 @@ Playwright serves a mock build on port 4174 by default. To use another port, wri
 | `site/` | The public website and help desk (static HTML) |
 | `scripts/` | `deploy.sh` (production deploy with checks), `gen-keys.mjs` (secrets), `github-setup.sh` (repository settings) |
 | `docs/` | Docs for maintainers, such as [docs/github-setup.md](docs/github-setup.md) |
-| `replica/` | Design notes, architecture, security audit and deploy runbook |
 | `wrangler.jsonc` | Worker config: assets, D1, KV, Durable Object, cron, and the `production` environment |
 
 Every API route is declared once in `shared/src/api.ts`. The Worker implements it with

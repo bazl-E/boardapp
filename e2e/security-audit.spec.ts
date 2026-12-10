@@ -1,4 +1,4 @@
-// Security and data-safety audit 2026-12-10 (replica/security-audit.md): UI parts of the fixes.
+// Security and data-safety audit 2026-12-10: UI parts of the fixes.
 import { test, expect, confirmDialog, SPACE } from './fixtures';
 
 test.describe('SA field options', () => {

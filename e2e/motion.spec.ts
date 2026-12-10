@@ -1,4 +1,4 @@
-// Wave 5 motion pass (replica/wave5/motion.md): the sidebar, board column folds and backlog section folds animate
+// Motion: the sidebar, board column folds and backlog section folds animate
 // with CSS transitions or Svelte transitions, reverse when clicked again mid-way, and are instant with reduced motion.
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, gotoBacklog, gotoBoard } from './fixtures';

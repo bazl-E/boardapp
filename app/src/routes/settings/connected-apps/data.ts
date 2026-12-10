@@ -2,7 +2,7 @@ import type { McpAuditView, McpGrantView } from '@boardapp/shared/mcp/types';
 import { MOCK } from '#lib/api.js';
 
 /**
- * Connected apps (AI assistants connected over MCP, replica/mcp.md). These two calls are outside the
+ * Connected apps (AI assistants connected over MCP, site/help/mcp.html). These two calls are outside the
  * typed route contract: `GET /api/mcp/grants` and `POST /api/mcp/grants/:id/revoke`.
  */
 export interface ConnectedApps {

@@ -102,7 +102,7 @@
 	const label = $derived(item ? `${item.key} details` : 'Work item');
 
 	/*
-	 * Motion (replica/wave5/polish.md). The side panel slides in from the right edge and out the same way after a
+	 * Motion. The side panel slides in from the right edge and out the same way after a
 	 * click (gated: a panel open when the page loads is simply there). Switching layouts swaps at once. While it
 	 * slides out it is inert and loses its test id and label, so the page behaves as if it closed at once. The
 	 * centered dialog fades its backdrop and scales in (motion-backdrop, motion-modal) and closes at once.

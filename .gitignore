@@ -19,3 +19,6 @@ blob-report
 *.p12
 *.key
 .DS_Store
+
+# Local working notes (never published)
+/replica/

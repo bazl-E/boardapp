@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** MCP grant scopes (replica/mcp.md). Each scope includes the ones before it in this list. */
+/** MCP grant scopes (site/help/mcp.html). Each scope includes the ones before it in this list. */
 export const MCP_SCOPES = ['read', 'write', 'admin'] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 

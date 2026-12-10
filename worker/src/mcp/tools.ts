@@ -217,8 +217,8 @@ export const TOOLS: ToolDef[] = [
 ];
 
 /**
- * Routes of the API contract that have no tool on purpose, with the reason (replica/mcp-coverage.md lists them;
- * worker/test/mcp/coverage.test.ts checks that every route is either here or behind a tool).
+ * Routes of the API contract that have no tool on purpose, with the reason
+ * (worker/test/mcp/coverage.test.ts checks that every route is either here or behind a tool).
  */
 export const NOT_TOOLS: Partial<Record<RouteKey, string>> = {
 	'GET /auth/login': 'Browser sign-in redirect to GitHub; an MCP connection has its own OAuth flow.',

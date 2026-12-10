@@ -5,8 +5,8 @@ import type { AppEnv } from './env';
  * Security headers on every Worker response (REV-11).
  *
  * The app's pages are normally served by the assets layer, which does not run the Worker
- * (`run_worker_first` is only `/api/*`); the same policy for those belongs in `app/static/_headers`
- * (see replica/review-app-followups.md). Pages that do pass through the Worker get the app policy
+ * (`run_worker_first` is only `/api/*`); the same policy for those belongs in `app/static/_headers`.
+ * Pages that do pass through the Worker get the app policy
  * below, with a hash for each inline script (SvelteKit's bootstrap), so no 'unsafe-inline' for scripts.
  */
 

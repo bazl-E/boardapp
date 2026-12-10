@@ -1,5 +1,5 @@
 /**
- * Motion for folds, panels, rows and toasts (wave 5 motion pass, replica/wave5/motion.md).
+ * Motion for folds, panels, rows and toasts.
  *
  * Rules every helper here follows:
  * - Short: the token durations from styles/tokens.css (fast 120, base 180, slow 260 ms).

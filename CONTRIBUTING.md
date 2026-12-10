@@ -80,7 +80,7 @@ npx playwright test --reporter=line
    If a route should not be a tool, add it to `NOT_TOOLS` with the reason.
 5. Run `pnpm --filter @boardapp/worker test`. `worker/test/mcp/coverage.test.ts` fails when a route has neither a
    tool nor a reason, and checks that space-limited connections cannot reach outside their spaces.
-6. Update the tool table in `replica/mcp.md` and `replica/mcp-coverage.md`.
+6. Write a clear tool description (it is what assistants read), and update the summary in `site/help/mcp.html` if the tool opens a new area.
 
 ## Adding a D1 migration
 

@@ -10,7 +10,7 @@ import { getGrantByOAuthId, revokeGrant } from './grants';
 import { callRoute, handleMcp, MAX_MCP_BODY, originAllowed, resourceMetadataUrl, type McpProps } from './server';
 
 /**
- * OAuth 2.1 for the MCP endpoint (replica/mcp.md), in the same Worker:
+ * OAuth 2.1 for the MCP endpoint, in the same Worker:
  * - `/.well-known/oauth-protected-resource/mcp` (RFC 9728), `/.well-known/oauth-authorization-server` (RFC 8414)
  * - `/oauth/register` (RFC 7591), `/oauth/authorize` (our consent page), `/oauth/token` (code, refresh, revoke)
  * - `/api/auth/callback` with an `mcp.` state: the grant's own GitHub authorization (the app's registered callback)

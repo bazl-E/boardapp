@@ -8,7 +8,7 @@ import { MAX_JSON_BODY } from '../src/routes';
 import { seedSpace } from './fixtures';
 import { call, mockGitHub, signIn } from './helpers';
 
-/** Security audit 2026-12-10 (replica/security-audit.md): small hardening fixes, each with the test that would have caught it. */
+/** Security audit 2026-12-10: small hardening fixes, each with the test that would have caught it. */
 
 afterEach(() => vi.unstubAllGlobals());
 
