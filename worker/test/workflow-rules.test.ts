@@ -46,7 +46,7 @@ describe('workflow transition rules', () => {
 		expect(res.status).toBe(409);
 		const e = (await res.json()) as { error: { code: string; message: string; details: { missing: string[] } } };
 		expect(e.error.code).toBe('workflow_fields');
-		expect(e.error.message).toBe('Moving to "In Progress" needs comment. Open the item to fill them in.');
+		expect(e.error.message).toBe('Moving to "In Progress" needs a comment. Open the item to add it.');
 		expect(e.error.details.missing).toEqual(['comment']);
 		expect(gh.ops()).toEqual(['Space']);
 
@@ -83,6 +83,6 @@ describe('workflow transition rules', () => {
 		const res = await call('/api/batch', { method: 'POST', cookie, body: json({ sid, ops: [{ op: 'field', itemId: 'I_1', write: { field: 'status', value: 'st_done' } }] }) });
 		const d = (await res.json()) as { results: { ok: boolean; error?: string }[] };
 		expect(d.results[0]).toMatchObject({ ok: false });
-		expect(d.results[0]!.error).toContain('needs comment');
+		expect(d.results[0]!.error).toContain('needs a comment');
 	});
 });

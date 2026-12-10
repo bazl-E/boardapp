@@ -163,8 +163,12 @@ export function checkMove(config: RulesConfig, m: MoveFacts): MoveCheck {
 	const auto = assignOnMove(rules, m.login, m.reporter);
 	const missing = missingFields(requiredFields(rules, { toDone: m.toDone, hasAssignee: m.hasAssignee, autoAssign: auto }), m.input);
 	if (missing.length) {
-		const names = missing.map((f) => RULE_FIELDS.find((x) => x.id === f)!.label.toLowerCase());
-		return { ok: false, code: 'workflow_fields', message: `Moving to "${m.toName}" needs ${listText(names)}. Open the item to fill them in.`, missing };
+		const names = missing.map((f) => {
+			const label = RULE_FIELDS.find((x) => x.id === f)!.label.toLowerCase();
+			return `${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}`;
+		});
+		const them = missing.length > 1 ? 'them' : 'it';
+		return { ok: false, code: 'workflow_fields', message: `Moving to "${m.toName}" needs ${listText(names)}. Open the item to add ${them}.`, missing };
 	}
 	return { ok: true, rules, assign: m.input?.assignee?.trim() || auto };
 }

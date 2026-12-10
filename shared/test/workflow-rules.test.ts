@@ -71,7 +71,7 @@ describe('transition rules', () => {
 		expect(checkMove(cfg, facts({ role: 'admin' }))).toEqual({ ok: true, rules: [rules[1]], assign: 'alex' });
 		const fields = checkMove(cfg, facts({ from: 'doing', to: 'done', toName: 'Done', toDone: true }));
 		expect(fields).toMatchObject({ ok: false, code: 'workflow_fields', missing: ['resolution', 'comment'] });
-		expect(!fields.ok && fields.message).toBe('Moving to "Done" needs resolution and comment. Open the item to fill them in.');
+		expect(!fields.ok && fields.message).toBe('Moving to "Done" needs a resolution and a comment. Open the item to add them.');
 		expect(checkMove(cfg, facts({ from: 'doing', to: 'done', toDone: true, input: { resolution: 'not_planned', comment: 'dup' } }))).toMatchObject({ ok: true, assign: null });
 		expect(checkMove(cfg, facts({ from: 'review', to: 'todo' }))).toEqual({ ok: true, rules: [], assign: null });
 	});
