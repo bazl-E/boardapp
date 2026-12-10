@@ -221,3 +221,11 @@
   /* Controls go; the title and description are buttons without .btn, so they stay. */
   html[data-print='item'] [data-print-root] :is(.btn, .icon-btn, input, select, textarea, [role='toolbar'], [data-testid='comment-helpers'], [data-testid='person-picker'], [data-testid='item-picker']) { display: none; }
 }
+
+/*
+ * Visually hidden text sits at its container's corner instead of at its natural spot: inside a page's own scroll
+ * area that spot can be far below the window, and an absolutely placed element there stretched the whole page, so
+ * the window scrolled and the sidebar scrolled away (found in use on Summary, Reports, Backlog, Board settings).
+ * Screen readers do not care where it is. `not-sr-only` makes it static again, so top and left stop mattering.
+ */
+.sr-only { top: 0; left: 0; }
