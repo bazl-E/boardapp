@@ -85,7 +85,7 @@ goes far beyond that. Details: [the help desk](https://boardapp.alcovetasks.com/
    [self-hosting guide](https://boardapp.alcovetasks.com/help/self-hosting).
 
 **Just looking?** Change `github.com` to `boardapp.alcovetasks.com` in any repository's address and its issues open as
-a board, with no setup: try [boardapp.alcovetasks.com/bazl-E/boardapp](https://boardapp.alcovetasks.com/bazl-E/boardapp).
+a board, with no setup: try [boardapp.alcovetasks.com/microsoft/vscode](https://boardapp.alcovetasks.com/microsoft/vscode).
 Public repositories open without signing in; sign in with GitHub to move cards, comment and open issues.
 
 More help: [help desk](https://boardapp.alcovetasks.com/help/), [AI assistants (MCP)](https://boardapp.alcovetasks.com/help/mcp),
