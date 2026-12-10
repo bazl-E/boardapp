@@ -87,7 +87,7 @@
 		<button class="btn btn-subtle btn-sm" onclick={fit}><Maximize size={14} /> Fit to screen</button>
 	</div>
 	<div bind:this={box} bind:clientWidth={w} bind:clientHeight={h} class="relative h-80 touch-none overflow-hidden bg-sunken select-none max-sm:h-64" onpointerdown={(e) => down(e)} onpointermove={move} onpointerup={up} onpointercancel={up} role="presentation">
-		<svg width="100%" height="100%" role="img" aria-label={`Workflow diagram: ${statuses.length} statuses and ${moveCount} allowed moves`} data-scale={view.scale}>
+		<svg width="100%" height="100%" role="group" aria-label={`Workflow diagram: ${statuses.length} statuses and ${moveCount} allowed moves`} data-scale={view.scale}>
 			<defs>
 				<marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
 					<path d="M0,0 L10,5 L0,10 z" class="fill-muted" />

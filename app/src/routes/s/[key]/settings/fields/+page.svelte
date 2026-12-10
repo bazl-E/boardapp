@@ -170,7 +170,7 @@
 		if (icon) next[typeName] = icon;
 		busy = true;
 		try {
-			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { typeIcons: Object.keys(next).length ? next : undefined } } });
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { typeIcons: next } } });
 			await qc.invalidateQueries({ queryKey: qk.space(sid) });
 			toast(icon ? `${typeName} uses the ${TYPE_ICON_LABELS[icon].toLowerCase()} icon` : `${typeName} uses its default icon`, 'success');
 		} catch (e) {

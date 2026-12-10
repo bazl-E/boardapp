@@ -86,7 +86,8 @@
 	}
 	async function reset() {
 		const rest = others();
-		if (await write(Object.keys(rest).length ? rest : undefined)) {
+		// An empty map, not undefined: a JSON patch leaves out undefined keys, which would keep the old layouts.
+		if (await write(rest)) {
 			load(current);
 			toast(`${current} uses the default field layout`, 'success');
 		}
@@ -124,7 +125,7 @@
 							<label class="flex items-center gap-1"><input type="checkbox" checked={required.includes(f)} disabled={!admin} onchange={() => toggleRequired(f)} aria-label={`${name} is required`} />Required</label>
 						{/if}
 						<label class="flex items-center gap-1"><input type="checkbox" checked={hideEmpty.includes(f)} disabled={!admin} onchange={() => toggleHideEmpty(f)} aria-label={`Hide ${name} when empty`} />Hide when empty</label>
-						<label class="flex items-center gap-1"><input type="checkbox" checked={main.includes(f)} disabled={!admin} onchange={() => toggleMain(f)} aria-label={`Show ${name} in the main column`} />Main column</label>
+						<label class="flex items-center gap-1"><input type="checkbox" checked={main.includes(f)} disabled={!admin} onchange={() => toggleMain(f)} aria-label={`${name} in the main column`} />Main column</label>
 					</span>
 				{/if}
 				{#if admin}

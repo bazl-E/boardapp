@@ -18,7 +18,11 @@ export function installFieldKindsMock(server: MockServer): void {
 		s.config = { ...s.config, fieldKinds: Object.keys(next).length ? next : undefined, rev: s.config.rev + 1 } as SpaceConfig;
 	};
 	const listFields = r['GET /spaces/:sid/custom-fields']!;
-	const fields = (sid: string) => (listFields({ params: { sid }, query: {}, body: undefined }) as { fields: CustomField[] }).fields;
+	/** The space's fields with their kind settings merged in. */
+	const fields = (sid: string) => {
+		const kinds = cfgOf(sid).fieldKinds ?? {};
+		return (listFields({ params: { sid }, query: {}, body: undefined }) as { fields: CustomField[] }).fields.map((f) => withKind(f, kinds[f.id]));
+	};
 	const admin = (sid: string) => {
 		if (server.st(sid).permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change field kinds');
 	};
@@ -40,11 +44,7 @@ export function installFieldKindsMock(server: MockServer): void {
 		}
 	};
 
-	r['GET /spaces/:sid/custom-fields'] = (i) => {
-		const out = listFields(i) as { fields: CustomField[] };
-		const kinds = cfgOf(i.params.sid!).fieldKinds ?? {};
-		return { fields: out.fields.map((f) => withKind(f, kinds[f.id])) };
-	};
+	r['GET /spaces/:sid/custom-fields'] = (i) => ({ fields: fields(i.params.sid!) });
 
 	const create = r['POST /spaces/:sid/fields']!;
 	r['POST /spaces/:sid/fields'] = (i) => {

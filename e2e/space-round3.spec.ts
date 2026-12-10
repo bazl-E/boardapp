@@ -43,7 +43,8 @@ test.describe('SP3 space details', () => {
 		const { config } = await mockConfig(page);
 		expect(config.features.releases).toBe(false);
 		expect(config.tabs.hidden).toEqual(['components']);
-		expect(config.tabs.order.slice(0, 3)).toEqual(['backlog', 'list', 'board']);
+		// Summary (batch F) leads the tab order.
+		expect(config.tabs.order.slice(0, 4)).toEqual(['summary', 'backlog', 'list', 'board']);
 		expect(config.description).toBe('Customer web app');
 	});
 
