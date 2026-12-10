@@ -383,13 +383,13 @@
 			each('parent', parentValue);
 		}}
 	>
-		<label class="flex flex-col gap-1 text-sm">
-			Parent
-			<select class="input" bind:value={parentValue}>
+		<div class="flex flex-col gap-1 text-sm">
+			<label for="bulk-parent">Parent</label>
+			<select id="bulk-parent" class="input" bind:value={parentValue}>
 				<option value="">No parent (clear)</option>
 				{#each parentChoices as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
 			</select>
-		</label>
+		</div>
 		<div class="flex justify-end gap-2">
 			<button type="button" class="btn btn-subtle" onclick={() => (parentOpen = false)}>Cancel</button>
 			<button class="btn btn-primary">{parentValue ? 'Set parent' : 'Clear parent'}</button>

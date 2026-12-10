@@ -53,10 +53,4 @@ export function installSprintAutoMock(server: MockServer): void {
 		server.syncSprintConfig(s);
 		return structuredClone(sp);
 	};
-	const batch = r['POST /batch']!;
-	r['POST /batch'] = (i) => {
-		const body = { ...(i.body ?? {}) };
-		delete body.notify;
-		return batch({ ...i, body });
-	};
 }

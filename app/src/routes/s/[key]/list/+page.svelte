@@ -413,13 +413,25 @@
 	}
 	const editorKeys = (e: KeyboardEvent, it: Item, col: ColumnId) => {
 		if (e.key === 'Enter') {
+			// Stop here: the cell treats Enter on the summary as "open the item", so saving an edit also opened the panel.
 			e.preventDefault();
+			e.stopPropagation();
 			save(it, col, (e.currentTarget as HTMLInputElement).value);
 		} else if (e.key === 'Escape') {
 			e.stopPropagation();
 			stopEdit();
 		}
 	};
+
+	/**
+	 * Date cells save on Enter or when focus leaves, never on each change: typing a date fires change for every
+	 * complete intermediate value (year 0002, 0020...), which saved wrong dates.
+	 */
+	function dateBlur(e: FocusEvent, it: Item, col: ColumnId, before: string) {
+		const v = (e.currentTarget as HTMLInputElement).value;
+		if (editing && v !== before) save(it, col, v);
+		else stopEdit(false);
+	}
 
 	/* keyboard: arrows move between cells, Enter edits (summary: F2 edits, Enter opens) */
 	function onCellKey(e: KeyboardEvent, r: number, c: number, it: Item, col: ColumnId) {
@@ -822,7 +834,7 @@
 												aria-label={`Points for ${it.key}`}
 												bind:value={draft}
 												onkeydown={(e) => {
-													if (e.key === 'Enter') save(it, 'points', String(draft ?? ''));
+													if (e.key === 'Enter') (e.stopPropagation(), save(it, 'points', String(draft ?? '')));
 													else if (e.key === 'Escape') (e.stopPropagation(), stopEdit());
 												}}
 												onblur={() => stopEdit(false)}
@@ -853,13 +865,13 @@
 										{affectsOf(it).join(', ')}
 									{:else if c.id === 'due'}
 										{#if isEditing}
-											<input data-editor class="input h-7 py-0" type="date" aria-label={`Due date of ${it.key}`} value={it.dueDate ?? ''} onchange={(e) => save(it, 'due', e.currentTarget.value)} onkeydown={(e) => editorKeys(e, it, 'due')} onblur={() => stopEdit(false)} />
+											<input data-editor class="input h-7 py-0" type="date" aria-label={`Due date of ${it.key}`} value={it.dueDate ?? ''} onkeydown={(e) => editorKeys(e, it, 'due')} onblur={(e) => dateBlur(e, it, 'due', it.dueDate ?? '')} />
 										{:else}
 											<button class="min-w-8 rounded-xs text-left {it.dueDate && it.state === 'OPEN' && it.dueDate < today ? 'text-danger-text' : ''}" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change due date of ${it.key}`} onclick={() => startEdit(it, 'due')}>{fmtDate(it.dueDate)}{#if !it.dueDate && ctx.canWrite}<span class="text-subtle">-</span>{/if}</button>
 										{/if}
 									{:else if c.id === 'startDate'}
 										{#if isEditing}
-											<input data-editor class="input h-7 py-0" type="date" aria-label={`Start date of ${it.key}`} value={customText(it, startF)} onchange={(e) => save(it, 'startDate', e.currentTarget.value)} onkeydown={(e) => editorKeys(e, it, 'startDate')} onblur={() => stopEdit(false)} />
+											<input data-editor class="input h-7 py-0" type="date" aria-label={`Start date of ${it.key}`} value={customText(it, startF)} onkeydown={(e) => editorKeys(e, it, 'startDate')} onblur={(e) => dateBlur(e, it, 'startDate', customText(it, startF))} />
 										{:else}
 											<button class="min-w-8 rounded-xs text-left" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change start date of ${it.key}`} onclick={() => startEdit(it, 'startDate')}>{fmtDate(customText(it, startF) || null)}{#if !customText(it, startF) && ctx.canWrite}<span class="text-subtle">-</span>{/if}</button>
 										{/if}

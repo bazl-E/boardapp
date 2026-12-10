@@ -62,6 +62,8 @@ export class MockServer {
 	/** Set to a route key (for example 'POST /items/:iid/rank') to make its next call fail, to test rollback. */
 	failNext: string | null = null;
 	batchCalls = 0;
+	/** The `notify` flag of each POST /batch (e2e: bulk changes with notifications off). */
+	batchNotify: (boolean | null)[] = [];
 	changesCalls = 0;
 	/** Full list reads and `?ids=` reads of GET /spaces/:sid/items (tests check hints use the second). */
 	listCalls = 0;
@@ -705,6 +707,7 @@ export class MockServer {
 			const s = this.st(body.sid);
 			this.write(s);
 			this.batchCalls++;
+			this.batchNotify.push(typeof body.notify === 'boolean' ? body.notify : null);
 			const results = body.ops.map((op: any) => {
 				try {
 					const it = s.items.find((x) => x.id === op.itemId);
