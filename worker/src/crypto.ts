@@ -62,7 +62,7 @@ export async function encryptString(plain: string, sessionKeyB64: string, purpos
 	return b64encode(out);
 }
 
-function gcm(iv: Uint8Array, purpose?: string): AesGcmParams {
+function gcm(iv: Uint8Array, purpose?: string): { name: string; iv: Uint8Array; additionalData?: Uint8Array } {
 	return purpose ? { name: 'AES-GCM', iv, additionalData: enc.encode(`boardapp:${purpose}`) } : { name: 'AES-GCM', iv };
 }
 
