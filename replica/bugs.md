@@ -171,6 +171,22 @@ Checked with a second private sandbox repo (bazl-E/boardapp-sandbox-2), linked t
 - BUG-20 (S4, tests): the session-lifetime tests called GitHub over the network with a fake token and timed out
   on a slow connection. Fixed in 00fecf4.
 
+### BUG-21 to BUG-26: found in use and while merging wave 5 (2026-12-10)
+
+- BUG-21 (S2, reported by Bazi): renaming a space kept the old name in the sidebar's Spaces list, which shows GitHub
+  Project titles. Saving a new name now renames the Project too (de42ad8).
+- BUG-22 (S2, reported by Bazi): long multi-repo keys (SMK-boardapp-sandbox-3) wrapped over neighbouring backlog rows.
+  A shared ItemKey never wraps and shortens the repo part in tight spots (183cfa5).
+- BUG-23 (S2, reported by Bazi): the Summary tab scrolled the whole window and the sidebar with it; screen-reader-only
+  tables stretched the page. Also on Reports, Backlog and Board settings. Fixed for all pages, with a spec over 15
+  pages (7064c97).
+- BUG-24 (S2, batch D, found by running its specs after the merge): in the list, Enter in an inline editor also
+  reached the cell, which opens the item on the summary column (a03fcf5).
+- BUG-25 (S2, batch D): list date cells saved on every change, so typing a date saved intermediate values such as
+  year 0002; they now save on Enter or blur, only when changed (a03fcf5).
+- BUG-26 (S3, batch D): the bulk Parent dialog's label wrapped the select, so its name read out every option
+  (a03fcf5).
+
 ## To check (not reproduced as a bug)
 
 - Creating a label in the create dialog and pressing Create before the label request returns drops the new label (the picker adds it only after `PUT /labels` resolves). The test waits for the picker; a fast user might not.
