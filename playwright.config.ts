@@ -8,7 +8,8 @@ import { defineConfig, devices } from '@playwright/test';
  * Every test gets a fresh browser context, so a fresh sessionStorage, so a fresh copy of the seed.
  */
 const DEV = process.env.E2E_DEV === '1';
-const PORT = DEV ? 5174 : 4174;
+// E2E_PORT lets parallel worktrees test at the same time on their own ports.
+const PORT = Number(process.env.E2E_PORT) || (DEV ? 5174 : 4174);
 
 export default defineConfig({
 	testDir: './e2e',
@@ -30,7 +31,7 @@ export default defineConfig({
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
 	webServer: {
 		command: DEV ? `pnpm --filter app exec vite dev --port ${PORT} --strictPort` : 'sh e2e/serve-mock.sh',
-		env: { VITE_MOCK: '1' },
+		env: { VITE_MOCK: '1', E2E_PORT: String(PORT) },
 		url: `http://localhost:${PORT}`,
 		reuseExistingServer: false,
 		timeout: 120_000
