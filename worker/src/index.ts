@@ -7,6 +7,7 @@ import './handlers';
 import { registerRoutes } from './routes';
 import { sessionMiddleware } from './session';
 import { securityHeaders } from './headers';
+import { linkPreviewResponse } from './link-preview';
 import { rateLimit } from './ratelimit';
 import { isMcpRequest, mcpFetch } from './mcp/oauth';
 import { registerMcpRoutes } from './mcp/routes';
@@ -36,8 +37,12 @@ api.onError((err, c) => {
 export const app = new Hono<AppEnv>();
 app.use('*', securityHeaders);
 app.route('/api', api);
-// Anything outside /api reaching the Worker (only possible without the assets layer) goes to the SPA.
-app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404)));
+// Outside /api: ticket links (run_worker_first, for link previews) and, without the assets layer, everything else.
+app.all('*', async (c) => {
+	if (!c.env.ASSETS) return c.text('Not found', 404);
+	// Ticket links opened by a chat app's preview bot get the ticket's own tags (link-preview.ts).
+	return (await linkPreviewResponse(c.req.raw, c.env, c.executionCtx)) ?? c.env.ASSETS.fetch(c.req.raw);
+});
 
 /** Daily cleanup (03:00 UTC). */
 export async function cleanup(env: Env, now = new Date()): Promise<void> {
