@@ -95,7 +95,14 @@ export const Sprint = z.object({
 	duration: z.number().int().positive(), // days
 	state: SprintState,
 	goal: z.string().nullable().optional(),
-	completedAt: IsoDateTime.nullable().optional()
+	completedAt: IsoDateTime.nullable().optional(),
+	/** Start at `startAt` and complete at `endAt` automatically (hourly cron, as the space's automation account). */
+	auto: z.boolean().optional(),
+	/** Start and end times (the GitHub iteration holds only dates). */
+	startAt: IsoDateTime.nullable().optional(),
+	endAt: IsoDateTime.nullable().optional(),
+	/** Commitment: what the sprint held when it started. */
+	committed: z.object({ points: z.number(), count: z.number().int() }).nullable().optional()
 });
 export type Sprint = z.infer<typeof Sprint>;
 
@@ -200,6 +207,42 @@ export const Dashboard = z.object({
 });
 export type Dashboard = z.infer<typeof Dashboard>;
 
+/** List view format rule: colour a row, or one cell, when an item matches (app/src/lib/list/formatRules.ts). */
+export const FormatRule = z.object({
+	id: z.string().max(40),
+	field: z.string().max(60),
+	op: z.enum(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt', 'before', 'after', 'overdue']),
+	value: z.string().max(100).optional(),
+	color: z.enum(['red', 'yellow', 'green', 'blue', 'purple', 'gray']),
+	target: z.enum(['row', 'cell'])
+});
+export type FormatRule = z.infer<typeof FormatRule>;
+
+/** The list view everyone in the space starts from (admins save it; people may keep their own in the browser). */
+export const ListView = z.object({
+	columns: z.array(z.string().max(60)).max(60),
+	widths: z.record(z.string().max(60), z.number().int().min(40).max(1200)).optional(),
+	sort: z.string().max(70).nullable().optional(),
+	group: z.string().max(20).nullable().optional(),
+	hideDone: z.boolean().optional(),
+	nest: z.boolean().optional(),
+	rules: z.array(FormatRule).max(20).optional()
+});
+export type ListView = z.infer<typeof ListView>;
+
+export const SprintMeta = z.object({
+	state: SprintState,
+	goal: z.string().nullable(),
+	completedAt: z.string().nullable(),
+	order: z.number().optional(),
+	hidden: z.boolean().optional(),
+	auto: z.boolean().optional(),
+	startAt: z.string().nullable().optional(),
+	endAt: z.string().nullable().optional(),
+	committed: z.object({ points: z.number(), count: z.number().int() }).nullable().optional()
+});
+export type SprintMeta = z.infer<typeof SprintMeta>;
+
 export const SpaceConfig = z.object({
 	v: z.literal(1),
 	rev: z.number().int().nonnegative(),
@@ -230,10 +273,7 @@ export const SpaceConfig = z.object({
 		levels: z.record(z.string(), z.number().int())
 	}),
 	boards: z.array(Board),
-	sprints: z.record(
-		z.string(),
-		z.object({ state: SprintState, goal: z.string().nullable(), completedAt: z.string().nullable(), order: z.number().optional(), hidden: z.boolean().optional() })
-	),
+	sprints: z.record(z.string(), SprintMeta),
 	components: z.record(
 		z.string(),
 		z.object({ lead: z.string().nullable().optional(), defaultAssignee: z.string().nullable().optional(), description: z.string().nullable().optional() })
@@ -265,7 +305,9 @@ export const SpaceConfig = z.object({
 	/** Dashboards shared with everyone in the space (Reports tab). */
 	dashboards: z.array(Dashboard).max(20).optional(),
 	/** Item view Details layout per work type name: field order and hidden fields (Fields settings, "Field layout"). */
-	fieldLayouts: z.record(z.string().max(60), z.object({ order: z.array(z.string().max(30)).max(40), hidden: z.array(z.string().max(30)).max(40) })).optional()
+	fieldLayouts: z.record(z.string().max(60), z.object({ order: z.array(z.string().max(30)).max(40), hidden: z.array(z.string().max(30)).max(40) })).optional(),
+	/** The space's shared list view (List tab: columns, widths, sort, grouping, format rules). */
+	listView: ListView.optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 

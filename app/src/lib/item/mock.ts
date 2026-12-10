@@ -4,6 +4,7 @@ import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from './mock-custom';
 import { installArchiveMock } from './mock-archive';
 import { installSocialMock } from './mock-social';
 import { installRulesMock } from './mock-rules';
+import { installSprintAutoMock } from '../sprint/mock-sprint-auto';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
@@ -11,6 +12,7 @@ import { installRulesMock } from './mock-rules';
  * (APP-7 has a merged closing PR, an open PR that mentions it and a linked branch; other items have none).
  */
 export function installItemMock(server: MockServer): void {
+	installSprintAutoMock(server);
 	const r = server.routes as Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
 
 	r['POST /comments/:cid/reactions'] = ({ params, body }) => {

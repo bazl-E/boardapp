@@ -120,7 +120,7 @@ export const TOOLS: ToolDef[] = [
 	t('unwatch_item', 'DELETE /items/:iid/watch', 'write', 'Stop watching', 'Stop notifications for an item.'),
 	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),
 	t('create_branch', 'POST /items/:iid/branch', 'write', 'Create a branch', 'Create a development branch for an item.', W),
-	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app).', { body: true, space: 'required' }),
+	t('batch_update', 'POST /batch', 'write', 'Bulk change items', 'Apply one change to several items (the bulk change of the app). Set notify to false to skip boardapp\'s in-app, push and email notices; GitHub\'s own notifications still go out.', { body: true, space: 'required' }),
 	t('upload_attachment', 'POST /items/:iid/attachments', 'write', 'Upload an attachment', 'Attach a file: name, contentType and base64 content (10 MB at most; executables and scripts are refused).', { custom: 'upload' }),
 	// ---- comments (write)
 	t('add_comment', 'POST /items/:iid/comments', 'write', 'Add a comment', 'body.body: the comment text (markdown).', W),
@@ -129,7 +129,7 @@ export const TOOLS: ToolDef[] = [
 	t('unreact_comment', 'DELETE /comments/:cid/reactions', 'write', 'Remove a reaction', 'Remove your emoji reaction.', W),
 	// ---- sprints, versions, components (write)
 	t('create_sprint', 'POST /spaces/:sid/sprints', 'write', 'Create a sprint', 'Create a sprint.', W),
-	t('edit_sprint', 'PATCH /spaces/:sid/sprints/:spid', 'write', 'Edit a sprint', 'Rename or change the dates or goal of a sprint.', W),
+	t('edit_sprint', 'PATCH /spaces/:sid/sprints/:spid', 'write', 'Edit a sprint', 'Rename or change the dates, start and end times, goal or automatic start and complete (needs the space\'s automation account) of a sprint.', W),
 	t('start_sprint', 'POST /spaces/:sid/sprints/:spid/start', 'write', 'Start a sprint', 'Start a sprint.', W),
 	t('create_version', 'POST /spaces/:sid/versions', 'write', 'Create a version', 'Create a fix version.', W),
 	t('edit_version', 'PATCH /spaces/:sid/versions', 'write', 'Edit a version', 'Edit or release a fix version.', W),

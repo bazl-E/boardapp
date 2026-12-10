@@ -22,7 +22,7 @@ import {
 	WorkType
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
-import { CustomField } from './domain';
+import { CustomField, IsoDateTime } from './domain';
 import { reportRouteShapes } from './reports/history';
 import { dashboardRouteShapes } from './reports/dashboards';
 import { emailRouteShapes } from './email';
@@ -373,7 +373,8 @@ export const routes = {
 	'PUT /items/:iid/watch': r({ params: Iid, body: z.object({ sid: z.string() }), response: Ok }),
 	'DELETE /items/:iid/watch': r({ params: Iid, response: Ok }),
 	'POST /batch': r({
-		body: z.object({ sid: z.string(), ops: z.array(BatchOp).min(1).max(10) }),
+		// notify: false skips boardapp's own in-app, push and email notices for this batch (GitHub's own still go out).
+		body: z.object({ sid: z.string(), ops: z.array(BatchOp).min(1).max(10), notify: z.boolean().optional() }),
 		response: z.object({
 			results: z.array(z.object({ ok: z.boolean(), item: Item.optional(), error: z.string().optional() })),
 			retryAfter: z.number().optional()
@@ -397,14 +398,27 @@ export const routes = {
 			/** Config only (GitHub iterations stay): reopen a completed sprint ('active'), order of future sprints, hide a completed sprint. */
 			state: z.literal('active').optional(),
 			order: z.number().optional(),
-			hidden: z.boolean().optional()
+			hidden: z.boolean().optional(),
+			/** Start and complete automatically at these times (needs the space's automation account). */
+			auto: z.boolean().optional(),
+			startAt: IsoDateTime.nullable().optional(),
+			endAt: IsoDateTime.nullable().optional()
 		}),
 		response: Sprint
 	}),
 	'DELETE /spaces/:sid/sprints/:spid': r({ params: z.object({ sid: z.string(), spid: z.string() }), response: NoContent }),
 	'POST /spaces/:sid/sprints/:spid/start': r({
 		params: z.object({ sid: z.string(), spid: z.string() }),
-		body: z.object({ name: z.string().min(1), start: IsoDate, end: IsoDate, goal: z.string().nullable().optional() }),
+		body: z.object({
+			name: z.string().min(1),
+			start: IsoDate,
+			end: IsoDate,
+			goal: z.string().nullable().optional(),
+			/** Complete automatically at `endAt`. */
+			auto: z.boolean().optional(),
+			startAt: IsoDateTime.nullable().optional(),
+			endAt: IsoDateTime.nullable().optional()
+		}),
 		response: Sprint
 	}),
 	'POST /spaces/:sid/sprints/:spid/complete': r({

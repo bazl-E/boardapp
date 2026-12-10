@@ -34,7 +34,8 @@
 		oncancel,
 		onedit,
 		selectable = false,
-		onselect
+		onselect,
+		compact = false
 	}: {
 		item: Item;
 		space: SpaceDetail;
@@ -54,6 +55,8 @@
 		onedit?: (field: EditField) => void;
 		selectable?: boolean;
 		onselect?: () => void;
+		/** Compact density (backlog view settings): shorter rows, smaller text. */
+		compact?: boolean;
 	} = $props();
 	const labels = $derived(displayLabels(item.labels).slice(0, 2));
 	const show = (f: string) => !hidden.includes(f) && (f !== 'estimate' || featureOn(space.config, 'estimation'));
@@ -106,7 +109,8 @@
 			onedit?.('title');
 		}}
 		aria-selected={selected}
-		class="h-row flex min-w-0 flex-1 items-center gap-2 border-b border-line px-3 text-base outline-offset-[-2px]
+		data-density={compact ? 'compact' : 'comfortable'}
+		class="{compact ? 'h-8 text-sm' : 'h-row text-base'} flex min-w-0 flex-1 items-center gap-2 border-b border-line px-3 outline-offset-[-2px]
 			{selected ? 'bg-selected' : active ? 'bg-hover' : isFlagged(item) ? 'bg-flagged-bg' : 'bg-raised hover:bg-hover'} {flashBy ? 'live-flash' : ''}"
 		title={flashBy ? `Updated by ${flashBy}` : undefined}
 	>

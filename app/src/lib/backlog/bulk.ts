@@ -77,10 +77,13 @@ export interface BacklogView {
 	epicPanel: boolean;
 	versionPanel: boolean;
 	insights: boolean;
+	/** Show sprints that hold no work (future sprints only; the active sprint always shows). */
+	emptySprints: boolean;
+	density: 'comfortable' | 'compact';
 }
 const VIEW_KEY = 'boardapp:backlog-view';
 export function loadBacklogView(): BacklogView {
-	const d: BacklogView = { hidden: [], epicPanel: false, versionPanel: false, insights: false };
+	const d: BacklogView = { hidden: [], epicPanel: false, versionPanel: false, insights: false, emptySprints: true, density: 'comfortable' };
 	try {
 		return { ...d, ...(JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Partial<BacklogView>) };
 	} catch {
@@ -107,6 +110,50 @@ export function workload(items: Item[], count: boolean): { user: Item['assignees
 		m.set(k, e);
 	}
 	return [...m.values()].sort((a, b) => (a.user ? (b.user ? b.value - a.value : -1) : 1));
+}
+
+/** Sprints the backlog shows: all, or (empty sprints hidden) those with work, the active ones and `keep`. */
+export function visibleSprints<S extends { id: string; state: string }>(sprints: S[], count: (id: string) => number, showEmpty: boolean, keep?: string | null): S[] {
+	return showEmpty ? sprints : sprints.filter((s) => s.state === 'active' || s.id === keep || count(s.id) > 0);
+}
+
+/**
+ * Where "Move up" / "Move down" one place sends a row inside its sprint or the backlog: the item it goes after
+ * (null: the top). Null when it cannot move that way.
+ */
+export function stepRank(list: { id: string }[], id: string, dir: -1 | 1): { afterItemId: string | null } | null {
+	const i = list.findIndex((x) => x.id === id);
+	if (i < 0) return null;
+	if (dir === -1) return i === 0 ? null : { afterItemId: list[i - 2]?.id ?? null };
+	return i === list.length - 1 ? null : { afterItemId: list[i + 1]!.id };
+}
+
+/** Commitment (what the sprint held when it started) against what it holds now. */
+export function commitmentDelta(committed: { points: number; count: number } | null | undefined, now: { points: number; count: number }, byCount: boolean): { start: number; now: number; delta: number } | null {
+	if (!committed) return null;
+	const start = byCount ? committed.count : committed.points;
+	const cur = byCount ? now.count : now.points;
+	return { start, now: cur, delta: cur - start };
+}
+
+/** Items of a sprint per work type, most first (no type last). */
+export function typeBreakdown(items: Pick<Item, 'type'>[]): { type: string | null; count: number }[] {
+	const m = new Map<string | null, number>();
+	for (const it of items) m.set(it.type ?? null, (m.get(it.type ?? null) ?? 0) + 1);
+	return [...m.entries()]
+		.map(([type, count]) => ({ type, count }))
+		.sort((a, b) => (a.type === null ? 1 : b.type === null ? -1 : b.count - a.count || a.type.localeCompare(b.type)));
+}
+
+/** Epic order after dragging one epic onto another's place: the epic it goes after (null: first). */
+export function epicDrop(order: string[], dragged: string, target: string): { order: string[]; afterItemId: string | null } | null {
+	const from = order.indexOf(dragged);
+	const to = order.indexOf(target);
+	if (from < 0 || to < 0 || from === to) return null;
+	const next = order.filter((x) => x !== dragged);
+	next.splice(to, 0, dragged);
+	const at = next.indexOf(dragged);
+	return { order: next, afterItemId: at === 0 ? null : next[at - 1]! };
 }
 
 /** CSV of rows (RFC 4180 quoting). */

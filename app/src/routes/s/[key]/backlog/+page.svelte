@@ -23,7 +23,11 @@
 	import BulkBar from '#lib/backlog/BulkBar.svelte';
 	import ContextMenu, { type CtxItem } from '#lib/board/ContextMenu.svelte';
 	import Avatar from '#lib/ui/Avatar.svelte';
-	import { ROW_FIELDS, loadBacklogView, saveBacklogView, sendToOps, workload, type BacklogView, type EditField, type RowField } from '#lib/backlog/bulk.js';
+	import { ROW_FIELDS, commitmentDelta, epicDrop, loadBacklogView, saveBacklogView, sendToOps, stepRank, typeBreakdown, visibleSprints, workload, type BacklogView, type EditField, type RowField } from '#lib/backlog/bulk.js';
+	import SplitDialog from '#lib/item/SplitDialog.svelte';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import { patchItem } from '#lib/item/actions.js';
+	import { isFlagged, type ItemDetail } from '@boardapp/shared';
 	import { runBatch } from '#lib/batch.js';
 	import { encodeFilter, toggleIn } from '#lib/filterUrl.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -83,7 +87,11 @@
 	let showCompleted = $state(false);
 	// With parallel sprints (inventory 58) another sprint can start while one is active.
 	const hasActive = $derived(!space.config.boards[0]?.parallelSprints && sprints.some((s) => s.state === 'active'));
-	const containers = $derived([...sprints.map((s) => ({ id: s.id, sprint: s as Sprint | undefined })), { id: 'backlog', sprint: undefined as Sprint | undefined }]);
+	/* view settings, panels and insights (remembered in this browser, loaded below) */
+	let view = $state<BacklogView>({ hidden: [], epicPanel: false, versionPanel: false, insights: false, emptySprints: true, density: 'comfortable' });
+	// View settings (row 173): future sprints with no work can be hidden.
+	const shownSprints = $derived(visibleSprints(sprints, (id) => scope.filter((i) => i.sprintId === id).length, view.emptySprints));
+	const containers = $derived([...shownSprints.map((s) => ({ id: s.id, sprint: s as Sprint | undefined })), { id: 'backlog', sprint: undefined as Sprint | undefined }]);
 
 	type DItem = Item & { isDndShadowItem?: boolean };
 	let lists = $state.raw<Record<string, DItem[]>>({});
@@ -94,7 +102,7 @@
 		const ids = new Set(sprints.map((s) => s.id));
 		for (const it of [...visible].sort(byPosition)) {
 			const k = it.sprintId && ids.has(it.sprintId) ? it.sprintId : it.sprintId ? null : 'backlog';
-			if (k) out[k]!.push(it);
+			if (k && out[k]) out[k].push(it);
 		}
 		return out;
 	}
@@ -469,7 +477,6 @@
 	}
 
 	/* view settings, panels and insights (remembered in this browser) */
-	let view = $state<BacklogView>({ hidden: [], epicPanel: false, versionPanel: false, insights: false });
 	$effect(() => {
 		view = loadBacklogView();
 	});
@@ -489,6 +496,37 @@
 	const focusSprint = $derived(sprints.find((s) => s.state === 'active') ?? sprints[0]);
 	const focusItems = $derived(focusSprint ? scope.filter((i) => i.sprintId === focusSprint.id) : []);
 	const loads = $derived(workload(focusItems, byCount));
+	// Insights (row 172): commitment kept when the sprint started against now, and the work type mix.
+	const commit = $derived(focusSprint ? commitmentDelta(focusSprint.committed, { points: focusItems.reduce((n, i) => n + (i.points ?? 0), 0), count: focusItems.length }, byCount) : null);
+	const types = $derived(typeBreakdown(focusItems));
+
+	/* epic panel: drag (or Alt+Up/Down) to reorder epics by rank (row 174) */
+	let dragEpic = $state<string | null>(null);
+	let overEpic = $state<string | null>(null);
+	async function rankEpic(dragged: string, target: string) {
+		const sid = ctx.sid;
+		const r = epicDrop(epicList.map((e) => e.id), dragged, target);
+		const ep = epics.get(dragged);
+		if (!sid || !r || !ep) return;
+		const prev = r.afterItemId ? epics.get(r.afterItemId) : undefined;
+		const next = epics.get(r.order[r.order.indexOf(dragged) + 1] ?? '');
+		qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.map((x) => (x.id === dragged ? { ...x, position: positionBetween(prev, next) } : x)));
+		try {
+			await api('POST /items/:iid/rank', { params: { iid: dragged }, body: { sid, afterItemId: r.afterItemId } });
+			toast(`${ep.key} moved`, 'success');
+		} catch (e) {
+			toastError(e, `Could not move ${ep.key}`);
+		} finally {
+			await qc.invalidateQueries({ queryKey: qk.items(sid) });
+		}
+	}
+	function epicKey(e: KeyboardEvent, id: string) {
+		if (!ctx.canWrite || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+		e.preventDefault();
+		const i = epicList.findIndex((x) => x.id === id);
+		const t = epicList[i + (e.key === 'ArrowUp' ? -1 : 1)];
+		if (t) void rankEpic(id, t.id).then(() => tick()).then(() => document.querySelector<HTMLElement>(`[data-drop-key="epic:${id}"]`)?.focus());
+	}
 
 	/* epic panel: create an epic */
 	let newEpic = $state('');
@@ -561,12 +599,65 @@
 			toastError(e, `Could not move ${it.key}`);
 		}
 	}
+	/* row menu extras (rows 158, 159): move one place, copy key, flag, split, delete */
+	const listOf = (it: Item) => (lists[it.sprintId && lists[it.sprintId] ? it.sprintId : 'backlog'] ?? []).filter((x) => !x.isDndShadowItem);
+	async function stepOne(it: Item, dir: -1 | 1) {
+		const step = stepRank(listOf(it), it.id, dir);
+		const sid = ctx.sid;
+		if (!step || !sid) return;
+		try {
+			const r = await api('POST /items/:iid/rank', { params: { iid: it.id }, body: { sid, afterItemId: step.afterItemId } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, r));
+			await qc.invalidateQueries({ queryKey: qk.items(sid) });
+			toast(`${it.key} moved ${dir < 0 ? 'up' : 'down'}`, 'success');
+		} catch (e) {
+			toastError(e, `Could not move ${it.key}`);
+		}
+	}
+	async function flagOne(it: Item) {
+		if (!ctx.sid) return;
+		const on = isFlagged(it);
+		const names = it.labels.map((l) => l.name);
+		await patchItem(qc, ctx.sid, it, { labels: on ? names.filter((n) => n !== 'flagged') : [...names, 'flagged'] }, { labels: on ? it.labels.filter((l) => l.name !== 'flagged') : [...it.labels, { name: 'flagged', color: 'd73a4a' }], flagged: !on });
+	}
+	async function deleteOne(it: Item) {
+		const sid = ctx.sid;
+		if (!sid) return;
+		const ok = await confirmDialog({ title: `Delete ${it.key}?`, message: 'The issue is deleted on GitHub for good. This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' });
+		if (!ok) return;
+		try {
+			await api('DELETE /items/:iid', { params: { iid: it.id }, query: { sid } });
+			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== it.id));
+			toast(`${it.key} deleted`, 'success');
+		} catch (e) {
+			toastError(e, `Could not delete ${it.key}`);
+		}
+	}
+	let splitting = $state<(Item & Partial<Pick<ItemDetail, 'body'>>) | null>(null);
+	let splitOpen = $state(false);
+	async function splitOne(it: Item) {
+		const sid = ctx.sid;
+		if (!sid) return;
+		try {
+			const d = await qc.fetchQuery({ queryKey: qk.item(it.id), queryFn: () => api('GET /items/:iid', { params: { iid: it.id }, query: { sid } }) });
+			splitting = { ...it, body: d.body };
+			splitOpen = true;
+		} catch (e) {
+			toastError(e, `Could not open ${it.key}`);
+		}
+	}
 	function menuItems(it: Item): CtxItem[] {
 		const edit = (field: EditField) => () => (editing = { id: it.id, field });
 		const w = ctx.canWrite;
+		const list = listOf(it);
+		const at = list.findIndex((x) => x.id === it.id);
 		return [
 			{ label: 'Open', onclick: () => goto(`/s/${ctx.key}/item/${it.number}`) },
 			{ label: 'Copy link', onclick: () => navigator.clipboard?.writeText(`${location.origin}/browse/${it.key}`).then(() => toast('Link copied')).catch(() => {}) },
+			{ label: 'Copy key', onclick: () => navigator.clipboard?.writeText(it.key).then(() => toast(`${it.key} copied`)).catch(() => {}) },
+			{ label: isFlagged(it) ? 'Remove flag' : 'Add flag', onclick: () => flagOne(it), disabled: !w },
+			{ label: 'Move up', onclick: () => stepOne(it, -1), disabled: !w || at <= 0, separator: true },
+			{ label: 'Move down', onclick: () => stepOne(it, 1), disabled: !w || at < 0 || at >= list.length - 1 },
 			{ label: 'Edit summary', onclick: edit('title'), disabled: !w, separator: true },
 			{ label: 'Change assignee', onclick: edit('assignee'), disabled: !w },
 			{ label: 'Change priority', onclick: edit('priority'), disabled: !w },
@@ -575,7 +666,9 @@
 			{ label: 'Send to top', onclick: () => sendOne(it, 'top'), disabled: !w, separator: true },
 			{ label: 'Send to bottom', onclick: () => sendOne(it, 'bottom'), disabled: !w },
 			...sprints.filter((sp) => sp.id !== it.sprintId).map((sp) => ({ label: `Move to ${sp.title}`, onclick: () => moveOne(it, sp.id), disabled: !w })),
-			...(it.sprintId ? [{ label: 'Move to backlog', onclick: () => moveOne(it, null), disabled: !w }] : [])
+			...(it.sprintId ? [{ label: 'Move to backlog', onclick: () => moveOne(it, null), disabled: !w }] : []),
+			{ label: 'Split…', onclick: () => splitOne(it), disabled: !w, separator: true },
+			...(ctx.isAdmin ? [{ label: 'Delete', onclick: () => deleteOne(it), danger: true }] : [])
 		];
 	}
 
@@ -653,6 +746,13 @@
 					<div class="px-3 pt-2 text-xs font-semibold text-muted">Panels</div>
 					<label class="menu-item cursor-pointer"><input type="checkbox" checked={view.epicPanel} onchange={() => setView({ epicPanel: !view.epicPanel })} />Epic panel</label>
 					<label class="menu-item cursor-pointer"><input type="checkbox" checked={view.versionPanel} onchange={() => setView({ versionPanel: !view.versionPanel })} />Version panel</label>
+					<div class="px-3 pt-2 text-xs font-semibold text-muted">Sprints</div>
+					<label class="menu-item cursor-pointer"><input type="checkbox" checked={view.emptySprints} onchange={() => setView({ emptySprints: !view.emptySprints })} />Show empty sprints</label>
+					<div class="px-3 pt-2 text-xs font-semibold text-muted" id="density-h">Density</div>
+					<div role="radiogroup" aria-labelledby="density-h">
+						<label class="menu-item cursor-pointer"><input type="radio" name="backlog-density" checked={view.density === 'comfortable'} onchange={() => setView({ density: 'comfortable' })} />Comfortable</label>
+						<label class="menu-item cursor-pointer"><input type="radio" name="backlog-density" checked={view.density === 'compact'} onchange={() => setView({ density: 'compact' })} />Compact</label>
+					</div>
 				{/snippet}
 			</Menu>
 			<Menu label="Backlog actions" align="right" triggerClass="icon-btn size-8" width="w-52">
@@ -680,6 +780,23 @@
 					</div>
 					<p class="mt-1 text-xs text-muted">{t.byCat.done} done, {t.byCat.inprogress} in progress, {t.byCat.todo} to do ({byCount ? 'items' : 'story points'})</p>
 				{:else}<p class="text-sm text-muted">No open sprint.</p>{/if}
+				{#if focusSprint}
+					<h2 class="mt-3 mb-1 text-sm font-semibold">Sprint commitment</h2>
+					{#if commit}
+						<p class="text-sm" data-testid="commitment">
+							Committed <strong class="tabular-nums">{commit.start}</strong> {byCount ? 'items' : 'points'} at the start, <strong class="tabular-nums">{commit.now}</strong> now
+							<span class="{commit.delta > 0 ? 'text-warning-text' : commit.delta < 0 ? 'text-success-text' : 'text-muted'} tabular-nums">({commit.delta > 0 ? '+' : ''}{commit.delta})</span>
+						</p>
+					{:else}
+						<p class="text-sm text-muted" data-testid="commitment">{focusSprint.state === 'active' ? 'This sprint started before commitments were recorded.' : 'The commitment is recorded when the sprint starts.'}</p>
+					{/if}
+					<h2 class="mt-3 mb-1 text-sm font-semibold">Work types</h2>
+					<ul class="flex flex-wrap gap-x-3 gap-y-1" aria-label="Work types in the sprint">
+						{#each types as t (t.type ?? '')}
+							<li class="flex items-center gap-1 text-sm"><TypeIcon type={t.type} />{t.type ?? 'No type'} <span class="text-muted tabular-nums">{t.count}</span></li>
+						{:else}<li class="text-sm text-muted">Nothing planned yet.</li>{/each}
+					</ul>
+				{/if}
 			</div>
 			<div>
 				<h2 class="mb-1 text-sm font-semibold">Workload by assignee</h2>
@@ -716,7 +833,34 @@
 						{#each epicList as e (e.id)}
 							{@const kids = scope.filter((i) => i.parentId === e.id)}
 							{@const done = kids.filter((i) => i.state === 'CLOSED').length}
-							<button data-drop-key={`epic:${e.id}`} class="menu-item w-full flex-col items-start gap-0.5 {filter.parents?.includes(e.id) ? 'bg-selected text-link' : ''} {dragging && hoverBox === `epic:${e.id}` ? 'row-over' : ''}" aria-pressed={filter.parents?.includes(e.id) ?? false} onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}>
+							<button
+								data-drop-key={`epic:${e.id}`}
+								data-epic={e.key}
+								class="menu-item w-full flex-col items-start gap-0.5 {filter.parents?.includes(e.id) ? 'bg-selected text-link' : ''} {(dragging && hoverBox === `epic:${e.id}`) || (dragEpic && overEpic === e.id && dragEpic !== e.id) ? 'row-over' : ''}"
+								aria-pressed={filter.parents?.includes(e.id) ?? false}
+								aria-keyshortcuts={ctx.canWrite ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+								title={ctx.canWrite ? 'Drag, or press Alt+Up or Alt+Down, to reorder' : undefined}
+								draggable={ctx.canWrite}
+								ondragstart={(ev) => {
+									dragEpic = e.id;
+									ev.dataTransfer?.setData('text/plain', e.key);
+								}}
+								ondragover={(ev) => {
+									if (!dragEpic) return;
+									ev.preventDefault();
+									overEpic = e.id;
+								}}
+								ondrop={(ev) => {
+									if (!dragEpic) return;
+									ev.preventDefault();
+									const d = dragEpic;
+									dragEpic = overEpic = null;
+									void rankEpic(d, e.id);
+								}}
+								ondragend={() => (dragEpic = overEpic = null)}
+								onkeydown={(ev) => epicKey(ev, e.id)}
+								onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}
+							>
 								<span class="w-full truncate text-left">{e.title}</span>
 								<span class="h-1 w-full overflow-hidden rounded-pill bg-btn-secondary"><span class="block h-full bg-success" style="width:{kids.length ? (done / kids.length) * 100 : 0}%"></span></span>
 								<span class="text-xs text-muted">{e.key} · {done} of {kids.length} done</span>
@@ -776,6 +920,10 @@
 							<span class="text-sm text-muted">{fmtDate(c.sprint.startDate)} to {fmtDate(sprintEnd(c.sprint))}</span>
 							{#if c.sprint.state === 'active'}<span class="rounded-xs bg-success-subtle px-1.5 text-xs font-semibold text-success-text">Active</span>
 								<span class="text-sm text-muted" data-testid="sprint-days-left">{sprintDaysLeft(c.sprint, space.config).text}</span>{/if}
+							{#if c.sprint.auto && c.sprint.state !== 'closed'}
+								{@const at = c.sprint.state === 'future' ? c.sprint.startAt : c.sprint.endAt}
+								<span class="rounded-xs bg-accent-subtle px-1.5 text-xs text-link" data-testid="sprint-auto" title={at ? `${c.sprint.state === 'future' ? 'Starts' : 'Completes'} automatically on ${new Date(at).toLocaleString()}` : undefined}>{c.sprint.state === 'future' ? 'Starts automatically' : 'Completes automatically'}</span>
+							{/if}
 						{/if}
 						<span class="text-sm text-muted">({t.count} work {t.count === 1 ? 'item' : 'items'})</span>
 						<span class="ml-auto flex items-center gap-2">
@@ -864,6 +1012,7 @@
 												onedit={(field) => ctx.canWrite && (editing = { id: it.id, field })}
 												onsave={(field, v) => saveEdit(it, field, v)}
 												oncancel={() => (editing = null)}
+												compact={view.density === 'compact'}
 											/>
 									{/if}
 								</div>
@@ -933,7 +1082,10 @@
 {/if}
 
 {#if dialog && ctx.sid}
-	<SprintDialog bind:open={dialogOpen} sid={ctx.sid} sprint={dialog.sprint} mode={dialog.mode} itemCount={totals(dialog.sprint.id).count} />
+	<SprintDialog bind:open={dialogOpen} sid={ctx.sid} sprint={dialog.sprint} mode={dialog.mode} itemCount={totals(dialog.sprint.id).count} actor={space.config.automation.actor?.login ?? null} />
+{/if}
+{#if splitting && ctx.sid}
+	<SplitDialog bind:open={splitOpen} sid={ctx.sid} {space} item={splitting} ondone={() => ctx.sid && qc.invalidateQueries({ queryKey: qk.items(ctx.sid) })} />
 {/if}
 {#if completing && ctx.sid}
 	<CompleteSprintDialog bind:open={completeOpen} sid={ctx.sid} {space} sprint={completing} items={ctx.items ?? []} />

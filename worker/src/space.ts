@@ -1,5 +1,6 @@
 import { decodeConfig, encodeConfig, ConfigError, bumpRev, MAX_README_CHARS, pruneConfig } from '@boardapp/shared/config';
-import type { Item, ItemRef, Priority, Repo, SpaceConfig, Sprint, StatusCategory, StatusOption, Space, ViewerPermission } from '@boardapp/shared/domain';
+import { SpaceConfig } from '@boardapp/shared/domain';
+import type { Item, ItemRef, Priority, Repo, Sprint, StatusCategory, StatusOption, Space, ViewerPermission } from '@boardapp/shared/domain';
 import type { IterationField, OptionColor, SelectOption } from '@boardapp/shared/fieldOptions';
 import { itemKey, type KeyRepo } from '@boardapp/shared/keys';
 import type { Context } from 'hono';
@@ -215,7 +216,11 @@ export function sprints(s: { project: GhProject; config: SpaceConfig }): Sprint[
 				duration: i.duration,
 				state: meta?.state ?? (completedIds.has(i.id) ? 'closed' : 'future'),
 				goal: meta?.goal ?? null,
-				completedAt: meta?.completedAt ?? null
+				completedAt: meta?.completedAt ?? null,
+				...(meta?.auto ? { auto: true } : {}),
+				...(meta?.startAt ? { startAt: meta.startAt } : {}),
+				...(meta?.endAt ? { endAt: meta.endAt } : {}),
+				...(meta?.committed ? { committed: meta.committed } : {})
 			};
 		});
 }
@@ -361,7 +366,8 @@ export async function writeConfig(github: GitHub, project: { id: string; readme:
 		throw new HttpError(413, 'config_too_large', `The space settings are too large to save (${readme.length} of ${MAX_README_CHARS} characters); remove some quick filters, columns or workflow rules`);
 	await github.graphql(UPDATE_README, { pid: project.id, readme });
 	project.readme = readme;
-	return bumped;
+	// What was written, as read back (schema key order, no undefined keys), so a read-back compare matches.
+	return SpaceConfig.parse(bumped);
 }
 
 export function repoParts(fullName: string): { owner: string; name: string } {

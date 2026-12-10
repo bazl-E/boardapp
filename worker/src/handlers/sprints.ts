@@ -38,6 +38,21 @@ function sprintPeople(s: SpaceCtx, scanned: Awaited<ReturnType<typeof scanItems>
 }
 import { updateConfig } from './spaces';
 
+/** Points and item count in a sprint (open and done items alike), from scanned items. */
+export function sprintCommitment(s: SpaceCtx, scanned: Awaited<ReturnType<typeof scanItems>>, spid: string): { points: number; count: number } {
+	const fid = s.config.fields.sprint;
+	const pid = s.config.fields.points;
+	let points = 0;
+	let count = 0;
+	for (const it of scanned) {
+		const vals = it.values.fieldValues.nodes;
+		if (!vals.some((v) => v.field?.id === fid && v.iterationId === spid)) continue;
+		count++;
+		points += vals.find((v) => v.field?.id === pid)?.number ?? 0;
+	}
+	return { points, count };
+}
+
 const UPDATE_ITERATIONS = DOCS.UpdateIterations;
 
 function sprintField(s: SpaceCtx): GhField {
@@ -189,11 +204,16 @@ implement('PATCH /spaces/:sid/sprints/:spid', async (c, { params, body, session 
 		if (other && !s.config.boards[0]?.parallelSprints) throw conflict(`Sprint "${other.title}" is active; complete it first`, { activeSprintId: other.id });
 	}
 	if (body.hidden && cur.state !== 'closed') throw conflict('Only a completed sprint can be deleted this way');
-	if (body.goal !== undefined || body.state !== undefined || body.order !== undefined || body.hidden !== undefined)
+	if (body.auto && !s.config.automation.actor) throw conflict('Automatic start and complete needs an automation account: a space admin turns on "Run automation from GitHub events as me" on the Automation screen');
+	const timed = body.auto !== undefined || body.startAt !== undefined || body.endAt !== undefined;
+	if (body.goal !== undefined || body.state !== undefined || body.order !== undefined || body.hidden !== undefined || timed)
 		await updateConfig(c, s, (cfg) => {
 			const m = cfg.sprints[params.spid] ?? { state: cur.state, goal: null, completedAt: null };
 			const next = { ...m };
 			if (body.goal !== undefined) next.goal = body.goal ?? null;
+			if (body.auto !== undefined) next.auto = body.auto || undefined;
+			if (body.startAt !== undefined) next.startAt = body.startAt ?? undefined;
+			if (body.endAt !== undefined) next.endAt = body.endAt ?? undefined;
 			if (body.state === 'active') Object.assign(next, { state: 'active', completedAt: null, hidden: undefined });
 			if (body.order !== undefined) next.order = body.order;
 			if (body.hidden !== undefined) next.hidden = body.hidden || undefined;
@@ -244,14 +264,29 @@ implement('POST /spaces/:sid/sprints/:spid/start', async (c, { params, body, ses
 		const x = plan.input.iterations.find((y) => y.id === i.id);
 		return x && x.title === i.title && x.startDate === i.startDate && x.duration === i.duration;
 	});
+	if (body.auto && !s.config.automation.actor) throw conflict('Automatic complete needs an automation account: a space admin turns on "Run automation from GitHub events as me" on the Automation screen');
 	if (!same) await writeIterations(s, field, plan.input);
+	// Commitment (row 172): the points and item count the sprint holds as it starts, kept with its meta.
+	const scanned = await scanItems(s, 10);
+	const committed = sprintCommitment(s, scanned, params.spid);
 	await updateConfig(c, s, (cfg) => {
 		pruneSprintMeta(s, cfg);
-		cfg.sprints[params.spid] = { state: 'active', goal: body.goal ?? null, completedAt: null };
+		const prev = cfg.sprints[params.spid];
+		const auto = body.auto ?? prev?.auto;
+		const endAt = body.endAt !== undefined ? body.endAt : prev?.endAt;
+		cfg.sprints[params.spid] = {
+			state: 'active',
+			goal: body.goal ?? null,
+			completedAt: null,
+			committed,
+			...(auto ? { auto: true } : {}),
+			...(body.startAt ? { startAt: body.startAt } : prev?.startAt ? { startAt: prev.startAt } : {}),
+			...(endAt ? { endAt } : {})
+		};
 		return cfg;
 	});
 	sprintsHint(c, s, params.spid);
-	notifySprint(c, s, session.user.login, params.spid, body.name, 'sprint_started', async () => sprintPeople(s, await scanItems(s, 10), params.spid));
+	notifySprint(c, s, session.user.login, params.spid, body.name, 'sprint_started', () => sprintPeople(s, scanned, params.spid));
 	return sprintOf(s, params.spid);
 });
 
@@ -305,7 +340,15 @@ implement('POST /spaces/:sid/sprints/:spid/complete', async (c, { params, body, 
 
 	await updateConfig(c, s, (cfg) => {
 		pruneSprintMeta(s, cfg);
-		cfg.sprints[params.spid] = { state: 'closed', goal: cfg.sprints[params.spid]?.goal ?? null, completedAt: new Date().toISOString() };
+		const prev = cfg.sprints[params.spid];
+		cfg.sprints[params.spid] = {
+			state: 'closed',
+			goal: prev?.goal ?? null,
+			completedAt: new Date().toISOString(),
+			...(prev?.committed ? { committed: prev.committed } : {}),
+			...(prev?.startAt ? { startAt: prev.startAt } : {}),
+			...(prev?.endAt ? { endAt: prev.endAt } : {})
+		};
 		if (target && !cfg.sprints[target]) cfg.sprints[target] = { state: 'future', goal: null, completedAt: null };
 		return cfg;
 	});
