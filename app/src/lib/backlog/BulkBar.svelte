@@ -1,14 +1,14 @@
 <!--
 	Bulk actions for selected items (backlog, list, search): move to sprint, status, priority, assign, send to
-	top or bottom, bulk edit labels or assignees with a review step, move to another space, close as not planned,
-	delete (admins).
+	top or bottom, bulk edit labels or assignees with a review step, move to another space, merge into one item
+	(MergeDialog, with writers), close as not planned, delete (admins).
 	Field changes run through /batch with progress; close and delete run one item at a time.
 -->
 <script lang="ts">
 	const NOTIFY_HINT = "When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub's own notifications cannot be turned off from here, so GitHub may still notify people itself.";
 	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { BatchOp, Item, Space, SpaceDetail } from '@boardapp/shared';
-	import { isFieldLabel } from '@boardapp/shared';
+	import { isFieldLabel, MAX_MERGE } from '@boardapp/shared';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { SvelteSet } from 'svelte/reactivity';
 	import { api, mockServer } from '#lib/api.js';
@@ -19,6 +19,7 @@
 	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { moveOps, moveSummary, planBulkEdit, planOps, sendToOps, writableRepos, type BulkField, type BulkMode } from './bulk';
 	import { installMoveMock } from './mock-move';
+	import MergeDialog from './MergeDialog.svelte';
 	import { scopeChangeWarning, sortOpenSprints } from '#lib/sprint/order.js';
 	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
 
@@ -29,6 +30,7 @@
 		people,
 		items = [],
 		canDelete = false,
+		canMerge = false,
 		rank = true,
 		ondone
 	}: {
@@ -38,6 +40,8 @@
 		people: Item['assignees'];
 		items?: Item[];
 		canDelete?: boolean;
+		/** Bulk merge (row 110): needs write access to the space. */
+		canMerge?: boolean;
 		rank?: boolean;
 		/** Called after every bulk change (the search page refetches its results). */
 		ondone?: () => void;
@@ -162,6 +166,13 @@
 		await runOps(ops, field === 'labels' ? 'Labels' : 'Assignees', plan.length);
 	}
 	let moreOpen = $state(false);
+	let mergeOpen = $state(false);
+	let mergeItems = $state<Item[]>([]);
+	function openMerge() {
+		// Keep the list order; the first selected item is the default to keep.
+		mergeItems = chosen;
+		mergeOpen = true;
+	}
 
 	/* move to another space: transfer ops, only into writable repos of writable spaces */
 	let moveOpen = $state(false);
@@ -266,6 +277,7 @@
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; dueValue = ''; dueClear = false; dueOpen = true; }}>Set due date…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openParent(); }}>Set parent…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openMove(); }}>Move to another space…</button>
+						{#if canMerge && chosen.length >= 2 && chosen.length <= MAX_MERGE + 1}<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openMerge(); }}>Merge…</button>{/if}
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; confirmOpen = 'close'; }}>Close as not planned</button>
 						{#if canDelete}<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => { moreOpen = false; confirmOpen = 'delete'; }}>Delete</button>{/if}
 					</div>
@@ -422,3 +434,13 @@
 		</div>
 	</div>
 </Modal>
+
+<MergeDialog
+	{sid}
+	items={mergeItems}
+	bind:open={mergeOpen}
+	ondone={() => {
+		selected.clear();
+		ondone?.();
+	}}
+/>

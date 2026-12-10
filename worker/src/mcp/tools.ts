@@ -142,6 +142,7 @@ export const TOOLS: ToolDef[] = [
 	// ---- destructive (write scope, confirm required)
 	t('complete_sprint', 'POST /spaces/:sid/sprints/:spid/complete', 'write', 'Complete a sprint', 'Complete a sprint; open items go to body.destination (backlog, new, or a sprint id).', D),
 	t('archive_item', 'POST /items/:iid/archive', 'write', 'Archive an item', 'Archive an item (it can be restored).', D),
+	t('merge_items', 'POST /spaces/:sid/merge', 'write', 'Merge items', 'Merge body.mergeIds (1 to 10) into body.keepId: the kept item gets their descriptions (each under a heading with its key), labels and assignees, their sub-items and links (blocks, is blocked by, relates, clones, causes) move to it, it gets one comment listing what was merged, and the others are closed as duplicates of it. First call with body.dryRun: true (changes nothing, needs no confirm) to get the plan and show it to the person. After they agree, send confirm: true with body.step = 0 and every `next` the response gives until next is null (one step per call).', D),
 	t('remove_child', 'DELETE /items/:iid/children/:cid', 'write', 'Remove a sub-task link', 'Detach a sub-task from its parent.', { destructive: true }),
 	t('remove_blocked_by', 'DELETE /items/:iid/blocked-by', 'write', 'Remove a blocking link', 'Remove a blocked-by link.', D),
 	t('remove_watcher', 'DELETE /items/:iid/watchers', 'write', 'Remove a watcher', 'body.login: who stops watching.', D),

@@ -570,3 +570,37 @@ describe('MCP rate limits and audit retention', () => {
 		expect(rows.results.map((r) => r.tool)).toEqual(['list_saved_filters']);
 	});
 });
+
+describe('MCP bulk merge (row 110)', () => {
+	it('merge_items is a destructive write tool in a space; without confirm only a dry run reaches GitHub', async () => {
+		const d = TOOLS.find((t) => t.name === 'merge_items')!;
+		expect(d.route).toBe('POST /spaces/:sid/merge');
+		expect(d.scope).toBe('write');
+		expect(d.space).toBe('required');
+		expect(d.destructive).toBe(true);
+
+		const conn = await connect({ scopes: ['write'] });
+		const sid = await seedSpace(conn.userId);
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1), issue(2)] })
+			.graphql('MergeRead', { nodes: [{ id: 'I_1', body: '', url: 'u1', parent: null }, { id: 'I_2', body: 'x', url: 'u2', parent: null }] });
+		const preview = await callTool(conn.accessToken, 'merge_items', { sid, body: { keepId: 'I_1', mergeIds: ['I_2'], step: 0 } });
+		expect((preview.structuredContent!.result as { preview: boolean }).preview).toBe(true);
+		expect(gh.calls).toEqual([]);
+
+		const dry = await callTool(conn.accessToken, 'merge_items', { sid, body: { keepId: 'I_1', mergeIds: ['I_2'], dryRun: true } });
+		expect(errCode(dry), JSON.stringify(dry)).toBe('ok');
+		expect(JSON.stringify(dry.structuredContent)).toContain('APP-2');
+		expect(gh.ops()).toEqual(['Space', 'MergeRead']);
+	});
+
+	it('a grant limited to chosen spaces refuses a merged item from elsewhere before any change', async () => {
+		const conn = await connect({ scopes: ['write'] });
+		const sid = await seedSpace(conn.userId);
+		await env.DB.prepare('update mcp_grants set spaces = ?1 where id = ?2').bind(sid, conn.grantId).run();
+		const gh = mockGitHub().graphql('Space', { project: project(), issues: [issue(2), null] });
+		const r = await callTool(conn.accessToken, 'merge_items', { sid, confirm: true, body: { keepId: 'I_2', mergeIds: ['I_x'], step: 0 } });
+		expect(errCode(r)).toBe('space_not_allowed');
+		expect(gh.ops().every((o) => o === 'Space')).toBe(true);
+	});
+});

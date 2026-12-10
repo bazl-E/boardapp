@@ -4,6 +4,7 @@ import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from './mock-custom';
 import { installArchiveMock } from './mock-archive';
 import { installSocialMock } from './mock-social';
 import { installRulesMock } from './mock-rules';
+import { installMergeMock } from '../backlog/mock-merge';
 import { installSprintAutoMock } from '../sprint/mock-sprint-auto';
 import { installBoardMock } from '../board/mock-board';
 import { installHistoryMock } from './mock-history';
@@ -97,6 +98,7 @@ export function installItemMock(server: MockServer): void {
 	installSocialMock(server);
 	installRulesMock(server);
 	installBoardMock(server);
+	installMergeMock(server);
 
 	const relates = r['POST /items/:iid/relates'];
 	r['POST /items/:iid/relates'] = (i) => {

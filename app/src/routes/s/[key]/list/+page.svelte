@@ -950,7 +950,7 @@
 </datalist>
 
 {#if ctx.sid}
-	<BulkBar sid={ctx.sid} {space} {selected} {people} items={all} canDelete={ctx.isAdmin} />
+	<BulkBar sid={ctx.sid} {space} {selected} {people} items={all} canDelete={ctx.isAdmin} canMerge={ctx.canWrite} />
 {/if}
 
 {#if rowMenu}

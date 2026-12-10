@@ -132,6 +132,7 @@
 </script>
 
 <div
+	data-tour-item
 	class="group/card relative flex min-h-16 flex-col rounded-sm shadow-raised motion-fast transition-colors
 		{flagged ? 'border-l-[3px] border-flagged-edge bg-flagged-bg' : selected ? 'border border-accent bg-selected' : 'bg-raised hover:bg-hover'}
 		{flashBy ? 'live-flash' : ''}"

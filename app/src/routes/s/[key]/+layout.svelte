@@ -298,7 +298,7 @@
 						{#each tabs as t (t.href)}
 							{@const cur = isCurrent(t.href)}
 							<li>
-								<a href={t.href} aria-current={cur ? 'page' : undefined} class="flex items-center gap-1.5 border-b-2 px-2 py-2 text-sm {cur ? 'border-accent font-semibold text-link' : 'border-transparent text-muted hover:text-fg'}">
+								<a href={t.href} data-tour={`tab-${t.href.split('/').pop()}`} aria-current={cur ? 'page' : undefined} class="flex items-center gap-1.5 border-b-2 px-2 py-2 text-sm {cur ? 'border-accent font-semibold text-link' : 'border-transparent text-muted hover:text-fg'}">
 									<t.I size={14} />{t.label}
 								</a>
 							</li>
