@@ -1,5 +1,6 @@
-import type { BatchOp, Item, Repo, SpaceDetail } from '@boardapp/shared';
+import type { BatchOp, Item, Repo, SpaceDetail, StatusOption } from '@boardapp/shared';
 import { byPosition } from '../board';
+import { mapStatus, mapType, moveOp } from '../item/moveSpace';
 
 /**
  * Rank ops that send the selected items to the top or bottom of the order, keeping their relative order.
@@ -180,9 +181,43 @@ export function moveOps(ids: string[], toSid: string, repoId: string): BatchOp[]
 	return ids.map((itemId) => ({ op: 'transfer', itemId, toSid, repoId }));
 }
 
+/**
+ * Status and work type mapping for a bulk move (the single-item move's rules, item/moveSpace.ts), one entry per
+ * distinct status and type among the items. Keys: the source status id or type name ('' for none); values: the
+ * target status id or type name.
+ */
+export interface MoveMapping {
+	status: Record<string, string>;
+	type: Record<string, string>;
+}
+export function bulkMoveMapping(
+	items: Pick<Item, 'statusId' | 'type'>[],
+	from: { statuses: Pick<StatusOption, 'id' | 'name' | 'category'>[]; levelOf: (t: string) => number | undefined },
+	to: { statuses: Pick<StatusOption, 'id' | 'name' | 'category'>[]; first: string | null; types: { name: string; level?: number }[] }
+): MoveMapping {
+	const out: MoveMapping = { status: {}, type: {} };
+	for (const it of items) {
+		const sk = it.statusId ?? '';
+		if (!(sk in out.status)) out.status[sk] = mapStatus(from.statuses.find((s) => s.id === it.statusId), to.statuses, to.first) ?? '';
+		const tk = it.type ?? '';
+		if (tk && to.types.length && !(tk in out.type)) out.type[tk] = mapType(it.type, to.types, from.levelOf) ?? '';
+	}
+	return out;
+}
+
+/** Transfer ops with each item's mapped status and type (items not loaded get plain transfers). */
+export function mappedMoveOps(ids: string[], items: Pick<Item, 'id' | 'statusId' | 'type'>[], toSid: string, repoId: string, map: MoveMapping): BatchOp[] {
+	return ids.map((itemId) => {
+		const it = items.find((i) => i.id === itemId);
+		if (!it) return { op: 'transfer', itemId, toSid, repoId };
+		return moveOp(itemId, toSid, repoId, map.status[it.statusId ?? ''] || null, (it.type && map.type[it.type]) || null, it.type);
+	});
+}
+
 /** The confirm text: which items move, where, and what they lose. At most `max` items are listed by key. */
-export function moveSummary(items: Pick<Item, 'key' | 'title'>[], toName: string, repo: string, max = 8): string {
+export function moveSummary(items: Pick<Item, 'key' | 'title'>[], toName: string, repo: string, max = 8, mapped = false): string {
 	const keys = items.slice(0, max).map((i) => i.key);
 	const list = items.length > max ? `${keys.join(', ')} and ${items.length - max} more` : keys.length > 1 ? `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}` : (keys[0] ?? '');
-	return `${list} ${items.length === 1 ? 'moves' : 'move'} to ${toName} (${repo}). They get new keys there and start in its first column, without sprint, priority or points.`;
+	const start = mapped ? 'start in the statuses you chose' : 'start in its first column';
+	return `${list} ${items.length === 1 ? 'moves' : 'move'} to ${toName} (${repo}). They get new keys there and ${start}, without sprint, priority or points.`;
 }

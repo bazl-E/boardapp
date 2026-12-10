@@ -17,7 +17,8 @@
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import Modal from '#lib/ui/Modal.svelte';
 	import { confirmDialog } from '#lib/ui/confirm.js';
-	import { moveOps, moveSummary, planBulkEdit, planOps, sendToOps, writableRepos, type BulkField, type BulkMode } from './bulk';
+	import { bulkMoveMapping, mappedMoveOps, moveSummary, planBulkEdit, planOps, sendToOps, writableRepos, type BulkField, type BulkMode } from './bulk';
+	import type { MoveMapping } from './bulk';
 	import { installMoveMock } from './mock-move';
 	import MergeDialog from './MergeDialog.svelte';
 	import { scopeChangeWarning, sortOpenSprints } from '#lib/sprint/order.js';
@@ -182,6 +183,10 @@
 	let moveRepo = $state('');
 	let target = $state<SpaceDetail | undefined>(undefined);
 	let loadingTarget = $state(false);
+	/* status and work type mapping, as in the single-item move (item/moveSpace.ts) */
+	let moveTypes = $state<{ name: string; level?: number }[]>([]);
+	let mapping = $state<MoveMapping>({ status: {}, type: {} });
+	const statusName = (id: string) => space.statuses.find((s) => s.id === id)?.name ?? 'No status';
 	const targetRepos = $derived(writableRepos(target));
 	async function openMove() {
 		moveOpen = true;
@@ -198,13 +203,24 @@
 		moveSid = id;
 		moveRepo = '';
 		target = undefined;
+		mapping = { status: {}, type: {} };
 		if (!id) return;
 		loadingTarget = true;
 		try {
-			const d = await qc.fetchQuery({ queryKey: qk.space(id), queryFn: () => api('GET /spaces/:sid', { params: { sid: id } }), staleTime: 60_000 });
+			const [d, wt] = await Promise.all([
+				qc.fetchQuery({ queryKey: qk.space(id), queryFn: () => api('GET /spaces/:sid', { params: { sid: id } }), staleTime: 60_000 }),
+				qc.fetchQuery({ queryKey: qk.workTypes(id), queryFn: () => api('GET /spaces/:sid/work-types', { params: { sid: id } }), staleTime: 60_000 }).catch(() => ({ workTypes: [] }))
+			]);
 			if (moveSid !== id) return;
 			target = d;
+			moveTypes = wt.workTypes;
 			moveRepo = writableRepos(d)[0]?.id ?? '';
+			const levels = space.config.workTypes.levels as Record<string, number>;
+			mapping = bulkMoveMapping(
+				chosen,
+				{ statuses: space.statuses, levelOf: (t) => levels[t] },
+				{ statuses: d.statuses, first: d.config.boards[0]?.columns[0]?.statuses[0] ?? null, types: moveTypes }
+			);
 		} catch (e) {
 			toastError(e, 'Could not open that space');
 		} finally {
@@ -218,12 +234,12 @@
 		const what = chosen.length ? chosen : [...selected].map((id) => ({ key: id, title: '' }));
 		const ok = await confirmDialog({
 			title: `Move ${what.length} ${what.length === 1 ? 'item' : 'items'} to ${t.name}?`,
-			message: moveSummary(what, t.name, repo.fullName),
+			message: moveSummary(what, t.name, repo.fullName, 8, chosen.length > 0),
 			confirmLabel: 'Move items'
 		});
 		if (!ok) return;
 		moveOpen = false;
-		await runOps(moveOps([...selected], t.id, repo.id), `Moved to ${t.key}`);
+		await runOps(mappedMoveOps([...selected], chosen, t.id, repo.id, mapping), `Moved to ${t.key}`);
 		qc.invalidateQueries({ queryKey: qk.items(t.id) });
 	}
 </script>
@@ -420,6 +436,32 @@
 					{#each targetRepos as r (r.id)}<option value={r.id}>{r.fullName}</option>{/each}
 				</select>
 			</label>
+			{#if Object.keys(mapping.status).length}
+				<fieldset class="flex flex-col gap-1.5 text-sm" data-testid="move-status-map">
+					<legend class="mb-1 font-semibold">Status in {target.key}</legend>
+					{#each Object.keys(mapping.status) as from (from)}
+						<label class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+							<span class="truncate">From {statusName(from)}</span>
+							<select class="input" bind:value={mapping.status[from]} aria-label={`Status in ${target.key} for items in ${statusName(from)}`}>
+								{#each target.statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+							</select>
+						</label>
+					{/each}
+				</fieldset>
+			{/if}
+			{#if Object.keys(mapping.type).length}
+				<fieldset class="flex flex-col gap-1.5 text-sm" data-testid="move-type-map">
+					<legend class="mb-1 font-semibold">Work type in {target.key}</legend>
+					{#each Object.keys(mapping.type) as from (from)}
+						<label class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+							<span class="truncate">From {from}</span>
+							<select class="input" bind:value={mapping.type[from]} aria-label={`Work type in ${target.key} for ${from} items`}>
+								{#each moveTypes as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+							</select>
+						</label>
+					{/each}
+				</fieldset>
+			{/if}
 		{/if}
 		{#if chosen.length}
 			<p class="text-sm">These items move:</p>
