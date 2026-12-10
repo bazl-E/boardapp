@@ -36,6 +36,8 @@ export const SpaceNotificationRules = z.object({
 	rules: z.partialRecord(RuleEvent, RuleRecipients),
 	/** Space admins when the rules were last saved (GitHub repo admins of the space's default repo). */
 	admins: z.array(z.string()),
+	/** "Notify about changes made on github.com" (on by default). */
+	githubChanges: z.boolean(),
 	updatedBy: z.string().nullable(),
 	updatedAt: z.string().nullable()
 });
@@ -72,7 +74,8 @@ export const notifyRuleRouteShapes = {
 	'PUT /spaces/:sid/notification-rules': {
 		params: Sid,
 		query: none,
-		body: z.object({ rules: z.partialRecord(RuleEvent, RuleRecipients) }),
+		/** `rules` or `githubChanges` left out keeps the saved value. */
+		body: z.object({ rules: z.partialRecord(RuleEvent, RuleRecipients).optional(), githubChanges: z.boolean().optional() }),
 		response: SpaceNotificationRules
 	}
 } as const;

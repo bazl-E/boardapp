@@ -26,6 +26,8 @@
 
 	let draft = $state<Record<RuleEvent, RuleRecipients>>(Object.fromEntries(RULE_EVENTS.map((e) => [e.kind, { ...NO_RECIPIENTS, users: [] as string[] }])) as unknown as Record<RuleEvent, RuleRecipients>);
 	let people = $state<Record<string, string>>({});
+	/** "Notify about changes made on github.com" (saved with the rules). */
+	let githubChanges = $state(true);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let loadedFrom: SpaceNotificationRules | null = null;
@@ -36,6 +38,7 @@
 			draft[e.kind] = { ...v, users: [...v.users] };
 			people[e.kind] = v.users.join(', ');
 		}
+		githubChanges = r.githubChanges ?? true;
 		dirty = false;
 		loadedFrom = r;
 	}
@@ -60,7 +63,7 @@
 		}
 		saving = true;
 		try {
-			const out = await api('PUT /spaces/:sid/notification-rules', { params: { sid }, body: { rules } });
+			const out = await api('PUT /spaces/:sid/notification-rules', { params: { sid }, body: { rules, githubChanges } });
 			qc.setQueryData(key, out);
 			load(out);
 			toast('Notification rules saved', 'success');
@@ -94,6 +97,21 @@
 {:else if q.isError}
 	<p class="text-muted">We could not load the rules. {q.error.message}</p>
 {:else}
+	<label class="mb-4 flex cursor-pointer items-start gap-3 rounded-md border border-line p-4" class:cursor-default={!admin}>
+		<input
+			type="checkbox"
+			class="mt-0.5 size-4 accent-[var(--color-accent)]"
+			checked={githubChanges}
+			disabled={!admin}
+			onchange={(ev) => ((githubChanges = ev.currentTarget.checked), (dirty = true))}
+		/>
+		<span>
+			<span class="block">Notify about changes made on github.com</span>
+			<span class="block text-sm text-muted">
+				Assignments, labels, closes, renames, comments and status moves made directly on GitHub notify people too, after the next check while anyone has the app open (or at once with webhooks).
+			</span>
+		</span>
+	</label>
 	<div class="overflow-x-auto rounded-md border border-line">
 		<table class="w-full min-w-[640px] text-sm">
 			<thead class="bg-sunken text-left text-xs text-muted">

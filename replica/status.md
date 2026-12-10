@@ -231,8 +231,9 @@ G work log, popup layout, field history, H bulk merge and onboarding, then motio
 Known limits (details in the batch reports): insert between cards only without swimlanes; History shows Project field
 changes made through the app or MCP, not edits on github.com; the list cannot show watchers, votes or link counts
 (one extra GitHub call per row); Worked on covers assigned or created items; advanced filter rules on custom fields
-always combine with AND; work item print and export is Markdown, CSV and JSON; changes made directly on github.com do
-not notify anyone.
+always combine with AND; work item print and export is Markdown, CSV and JSON; changes made directly on github.com
+notify only after the next check while anyone has the space open (poll mode) or through the Automation person's
+session (webhook mode), five notifying events per check (replica/github-notify.md).
 
 Verified on main (008149a): typecheck 0 errors; unit tests 286 shared, 476 app, 449 worker; Playwright 393 passed,
 0 failed, 125 visual screenshot tests skipped by default. Checked on real GitHub (sandbox): repositories linking and

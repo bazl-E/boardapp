@@ -6,6 +6,7 @@ import type { Env } from './env';
 export interface RulesRow {
 	rules: string;
 	admins: string;
+	github_changes?: number | null;
 	updated_by: string | null;
 	updated_at: string | null;
 }
@@ -34,9 +35,9 @@ export function parseList(json: string | null | undefined): string[] {
 	}
 }
 
-/** Rules and the admin snapshot for a space (empty when none were saved). One D1 read. */
-export async function loadRules(env: Env, spaceId: string): Promise<{ rules: SpaceNotificationRules['rules']; admins: string[] }> {
-	const r = await env.DB.prepare('select rules, admins from space_notification_rules where space_id = ?1').bind(spaceId).first<RulesRow>();
-	return { rules: parseRules(r?.rules), admins: parseList(r?.admins) };
+/** Rules, the admin snapshot and the github.com toggle for a space (empty and on when none were saved). One D1 read. */
+export async function loadRules(env: Env, spaceId: string): Promise<{ rules: SpaceNotificationRules['rules']; admins: string[]; githubChanges: boolean }> {
+	const r = await env.DB.prepare('select rules, admins, github_changes from space_notification_rules where space_id = ?1').bind(spaceId).first<RulesRow>();
+	return { rules: parseRules(r?.rules), admins: parseList(r?.admins), githubChanges: r?.github_changes !== 0 };
 }
 

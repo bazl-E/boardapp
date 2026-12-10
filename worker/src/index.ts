@@ -50,7 +50,10 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 		env.DB.prepare('delete from automation_log where at < ?1').bind(days(30)),
 		env.DB.prepare('delete from push_subscriptions where failure_count >= 3'),
 		env.DB.prepare('delete from mcp_audit where at < ?1').bind(days(90)),
-		env.DB.prepare('delete from email_messages where created_at < ?1').bind(days(30))
+		env.DB.prepare('delete from email_messages where created_at < ?1').bind(days(30)),
+		// github.com change notifications (github-notify.ts): handled event ids and the app's own writes.
+		env.DB.prepare('delete from github_events_seen where at < ?1').bind(days(7)),
+		env.DB.prepare('delete from app_writes where at < ?1').bind(days(1))
 	]);
 }
 

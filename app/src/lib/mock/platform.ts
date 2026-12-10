@@ -142,18 +142,22 @@ export function installPlatformMock(server: MockServer): void {
 	};
 
 	// Per-space notification rules (space settings). Admins only, like the Worker.
-	type Rules = { rules: Record<string, unknown>; admins: string[]; updatedBy: string | null; updatedAt: string | null };
+	type Rules = { rules: Record<string, unknown>; admins: string[]; githubChanges?: boolean; updatedBy: string | null; updatedAt: string | null };
 	const rulesOf = (sid: string): Rules => {
 		server.st(sid);
 		const all = ((st.extra.rules as Record<string, Rules> | undefined) ??= {});
-		return (all[sid] ??= { rules: {}, admins: [], updatedBy: null, updatedAt: null });
+		return (all[sid] ??= { rules: {}, admins: [], githubChanges: true, updatedBy: null, updatedAt: null });
 	};
+	server.githubSpaceOn = (sid) => (((st.extra.rules as Record<string, Rules> | undefined) ?? {})[sid]?.githubChanges ?? true) !== false;
 	r['GET /spaces/:sid/notification-rules'] = ({ params }) => structuredClone(rulesOf(params.sid!));
 	r['PUT /spaces/:sid/notification-rules'] = ({ params, body }) => {
 		if (server.st(params.sid!).permission !== 'admin') throw new MockError(403, 'forbidden', 'Only space admins can change notification rules');
 		const cur = rulesOf(params.sid!);
-		const rules = Object.fromEntries(Object.entries(body.rules as Record<string, { users: string[] }>).map(([k, v]) => [k, { ...v, users: [...new Set(v.users.map((u) => u.toLowerCase()))] }]));
-		Object.assign(cur, { rules, admins: [ME.login], updatedBy: ME.login, updatedAt: new Date().toISOString() });
+		const rules = body.rules
+			? Object.fromEntries(Object.entries(body.rules as Record<string, { users: string[] }>).map(([k, v]) => [k, { ...v, users: [...new Set(v.users.map((u) => u.toLowerCase()))] }]))
+			: cur.rules;
+		const githubChanges = typeof body.githubChanges === 'boolean' ? body.githubChanges : (cur.githubChanges ?? true);
+		Object.assign(cur, { rules, githubChanges, admins: [ME.login], updatedBy: ME.login, updatedAt: new Date().toISOString() });
 		save();
 		return structuredClone(cur);
 	};

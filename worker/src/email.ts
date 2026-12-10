@@ -349,8 +349,8 @@ async function sentLastHour(env: Env, userIds: string[], now: number): Promise<M
  * Immediate emails for one notification event, to the users who just got a new inbox row for it (folded repeats
  * stay quiet). Status changes mail only people who watch the item. Returns how many were sent.
  */
-export async function emailForEvent(env: Env, ev: NotifyEvent, users: { id: string; login: string }[], watchers: string[], now = Date.now()): Promise<number> {
-	if (!mailStatus(env).available || !users.length) return 0;
+export async function emailForEvent(env: Env, ev: NotifyEvent, users: { id: string; login: string }[], watchers: string[], now = Date.now(), max = MAX_PER_EVENT): Promise<number> {
+	if (!mailStatus(env).available || !users.length || max <= 0) return 0;
 	const kind = EmailEvent.safeParse(ev.kind);
 	if (!kind.success) return 0;
 	let audience = users;
@@ -367,7 +367,7 @@ export async function emailForEvent(env: Env, ev: NotifyEvent, users: { id: stri
 	const counts = await sentLastHour(env, rows.map((r) => r.user_id), now);
 	let sent = 0;
 	for (const r of rows) {
-		if (sent >= MAX_PER_EVENT) break;
+		if (sent >= Math.min(max, MAX_PER_EVENT)) break;
 		if ((counts.get(r.user_id) ?? 0) >= MAX_PER_USER_HOUR) continue;
 		const links = await unsubscribeLinks(env, r.user_id, 'all', now);
 		const out = await sendMail(env, { ...renderEventEmail(ev, appUrl(env), links.page), to: r.address!, userId: r.user_id, kind: 'immediate', unsubscribeApiUrl: links.api }, now);

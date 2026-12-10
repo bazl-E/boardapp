@@ -23,6 +23,7 @@ import { DOCS } from './gql-docs';
 import { settleStatus, writeField } from './handlers/items';
 import { transitionError } from './workflowGuard';
 import { loadRules, runRules } from './automation-rules';
+import { recordAppWrites } from './github-notify';
 
 /* ---------- pure parsing ---------- */
 
@@ -286,6 +287,7 @@ export async function applyPullRequest(c: Context<AppEnv>, spaceId: string, p: P
 			await logAutomation(c.env, spaceId, event, 'skipped', `${actor.consent.login} has no write access to ${issue.repository.nameWithOwner}`);
 			continue;
 		}
+		await recordAppWrites(c.env, s.session.user.login, [{ issueId: id, kind: '*' }]);
 		const done = await moveIssues(s, [id], target, true, `Moved by automation (${label})`);
 		if (done.length) await logAutomation(c.env, spaceId, event, 'done', `moved ${refOf(s, id)} to ${statusName(s, target)} as ${actor.consent.login}`);
 		moved.push(...done);
@@ -345,6 +347,8 @@ export async function applySmartCommits(c: Context<AppEnv>, spaceId: string, p: 
 			await logAutomation(c.env, spaceId, ev, 'skipped', `${actor.consent.login} has no write access to ${issue.repository.nameWithOwner}`);
 			continue;
 		}
+		// Made by the app: the github.com change reader skips these (github-notify.ts).
+		await recordAppWrites(c.env, s.session.user.login, [{ issueId: id, kind: '*' }]);
 		if (cmd.comment) {
 			await s.github.rest('POST', `/repos/${issue.repository.nameWithOwner}/issues/${issue.number}/comments`, {
 				body: `${cmd.comment}\n\n_Posted by automation from commit ${cmd.sha.slice(0, 7)} by ${cmd.by}._`
@@ -412,6 +416,7 @@ export async function applyPrRulesOnPoll(c: Context<AppEnv>, session: Session, s
 		const t = prRuleTarget((n.closedByPullRequestsReferences?.nodes ?? []).filter((x): x is PrState => !!x), rules);
 		if (!t) continue;
 		const label = `PR #${t.pr ?? '?'} ${t.kind}`;
+		await recordAppWrites(c.env, s.session.user.login, [{ issueId: n.id, kind: '*' }]);
 		const done = await moveIssues(s, [n.id], t.statusId, true, `Moved by automation (${label})`);
 		if (done.length) {
 			budget--;

@@ -554,7 +554,9 @@ export const NotificationKind = z.enum([
 	'mentioned',
 	'created',
 	'sprint_started',
-	'sprint_completed'
+	'sprint_completed',
+	'labeled',
+	'renamed'
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
@@ -579,7 +581,9 @@ export const NotificationPrefs = z.object({
 	pushEnabled: z.boolean(),
 	events: z.array(NotificationKind),
 	mutedSpaces: z.array(z.string()),
-	onlyMyItems: z.boolean()
+	onlyMyItems: z.boolean(),
+	/** Changes made directly on github.com (seen by the changes poll or a webhook). Absent means on. */
+	githubChanges: z.boolean().optional()
 });
 export type NotificationPrefs = z.infer<typeof NotificationPrefs>;
 

@@ -10,7 +10,7 @@
 	import Menu from '#lib/ui/Menu.svelte';
 	import { notificationLink, notificationsKey } from './link';
 	import { INBOX_TABS, emptyInboxText, filterInbox, loadInboxView, saveInboxView, unreadByTab, type InboxTab } from './inbox';
-	import { ArrowRightLeft, AtSign, Bell, CalendarCheck, Rocket, Flag, MessageSquare, PlusSquare, Settings, UserMinus, UserPlus, Layers } from '@lucide/svelte';
+	import { ArrowRightLeft, AtSign, Bell, CalendarCheck, Rocket, Flag, MessageSquare, PlusSquare, Settings, UserMinus, UserPlus, Layers, Tag, PencilLine } from '@lucide/svelte';
 
 	const qc = useQueryClient();
 	let open = $state(false);
@@ -51,7 +51,9 @@
 		mentioned: AtSign,
 		created: PlusSquare,
 		sprint_started: Rocket,
-		sprint_completed: CalendarCheck
+		sprint_completed: CalendarCheck,
+		labeled: Tag,
+		renamed: PencilLine
 	} as const;
 
 	function markLocal(ids: string[] | 'all') {

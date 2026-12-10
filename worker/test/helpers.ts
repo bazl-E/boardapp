@@ -22,6 +22,8 @@ export interface RestCall {
 	body: unknown;
 }
 export type Call = GqlCall | RestCall;
+/** Reads made after the response that most tests do not care about. */
+const BACKGROUND_OPS = new Set(['NotifyIssue', 'GithubTimeline']);
 type ReplyFn = (call: Call) => unknown;
 type Reply = ReplyFn | Response | Record<string, unknown> | unknown[] | null;
 
@@ -41,9 +43,9 @@ export class GitHubMock {
 		this.rest.push({ method, re, replies });
 		return this;
 	}
-	/** Operation names in order. Background notification reads (NotifyIssue) are left out; see gqlCalls for them. */
+	/** Operation names in order. Background notification reads (NotifyIssue, GithubTimeline) are left out; see gqlCalls for them. */
 	ops(): string[] {
-		return this.calls.filter((c) => !(c.kind === 'graphql' && c.op === 'NotifyIssue')).map((c) => (c.kind === 'graphql' ? c.op : `${c.method} ${c.path.split('?')[0]}`));
+		return this.calls.filter((c) => !(c.kind === 'graphql' && BACKGROUND_OPS.has(c.op))).map((c) => (c.kind === 'graphql' ? c.op : `${c.method} ${c.path.split('?')[0]}`));
 	}
 	gqlCalls(op: string): GqlCall[] {
 		return this.calls.filter((c): c is GqlCall => c.kind === 'graphql' && c.op === op);
@@ -68,6 +70,8 @@ export class GitHubMock {
 			const replies = this.gql.get(op);
 			// Notifications read the item after the response; tests that do not care get "not found".
 			if (!replies && op === 'NotifyIssue') return Response.json({ data: { node: null } });
+			// The github.com change reader runs after every changes poll; tests that do not care get no issues.
+			if (!replies && op === 'GithubTimeline') return Response.json({ data: { nodes: [] } });
 			if (!replies) throw new Error(`GitHubMock: no reply for GraphQL ${op}`);
 			return this.take(replies, call);
 		}

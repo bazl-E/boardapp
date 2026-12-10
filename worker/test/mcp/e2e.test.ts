@@ -72,7 +72,8 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		// Notification preferences round trip; notification rules and templates read.
 		const prefs = { pushEnabled: false, events: ['assigned'], mutedSpaces: [sid], onlyMyItems: true };
 		expect(errCode(await callTool(c.accessToken, 'set_notification_prefs', { body: prefs }))).toBe('ok');
-		expect(result(await callTool(c.accessToken, 'get_notification_prefs'))).toEqual(prefs);
+		// githubChanges was left out, so it keeps its default (on).
+		expect(result(await callTool(c.accessToken, 'get_notification_prefs'))).toEqual({ ...prefs, githubChanges: true });
 		const rules = await callTool(c.accessToken, 'get_notification_rules', { sid });
 		expect(errCode(rules), JSON.stringify(rules.structuredContent)).toBe('ok');
 		expect(result(rules)).toMatchObject({ rules: {}, updatedBy: null });
