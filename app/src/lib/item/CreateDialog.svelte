@@ -6,6 +6,7 @@
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { FieldWrite, Item } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
+	import { missingRequiredFields, requiredFor, requiredMessage, REQUIRABLE_LABELS, type RequirableField } from '@boardapp/shared/fieldRules';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
 	import { api } from '#lib/api.js';
@@ -72,7 +73,7 @@
 	let showAll = $state(false);
 	let configuring = $state(false);
 	let optionsOpen = $state(false);
-	const shown = (f: CreateField, required = false) => fieldShown(f, { view, hidden, showAll, required });
+	const shown = (f: CreateField, required = false) => fieldShown(f, { view, hidden, showAll, required: required || (required_ as string[]).includes(f) });
 	const anyHidden = $derived(!showAll && HIDEABLE_FIELDS.some((f) => !shown(f.id)));
 	function setView(v: CreateView) {
 		view = v;
@@ -129,7 +130,9 @@
 			parentError = '';
 			showAll = false;
 			configuring = false;
-			links = [];
+			links = (d.links ?? []).map((l) => ({ ...l }));
+			checked = false;
+			if (links.length && !shown('links')) showAll = true;
 			recentKeys = recentViews().map((r) => r.spaceKey);
 		}
 		wasOpen = o;
@@ -160,6 +163,27 @@
 	const statuses = $derived(space.data?.statuses ?? []);
 	const defaultStatus = $derived(statuses.find((s) => s.category === 'todo') ?? statuses[0]);
 	const plainLabels = $derived((labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name)));
+
+	/*
+	 * Required fields of the chosen work type (field layout, row 138). They always show and carry an asterisk.
+	 * After the first submit the missing ones are listed next to their fields, and the list updates as they are
+	 * filled. The server refuses a create with them empty too.
+	 */
+	const required_ = $derived<RequirableField[]>(space.data ? requiredFor(space.data.config, type) : []);
+	let checked = $state(false);
+	const missing = $derived<RequirableField[]>(
+		checked && space.data
+			? missingRequiredFields(space.data.config, type, {
+					body: body === BUG_TEMPLATE ? '' : body,
+					fields: buildFields(),
+					assignees: assignee ? [assignee] : [],
+					labels: [...labels, ...components.map((c) => `component:${c}`)],
+					parentId: isEpic ? null : parentId || null
+				})
+			: []
+	);
+	const isReq = (f: RequirableField) => required_.includes(f);
+	const isMissing = (f: RequirableField) => missing.includes(f);
 
 	// Type-driven defaults: a Bug starts with the steps template; an Epic has no parent.
 	let lastType = '';
@@ -203,6 +227,7 @@
 	function validate(): boolean {
 		error = '';
 		parentError = '';
+		checked = true;
 		if (!title.trim()) {
 			error = 'Give the work item a summary.';
 			return false;
@@ -210,6 +235,21 @@
 		if (isSubtask && !parentId) {
 			parentError = 'A sub-task needs a parent. Choose one.';
 			showAll = showAll || !shown('parent', true);
+			return false;
+		}
+		const sp = space.data;
+		const miss = sp
+			? missingRequiredFields(sp.config, type, {
+					body: body === BUG_TEMPLATE ? '' : body,
+					fields: buildFields(),
+					assignees: assignee ? [assignee] : [],
+					labels: [...labels, ...components.map((c) => `component:${c}`)],
+					parentId: isEpic ? null : parentId || null
+				})
+			: [];
+		if (miss.length) {
+			// Focus the first missing field the dialog shows.
+			queueMicrotask(() => document.querySelector<HTMLElement>(`#create-form [data-required-field="${miss[0]}"]`)?.focus());
 			return false;
 		}
 		return true;
@@ -227,8 +267,10 @@
 	}
 
 	/** Steps after the item exists: fix version, linked items. Each failure is reported and the rest still run. */
+	let linkFailures = 0;
 	async function afterCreate(created: Item): Promise<Item> {
 		let item = created;
+		linkFailures = 0;
 		if (version) {
 			try {
 				item = await api('PATCH /items/:iid', { params: { iid: item.id }, body: { sid, milestone: version } });
@@ -243,6 +285,7 @@
 				else await api(c.route, { params: { iid: c.iid }, body: { sid, issueId: c.issueId } });
 				qc.invalidateQueries({ queryKey: qk.item(l.id) });
 			} catch (err) {
+				linkFailures++;
 				toastError(err, `Created, but could not link ${l.key}`);
 			}
 		}
@@ -274,14 +317,16 @@
 					clientRequestId: newRequestId()
 				}
 			});
+			const linked = links.length > 0;
 			item = await afterCreate(item);
 			qc.setQueryData<Item[]>(qk.items(sid), (old) => replaceItem(old, item));
 			if (parentId) qc.invalidateQueries({ queryKey: qk.item(parentId) });
-			toast(`${item.key} created`, 'success', { label: 'Open', run: () => goto(`/s/${sp.key}/item/${item.number}`) });
+			toast(linked && !linkFailures ? `${item.key} created and linked` : `${item.key} created`, 'success', { label: 'Open', run: () => goto(`/s/${sp.key}/item/${item.number}`) });
 			const toUpload = files;
 			files = [];
 			void uploadAfterCreate(item.id, item.key, toUpload);
 			reset();
+			checked = false;
 			if (!another) ui.createOpen = false;
 		} catch (err) {
 			error = (err as Error).message;
@@ -302,6 +347,11 @@
 		}
 	}
 </script>
+
+{#snippet star(f: RequirableField)}{#if isReq(f)} <span class="text-danger-text" aria-hidden="true">*</span>{/if}{/snippet}
+{#snippet missingNote(f: RequirableField)}
+	{#if isMissing(f)}<p class="mt-0.5 text-sm text-danger-text" id="cf-{f}-missing" data-testid="missing-{f}">{REQUIRABLE_LABELS[f]} is required.</p>{/if}
+{/snippet}
 
 {#snippet formBody()}
 	<form id="create-form" class="flex flex-col gap-4" onsubmit={submit} novalidate>
@@ -381,9 +431,10 @@
 		</label>
 		{#if error}<p class="text-sm text-danger-text" role="alert">{error}</p>{/if}
 		{#if shown('description')}
-			<div>
-				<span class="field-label">Description</span>
+			<div data-required-field="description" tabindex="-1" class="outline-none">
+				<span class="field-label">Description{@render star('description')}</span>
 				<MarkdownEditor bind:value={body} members={members.data?.users ?? []} {items} rows={isBug ? 7 : 4} label="Description" placeholder="Markdown works here" />
+				{@render missingNote('description')}
 			</div>
 		{/if}
 		{#if shown('attachments')}
@@ -416,45 +467,58 @@
 			</label>
 		{/if}
 
+		{#if missing.length}
+			<p class="rounded-sm bg-danger-subtle p-2 text-sm text-danger-text" role="alert" data-testid="create-missing">{requiredMessage(missing, type)}. Fill them in to create the item.</p>
+		{/if}
 		<div class="grid grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 max-sm:grid-cols-1">
 			{#if shown('assignee')}
-				<label for="cf-assignee" class="field-label pt-1.5">Assignee</label>
+				<label for="cf-assignee" class="field-label pt-1.5">Assignee{@render star('assignee')}</label>
 				<div>
-					<select id="cf-assignee" class="input" bind:value={assignee}>
+					<select id="cf-assignee" class="input" bind:value={assignee} data-required-field="assignee" aria-required={isReq('assignee')} aria-invalid={isMissing('assignee')} aria-describedby={isMissing('assignee') ? 'cf-assignee-missing' : undefined}>
 						<option value="">Unassigned</option>
 						{#each (members.data?.users ?? []).filter((u) => u.assignable !== false) as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
 					</select>
 					{#if me && assignee !== me.login}<button type="button" class="mt-0.5 text-sm text-link hover:underline" onclick={() => (assignee = me!.login)}>Assign to me</button>{/if}
+					{@render missingNote('assignee')}
 				</div>
 			{/if}
 
 			{#if shown('labels')}
-				<span class="field-label pt-1.5">Labels</span>
-				<LabelPicker all={plainLabels} selected={labels} onchange={(l) => (labels = l)} oncreate={createLabel} />
+				<span class="field-label pt-1.5">Labels{@render star('labels')}</span>
+				<div data-required-field="labels" tabindex="-1" class="outline-none">
+					<LabelPicker all={plainLabels} selected={labels} onchange={(l) => (labels = l)} oncreate={createLabel} />
+					{@render missingNote('labels')}
+				</div>
 			{/if}
 
 			{#if !isEpic && shown('parent', isSubtask)}
-				<label for="cf-parent" class="field-label pt-1.5">{isSubtask ? 'Parent (required) ' : 'Parent'}{#if isSubtask}<span class="text-danger-text" aria-hidden="true">*</span>{/if}</label>
+				<label for="cf-parent" class="field-label pt-1.5">{isSubtask ? 'Parent (required) ' : 'Parent'}{#if isSubtask}<span class="text-danger-text" aria-hidden="true">*</span>{:else}{@render star('parent')}{/if}</label>
 				<div>
-					<select id="cf-parent" class="input" bind:value={parentId} aria-invalid={!!parentError} aria-required={isSubtask}>
+					<select id="cf-parent" class="input" bind:value={parentId} data-required-field="parent" aria-invalid={!!parentError || isMissing('parent')} aria-required={isSubtask || isReq('parent')} aria-describedby={isMissing('parent') ? 'cf-parent-missing' : undefined}>
 						<option value="">{isSubtask ? 'Choose a parent' : 'None'}</option>
 						{#each parents as p (p.id)}<option value={p.id}>{p.key} {p.title}</option>{/each}
 					</select>
-					{#if parentError}<p class="mt-0.5 text-sm text-danger-text" role="alert">{parentError}</p>{/if}
+					{#if parentError}<p class="mt-0.5 text-sm text-danger-text" role="alert">{parentError}</p>{:else}{@render missingNote('parent')}{/if}
 				</div>
 			{/if}
 
 			{#if featureOn(space.data?.config, 'sprints') && shown('sprint')}
-				<label for="cf-sprint" class="field-label pt-1.5">Sprint</label>
-				<select id="cf-sprint" class="input" bind:value={sprintId}>
-					<option value="">Backlog (no sprint)</option>
-					{#each (space.data?.sprints ?? []).filter((s) => s.state !== 'closed') as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
-				</select>
+				<label for="cf-sprint" class="field-label pt-1.5">Sprint{@render star('sprint')}</label>
+				<div>
+					<select id="cf-sprint" class="input" bind:value={sprintId} data-required-field="sprint" aria-required={isReq('sprint')} aria-invalid={isMissing('sprint')} aria-describedby={isMissing('sprint') ? 'cf-sprint-missing' : undefined}>
+						<option value="">Backlog (no sprint)</option>
+						{#each (space.data?.sprints ?? []).filter((s) => s.state !== 'closed') as s (s.id)}<option value={s.id}>{s.title}{s.state === 'active' ? ' (active)' : ''}</option>{/each}
+					</select>
+					{@render missingNote('sprint')}
+				</div>
 			{/if}
 
 			{#if featureOn(space.data?.config, 'estimation') && shown('points')}
-				<label for="cf-points" class="field-label pt-1.5">Story points</label>
-				<input id="cf-points" class="input max-w-32" type="number" min="0" step="0.5" bind:value={points} />
+				<label for="cf-points" class="field-label pt-1.5">Story points{@render star('points')}</label>
+				<div>
+					<input id="cf-points" class="input max-w-32" type="number" min="0" step="0.5" bind:value={points} data-required-field="points" aria-required={isReq('points')} aria-invalid={isMissing('points')} aria-describedby={isMissing('points') ? 'cf-points-missing' : undefined} />
+					{@render missingNote('points')}
+				</div>
 			{/if}
 
 			{#if shown('reporter')}
@@ -463,22 +527,33 @@
 			{/if}
 
 			{#if shown('priority')}
-				<label for="cf-priority" class="field-label pt-1.5">Priority</label>
-				<select id="cf-priority" class="input" bind:value={priorityId}>
+				<label for="cf-priority" class="field-label pt-1.5">Priority{@render star('priority')}</label>
+				<div>
+				<select id="cf-priority" class="input" bind:value={priorityId} data-required-field="priority" aria-required={isReq('priority')} aria-invalid={isMissing('priority')} aria-describedby={isMissing('priority') ? 'cf-priority-missing' : undefined}>
 					<option value="">{space.data?.priorities.find((p) => p.id === space.data?.config.defaultPriority)?.name ? `Default (${space.data.priorities.find((p) => p.id === space.data?.config.defaultPriority)!.name})` : 'No priority'}</option>
 					{#each space.data?.priorities ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 				</select>
+				{@render missingNote('priority')}
+				</div>
 			{/if}
 
 			{#if shown('due')}
-				<label for="cf-due" class="field-label pt-1.5">Due date</label>
-				<input id="cf-due" class="input max-w-48" type="date" bind:value={due} />
+				<label for="cf-due" class="field-label pt-1.5">Due date{@render star('due')}</label>
+				<div>
+					<input id="cf-due" class="input max-w-48" type="date" bind:value={due} data-required-field="due" aria-required={isReq('due')} aria-invalid={isMissing('due')} aria-describedby={isMissing('due') ? 'cf-due-missing' : undefined} />
+					{@render missingNote('due')}
+				</div>
 			{/if}
 
 			{#if shown('components')}
-				<label for="cf-components" class="field-label pt-1.5">Components</label>
+				<label for="cf-components" class="field-label pt-1.5">Components{@render star('components')}</label>
+				<div>
 				<select
 					id="cf-components"
+					data-required-field="components"
+					aria-required={isReq('components')}
+					aria-invalid={isMissing('components')}
+					aria-describedby={isMissing('components') ? 'cf-components-missing' : undefined}
 					class="input h-auto min-h-8"
 					multiple
 					size={Math.min(3, Math.max(1, componentsQ.data?.components.length ?? 1))}
@@ -487,6 +562,8 @@
 				>
 					{#each componentsQ.data?.components ?? [] as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
 				</select>
+				{@render missingNote('components')}
+				</div>
 			{/if}
 
 			{#if shown('version')}

@@ -504,7 +504,7 @@
 		}
 	};
 	function cardItems(it: Item): CtxItem[] {
-		return cardMenuItems(it, { canWrite: ctx.canWrite, me, columns, inSprint: scrum && !!sprint, covers: !!board.cardCovers, actions });
+		return cardMenuItems(it, { canWrite: ctx.canWrite, me, columns, inSprint: scrum && !!sprint, actions });
 	}
 	/* The parent tag's menu (row 179). */
 	function parentItems(it: Item, p: Item): CtxItem[] {

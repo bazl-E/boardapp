@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Item, StatusOption } from '@boardapp/shared';
 import type { ItemHistory } from '@boardapp/shared/reports/history';
 import { batches, cacheFor, daysInColumn, dotsFor, loadDays, needsRead, STALE_MS } from '../src/lib/board/daysInColumn';
-import { coverOf, coverQueue, forgetCover, loadCover, MAX_PARALLEL, onCoverForgotten, resetCovers } from '../src/lib/board/covers';
+import { cardCoverMode, coverOf, coverQueue, forgetCover, loadCover, MAX_PARALLEL, onCoverForgotten, resetCovers } from '../src/lib/board/covers';
 
 const D = 86_400_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -105,5 +105,16 @@ describe('card covers', () => {
 		off();
 		forgetCover('x');
 		expect(heard).toEqual(['x']);
+	});
+});
+
+describe('card cover mode (polish: picked covers show without the automatic option)', () => {
+	it('a picked colour shows at once, a picked image loads, none hides, and no pick follows the option', () => {
+		expect(cardCoverMode(false, { kind: 'color', color: 'dusk' })).toEqual({ show: 'color', color: 'dusk' });
+		expect(cardCoverMode(true, { kind: 'color', color: 'blue' })).toEqual({ show: 'color', color: 'blue' });
+		expect(cardCoverMode(false, { kind: 'image', id: 'a.png' })).toEqual({ show: 'load' });
+		expect(cardCoverMode(true, { kind: 'none' })).toEqual({ show: 'none' });
+		expect(cardCoverMode(false, undefined)).toEqual({ show: 'none' });
+		expect(cardCoverMode(true, null)).toEqual({ show: 'load' });
 	});
 });

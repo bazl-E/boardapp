@@ -2,7 +2,7 @@
 // the view it opens in (full modal, compact modal, docked floating panel) and the optional fields the person hides.
 // Also the pure helpers the dialog uses: recent spaces for the space picker and which fields show.
 
-import type { RelKind } from './webLinks';
+import { reverseKind, type RelKind } from './webLinks';
 
 export type CreateView = 'full' | 'compact' | 'floating';
 export const CREATE_VIEWS: { id: CreateView; name: string }[] = [
@@ -121,8 +121,21 @@ export const CREATE_LINK_KINDS: { id: CreateLinkKind; name: string }[] = [
 	{ id: 'clones', name: 'clones' },
 	{ id: 'is cloned by', name: 'is cloned by' },
 	{ id: 'causes', name: 'causes' },
-	{ id: 'is caused by', name: 'is caused by' }
+	{ id: 'is caused by', name: 'is caused by' },
+	{ id: 'duplicates', name: 'duplicates' },
+	{ id: 'is duplicated by', name: 'is duplicated by' }
 ];
+
+/**
+ * "Create new" from an item's link form (row 71): the person chose how the open item relates to the new one
+ * ("this item is blocked by ..."), the create dialog's Linked items field reads from the new item's side.
+ */
+export function newItemLinkKind(fromOpenItem: CreateLinkKind): CreateLinkKind {
+	if (fromOpenItem === 'blockedBy') return 'blocking';
+	if (fromOpenItem === 'blocking') return 'blockedBy';
+	if (fromOpenItem === 'relates') return 'relates';
+	return reverseKind(fromOpenItem);
+}
 
 /**
  * The API call that links a new item to a target. Dependencies and "relates to" are GitHub relations;

@@ -27,7 +27,7 @@ fragment ProjectF on ProjectV2 {
 
 export const ISSUE_F = `
 fragment IssueF on Issue {
-  id number title state stateReason updatedAt createdAt closedAt
+  id number title state stateReason updatedAt createdAt closedAt body
   author { login avatarUrl }
   repository { id name nameWithOwner }
   issueType { name }
