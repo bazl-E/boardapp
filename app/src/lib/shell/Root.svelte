@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { forgetInput } from '#lib/ui/motion.js';
 	import { page } from '$app/state';
 	import { api, ApiRequestError, MOCK, mockSetSignedIn } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
@@ -18,6 +19,15 @@
 	import { WifiOff } from '@lucide/svelte';
 
 	let { children }: { children: Snippet } = $props();
+
+	// A new page opens without motion: the click that opened it does not count as input for folds and rows that
+	// settle while its data loads (lib/ui/motion.ts).
+	beforeNavigate((n) => {
+		if (n.from?.url.pathname !== n.to?.url.pathname) forgetInput();
+	});
+	afterNavigate((n) => {
+		if (n.from?.url.pathname !== n.to?.url.pathname) forgetInput();
+	});
 
 	// Mock sign-in arrives as /spaces?mock=1&signin=1
 	if (MOCK && typeof location !== 'undefined' && new URLSearchParams(location.search).get('signin') === '1') mockSetSignedIn(true);

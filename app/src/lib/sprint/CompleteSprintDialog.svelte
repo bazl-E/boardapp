@@ -79,7 +79,7 @@
 			<div aria-live="polite">
 				<div class="mb-1 text-sm">{progress.waiting ? `GitHub asked us to slow down, waiting ${progress.waiting} s…` : `Moving items: ${progress.done} of ${progress.total}`}</div>
 				<div class="h-2 overflow-hidden rounded-pill bg-sunken" role="progressbar" aria-valuemin="0" aria-valuemax={progress.total} aria-valuenow={progress.done}>
-					<div class="h-full bg-accent transition-all motion-base" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></div>
+					<div class="meter h-full bg-accent" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></div>
 				</div>
 			</div>
 		{/if}

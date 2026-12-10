@@ -6,6 +6,7 @@
 	import { tick, untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
+	import { fadeQuick, fold, MOTION_MS } from '#lib/ui/motion.js';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { DRAG_MS, PIN_MS, addPin, applyPins, dragTargets, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '#lib/board/drag.js';
 	import { goto } from '$app/navigation';
@@ -771,7 +772,7 @@
 	</div>
 
 	{#if standup}
-		<div class="mt-2"><StandupPanel {speakers} bind:at={speakerAt} onend={endStandup} /></div>
+		<div class="mt-2" transition:fold><StandupPanel {speakers} bind:at={speakerAt} onend={endStandup} /></div>
 	{/if}
 
 	<div class="flex flex-wrap items-start gap-2">
@@ -886,7 +887,7 @@
 							<section aria-labelledby={`lane-${li}`} class="border-b border-line pb-2">
 								<h3 id={`lane-${li}`} class="sticky left-0 inline-flex max-w-[calc(100vw-48px)]">
 									<button class="flex h-9 items-center gap-2 rounded-sm px-1 text-sm font-semibold hover:bg-hover" aria-expanded={!shut} onclick={() => toggleLane(lane.id)}>
-										{#if shut}<ChevronRight size={16} />{:else}<ChevronDown size={16} />{/if}
+										<ChevronRight size={16} class="chev" />
 										{#if laneMode === 'assignee'}<Avatar user={lane.user} size={20} />{/if}
 										{#if laneMode === 'story' && lane.epicKey}<TypeIcon type="Story" /><span class="font-mono text-xs text-muted">{lane.epicKey}</span>{/if}
 										{#if laneMode === 'epic' && lane.epicKey}<TypeIcon type="Epic" /><span class="font-mono text-xs text-muted">{lane.epicKey}</span>{/if}
@@ -896,7 +897,7 @@
 									</button>
 								</h3>
 								{#if !shut}
-									<div class="flex gap-2">
+									<div class="flex gap-2" transition:fold>
 										{#each columns as col, ci (col.name)}
 											<div
 												class="drop-col {colClass} flex min-h-16 shrink-0 flex-col gap-1.5 rounded-md bg-sunken p-2 {drag && hover?.key === `${li}:${ci}` && !blocked(ci) ? 'col-hover' : ''} {blocked(ci) ? 'col-blocked' : ''}"
@@ -940,7 +941,7 @@
 					{#each columns as col, ci (col.name)}
 						{@const wip = wipState(counts[ci] ?? 0, col)}
 						{#if shutCols.has(col.name)}
-						<section class="flex w-10 shrink-0 flex-col items-center gap-2 rounded-md bg-sunken py-2 {boardScroll ? 'self-start' : ''}" aria-label={`${col.name}, collapsed, ${counts[ci]} items`}>
+						<section class="flex w-10 shrink-0 flex-col items-center gap-2 rounded-md bg-sunken py-2 {boardScroll ? 'self-start' : ''}" aria-label={`${col.name}, collapsed, ${counts[ci]} items`} data-col-strip transition:fold={{ axis: 'x', duration: MOTION_MS.slow }}>
 							<button class="icon-btn size-7" aria-label={`Expand ${col.name}`} aria-expanded="false" onclick={() => toggleCol(col.name)}><ChevronRight size={16} /></button>
 							<span class="text-xs tabular-nums text-muted">{counts[ci]}</span>
 							<span class="text-xs font-semibold tracking-wide text-muted uppercase [writing-mode:vertical-rl]">{col.name}</span>
@@ -950,6 +951,7 @@
 							class="drop-col group/col {colClass} relative flex flex-col rounded-md bg-sunken {boardScroll ? 'min-h-full self-start' : 'min-h-0'} {drag && hoverCi === ci && !blocked(ci) && overlay?.ci !== ci ? 'col-hover' : ''} {blocked(ci) ? 'col-blocked' : ''}"
 							aria-labelledby={`col-${ci}`}
 							data-drop-key={`0:${ci}`}
+							transition:fold={{ axis: 'x', duration: MOTION_MS.slow }}
 						>
 							<header
 								class="z-column-header flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 {boardScroll ? 'sticky top-0 bg-sunken' : ''} {wip === 'over' ? 'bg-wip-over-bg text-wip-over-text' : wip === 'under' ? 'bg-wip-under-bg text-wip-under-text' : 'text-muted'}"
@@ -1045,9 +1047,9 @@
 							{#if ctx.canWrite}
 								<div class="px-2 pb-2">
 									{#if creatingIn === ci}
-										<Composer label={`New item in ${col.name}`} types={composerTypes} {people} onsubmit={(d) => createIn(ci, d, null)} onclose={() => (creatingIn = null)} />
+										<div in:fadeQuick><Composer label={`New item in ${col.name}`} types={composerTypes} {people} onsubmit={(d) => createIn(ci, d, null)} onclose={() => (creatingIn = null)} /></div>
 									{:else}
-										<button class="btn btn-subtle btn-sm w-full justify-start text-muted {ci === 0 ? '' : 'opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100'}" onclick={() => { insertAt = null; creatingIn = ci; }}><Plus size={14} /> Create</button>
+										<button class="btn btn-subtle btn-sm reveal w-full justify-start text-muted {ci === 0 ? '' : 'opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100'}" onclick={() => { insertAt = null; creatingIn = ci; }}><Plus size={14} /> Create</button>
 									{/if}
 								</div>
 							{/if}
@@ -1066,8 +1068,9 @@
 			{/if}
 		</div>
 		{#if insightsOpen && !ctx.itemsLoading}
-			<InsightsPanel {space} items={visible} sprint={scrum ? sprint : null} usePoints={featureOn(space.config, 'estimation')} daysOf={rawDays} loadingDays={daysLoading} onopen={openN} onclose={() => (insightsOpen = false)} />
+			<div class="shrink-0 max-md:w-full" transition:fold={{ axis: 'auto', duration: MOTION_MS.slow }}><InsightsPanel {space} items={visible} sprint={scrum ? sprint : null} usePoints={featureOn(space.config, 'estimation')} daysOf={rawDays} loadingDays={daysLoading} onopen={openN} onclose={() => (insightsOpen = false)} /></div>
 		{/if}
+
 	</div>
 </div>
 

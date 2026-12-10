@@ -131,7 +131,7 @@
 				onclick={() => setView(tab, !onlyUnread)}
 			>
 				<span class="relative inline-block h-4 w-7 rounded-pill transition-colors {onlyUnread ? 'bg-accent' : 'bg-sunken'}" aria-hidden="true">
-					<span class="absolute top-0.5 size-3 rounded-pill bg-raised shadow-raised transition-all {onlyUnread ? 'left-3.5' : 'left-0.5'}"></span>
+					<span class="absolute top-0.5 size-3 rounded-pill bg-raised shadow-raised left-0.5 transition-transform motion-fast {onlyUnread ? 'translate-x-3' : ''}"></span>
 				</span>
 				Only unread
 			</button>

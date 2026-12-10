@@ -79,7 +79,7 @@
 		<ChevronDown size={14} aria-hidden="true" />
 	</button>
 	{#if open}
-		<div id="fc-{id}" class="absolute top-full left-0 z-[60] mt-1 w-64 rounded-md border border-line bg-raised p-2 shadow-overlay" role="group" aria-label="{label} filter">
+		<div id="fc-{id}" class="motion-pop absolute top-full left-0 z-[60] mt-1 w-64 rounded-md border border-line bg-raised p-2 shadow-overlay" role="group" aria-label="{label} filter">
 			<div class="mb-2 flex gap-1" role="radiogroup" aria-label="Match">
 				<button type="button" role="radio" aria-checked={(clause?.op ?? opPending) === '='} class="btn btn-sm flex-1 {(clause?.op ?? opPending) === '=' ? 'btn-primary' : 'btn-secondary'}" onclick={() => setOp('=')}>is</button>
 				<button type="button" role="radio" aria-checked={(clause?.op ?? opPending) === '!='} class="btn btn-sm flex-1 {(clause?.op ?? opPending) === '!=' ? 'btn-primary' : 'btn-secondary'}" onclick={() => setOp('!=')} data-testid="filter-{id}-not">is not</button>

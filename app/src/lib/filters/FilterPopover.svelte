@@ -4,6 +4,7 @@
 	language). All three read and write the same URL filter state.
 -->
 <script lang="ts">
+	import { tabInk } from '#lib/ui/motion.js';
 	import type { Item, SpaceDetail, User } from '@boardapp/shared';
 	import { toggleIn, type UrlFilter } from '#lib/filterUrl.js';
 	import { countOf, facets, valueCounts, type CountFacet } from './apply';
@@ -293,7 +294,7 @@
 	</button>
 	{#if open}
 		<div role="dialog" aria-label="Filter" class="motion-pop z-dropdown absolute top-full left-0 mt-1 flex w-[min(560px,calc(100vw-24px))] flex-col rounded-md border border-line bg-raised shadow-overlay">
-			<div class="flex gap-1 border-b border-line px-2 pt-2" role="tablist" aria-label="Filter mode">
+			<div class="flex gap-1 border-b border-line px-2 pt-2" role="tablist" aria-label="Filter mode" use:tabInk>
 				{#each TABS as [id, label] (id)}
 					<button role="tab" aria-selected={tab === id} class="-mb-px border-b-2 px-3 py-1.5 text-sm {tab === id ? 'border-accent font-semibold text-link' : 'border-transparent text-muted hover:text-fg'}" onclick={() => switchTab(id)}>{label}</button>
 				{/each}

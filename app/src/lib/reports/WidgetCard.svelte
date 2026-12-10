@@ -1,5 +1,6 @@
 <!-- One dashboard widget: its chart or table, and in edit mode the move, resize, settings and remove controls. -->
 <script lang="ts">
+	import { fold } from '#lib/ui/motion.js';
 	import type { DashboardWidget, SavedFilter, SpaceDetail } from '@boardapp/shared';
 	import { FILTER_KEYS, type FilterClause, type FilterKey } from '@boardapp/shared/reports/aggregate';
 	import { TILE_LABELS, TWO_D_FIELDS, kindLabel, type WidgetView } from '@boardapp/shared/reports/widgets';
@@ -71,7 +72,7 @@
 	{/snippet}
 
 	{#if editing && open}
-		<div class="no-print mb-3 flex flex-col gap-3 rounded-md border border-line bg-sunken p-3" data-testid="widget-settings">
+		<div class="no-print mb-3 flex flex-col gap-3 rounded-md border border-line bg-sunken p-3" data-testid="widget-settings" transition:fold>
 			<p class="text-xs font-semibold text-muted">{kindLabel(widget.kind)}</p>
 			<label class="block text-sm"><span class="field-label">Title</span>
 				<input class="input" placeholder={view.title} value={widget.title ?? ''} oninput={(e) => set({ title: e.currentTarget.value || undefined })} />

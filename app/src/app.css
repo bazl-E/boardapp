@@ -212,6 +212,45 @@
   .motion-pop, .motion-backdrop, .motion-modal { animation: none; }
 }
 
+/*
+ * Motion pass (replica/wave5/motion.md). Transitions, not keyframes, so a second click mid-way reverses from where
+ * it is. The duration tokens collapse to 1ms with reduced motion (tokens.css), so these become instant there.
+ * Blocks that mount and unmount (folds, panels, toasts, rows) use the Svelte helpers in lib/ui/motion.ts.
+ */
+/* Space sidebar: the width animates and the main area, a flex sibling, follows it each frame. */
+.sidebar-motion { transition: width var(--ba-duration-slow) var(--ba-ease); }
+/* Disclosure chevrons: one right-pointing chevron that turns down when its button is expanded. */
+.chev { flex: none; transition: transform var(--ba-duration-fast) var(--ba-ease); }
+[aria-expanded='true'] > .chev, .chev[data-open='true'] { transform: rotate(90deg); }
+/* Tab lists with a sliding ink bar (tabInk in lib/ui/motion.ts): the current tab's own underline steps aside. */
+.has-ink :is([aria-current='page'], [aria-selected='true']) { border-bottom-color: transparent; }
+.tab-ink {
+  position: absolute; top: 0; left: 0; width: 1px; height: 2px;
+  background: var(--ba-accent); transform-origin: 0 0; pointer-events: none;
+  transition: transform var(--ba-duration-slow) var(--ba-ease), opacity var(--ba-duration-fast) var(--ba-ease);
+}
+/* Meters (progress and chart bars): a new value slides to its width. Leaf elements inside a clipped track, so the
+   layout work stays inside the track. A first render has no previous value, so nothing moves on load. */
+.meter { transition: width var(--ba-duration-slow) var(--ba-ease); }
+/* SVG bar charts: bars slide to a new length (x and width are CSS properties on rect), the total label follows. */
+.chart-bar { transition: x var(--ba-duration-slow) var(--ba-ease), width var(--ba-duration-slow) var(--ba-ease); }
+.chart-total { transition: transform var(--ba-duration-slow) var(--ba-ease); }
+/* Hover-revealed actions fade in and out instead of popping. */
+.reveal { transition: opacity var(--ba-duration-fast) var(--ba-ease), color var(--ba-duration-color) var(--ba-ease), background-color var(--ba-duration-color) var(--ba-ease); }
+/* <details> disclosures open and close with a height fold where the browser can animate to auto. */
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0; overflow: clip;
+    transition: block-size var(--ba-duration-base) var(--ba-ease), content-visibility var(--ba-duration-base) allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
+}
+/* Reduced motion: no transition at all (the 1ms tokens would still take a frame), so every change is instant. */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-motion, .chev, .tab-ink, .meter, .chart-bar, .chart-total, .reveal, details::details-content { transition: none; }
+}
+
 /* Print a work item (item view, Print): only the item's content, full length, without the app around it. */
 @media print {
   html[data-print='item'] body * { visibility: hidden; }

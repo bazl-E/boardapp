@@ -12,7 +12,8 @@
 	import Menu from '#lib/ui/Menu.svelte';
 	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 	import TypeIcon from '#lib/ui/TypeIcon.svelte';
-	import { ChevronDown, ChevronRight, Ellipsis, Package, Plus } from '@lucide/svelte';
+	import { ChevronRight, Ellipsis, Package, Plus } from '@lucide/svelte';
+	import { fold } from '#lib/ui/motion.js';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -163,7 +164,7 @@
 									aria-controls={`v-${v.title}`}
 									onclick={() => (expanded[v.title] = !open)}
 								>
-									{#if open}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}{v.title}
+									<ChevronRight size={14} class="chev" />{v.title}
 								</button>
 							</td>
 							<td class="px-3 py-2">
@@ -178,8 +179,8 @@
 										role="img"
 										aria-label={p.total ? `${p.done} done, ${p.inprogress} in progress, ${p.todo} to do` : 'No items'}
 									>
-										<span class="bg-success" style:width="{w.done}%"></span>
-										<span class="bg-accent" style:width="{w.inprogress}%"></span>
+										<span class="meter bg-success" style:width="{w.done}%"></span>
+										<span class="meter bg-accent" style:width="{w.inprogress}%"></span>
 									</div>
 									<span class="w-14 shrink-0 text-right text-xs text-muted">{p.total} {p.total === 1 ? 'item' : 'items'}</span>
 								</div>
@@ -207,7 +208,9 @@
 						</tr>
 						{#if open}
 							<tr id={`v-${v.title}`} class="bg-sunken">
-								<td colspan="6" class="px-3 py-2">
+								<td colspan="6" class="p-0">
+									<!-- A table row cannot fold its height, so its content does (motion.md row 9). -->
+									<div class="px-3 py-2" transition:fold>
 									{#if p.total === 0}
 										<p class="py-2 text-sm text-muted">No work items have this version yet. Set it from an item's details.</p>
 									{:else}
@@ -224,7 +227,9 @@
 											{/each}
 										</ul>
 									{/if}
+									</div>
 								</td>
+
 							</tr>
 						{/if}
 					{/each}

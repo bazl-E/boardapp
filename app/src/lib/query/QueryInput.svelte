@@ -132,7 +132,7 @@
 		/>
 	{/if}
 	{#if open}
-		<ul id={`${id}-list`} role="listbox" class="z-dropdown absolute top-full left-0 mt-1 max-h-64 w-full min-w-56 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
+		<ul id={`${id}-list`} role="listbox" class="motion-pop z-dropdown absolute top-full left-0 mt-1 max-h-64 w-full min-w-56 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
 			{#each suggestions as s, i (s.kind + s.label + i)}
 				<li role="option" aria-selected={i === active}>
 					<button
