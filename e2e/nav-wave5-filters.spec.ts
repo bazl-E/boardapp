@@ -76,7 +76,14 @@ test.describe('Board filters, wave 5', () => {
 });
 
 test.describe('Error page', () => {
-	test('NF-5 an unknown address shows 404 and ways back', async ({ page }) => {
+	// Loading an unknown address answers 404, which the browser logs as a failed resource: expected here, so only
+	// that one message is taken off the console error list (every other error still fails the test).
+	const allow404 = (errors: string[]) => {
+		const i = errors.findIndex((e) => /status of 404/.test(e));
+		if (i !== -1) errors.splice(i, 1);
+	};
+
+	test('NF-5 an unknown address shows 404 and ways back', async ({ page, errors }) => {
 		await page.goto('/no-such-page');
 		const main = page.getByTestId('error-page');
 		await expect(main.getByText('404', { exact: true })).toBeVisible();
@@ -84,14 +91,16 @@ test.describe('Error page', () => {
 		await expect(main.getByRole('link', { name: 'Open space' })).toHaveCount(0);
 		await main.getByRole('link', { name: 'All spaces' }).click();
 		await expect(page).toHaveURL(/\/spaces$/);
+		allow404(errors);
 	});
 
-	test('NF-6 an unknown page inside a space links back to that space', async ({ page }) => {
+	test('NF-6 an unknown page inside a space links back to that space', async ({ page, errors }) => {
 		await page.goto(`/s/${SPACE}/not-a-tab`);
 		const main = page.getByTestId('error-page');
 		await expect(main.getByText('404', { exact: true })).toBeVisible();
 		await expect(main.getByRole('link', { name: `Open space ${SPACE}` })).toHaveAttribute('href', `/s/${SPACE}`);
 		await expect(main.getByRole('link', { name: 'For you' })).toBeVisible();
+		allow404(errors);
 	});
 });
 

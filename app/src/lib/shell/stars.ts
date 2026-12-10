@@ -20,7 +20,15 @@ export interface StarTarget {
 
 /** Add or remove a star, updating the shared list at once and rolling back when the server refuses. Returns the new state. */
 export async function toggleStar(qc: QueryClient, t: StarTarget): Promise<boolean> {
-	const before = qc.getQueryData<{ stars: Star[] }>(starsKey);
+	// Know the current list before changing it (a click can come before the first read finishes), and stop reads in
+	// flight so an older answer cannot overwrite the change.
+	let before: { stars: Star[] } | undefined;
+	try {
+		before = await qc.ensureQueryData({ queryKey: starsKey, queryFn: fetchStars });
+	} catch {
+		before = qc.getQueryData<{ stars: Star[] }>(starsKey);
+	}
+	await qc.cancelQueries({ queryKey: starsKey });
 	const on = isStarred(before?.stars, t.kind, t.targetId);
 	const rest = (before?.stars ?? []).filter((s) => !(s.kind === t.kind && s.targetId === t.targetId));
 	const optimistic: Star = { kind: t.kind, targetId: t.targetId, spaceId: t.spaceId, key: t.key ?? null, title: t.title ?? null, createdAt: new Date().toISOString() };
