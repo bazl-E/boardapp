@@ -175,7 +175,10 @@ test.describe('SP3 import', () => {
 		}, SID);
 		expect(created.childParent).toBe(created.parentId);
 		expect(created.childAssignees).toEqual(['riya-k']);
-		await expect(page.getByRole('button', { name: 'Resume import' })).toBeVisible();
+		// Everything is in: no "Resume import" (found on real GitHub), and "Forget the earlier run" allows a fresh run.
+		await expect(page.getByRole('button', { name: 'All rows imported' })).toBeDisabled();
+		await expect(page.getByRole('button', { name: /Resume import/ })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Forget the earlier run' })).toBeVisible();
 	});
 });
 

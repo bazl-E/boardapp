@@ -67,6 +67,10 @@
 	let progress = $state({ done: 0, failed: 0, total: 0 });
 	let messages = $state<string[]>([]);
 	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	/** Rows an earlier run already imported, and rows still to go (rows without a summary are never imported). */
+	const started = $derived(Object.keys(log.done).length > 0);
+	const remaining = $derived(rows.filter((r) => !r.problems.includes('No summary') && !log.done[rowId(r)]).length);
+	const startLabel = $derived(!started ? `Import ${rows.length} items` : remaining ? `Resume import (${remaining} left)` : 'All rows imported');
 
 	async function start() {
 		running = true;
@@ -203,8 +207,8 @@
 			{#if running}
 				<button class="btn btn-secondary" onclick={() => (stopAsked = true)}>Stop</button>
 			{:else}
-				<button class="btn btn-primary" disabled={!ready || !canWrite || !repo} onclick={start}>{Object.keys(log.done).length ? 'Resume import' : `Import ${rows.length} items`}</button>
-				{#if Object.keys(log.done).length}<button class="btn btn-subtle" onclick={forget}>Forget the earlier run</button>{/if}
+				<button class="btn btn-primary" disabled={!ready || !canWrite || !repo || (started && !remaining)} onclick={start}>{startLabel}</button>
+				{#if started}<button class="btn btn-subtle" onclick={forget}>Forget the earlier run</button>{/if}
 			{/if}
 			{#if progress.total}
 				<span role="status" class="text-sm">{progress.done} of {progress.total} imported{progress.failed ? `, ${progress.failed} failed` : ''}</span>
