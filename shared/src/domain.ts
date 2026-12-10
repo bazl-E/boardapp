@@ -302,7 +302,9 @@ export const SpaceConfig = z.object({
 			.record(z.string(), z.object({ mode: z.enum(['free', 'restricted']), transitions: z.array(WorkflowTransition), global: z.array(z.string()) }))
 			.optional(),
 		/** Transition rules (optional): who may move, fields the transition screen asks for, assign on move (workflow.ts). */
-		rules: z.array(TransitionRuleSchema).max(100).optional()
+		rules: z.array(TransitionRuleSchema).max(100).optional(),
+		/** Workflow diagram node positions by status id ('*' for the "Any status" node); absent nodes are placed automatically. */
+		positions: z.record(z.string().max(100), z.object({ x: z.number().int().min(0).max(10000), y: z.number().int().min(0).max(10000) })).optional()
 	}),
 	workTypes: z.object({
 		mode: z.enum(['native', 'label']),
