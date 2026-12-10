@@ -1,6 +1,7 @@
 import { DOCS } from '../gql-docs';
 import type { FieldWrite } from '@boardapp/shared/api';
 import { componentAssignee } from '@boardapp/shared/componentLead';
+import { missingRequiredFields, requiredMessage } from '@boardapp/shared/fieldRules';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
 import { gh, hint, itemsHint, mapLimit } from '../ctx';
@@ -262,6 +263,9 @@ implement('POST /spaces/:sid/items', async (c, { params, body, session }) => {
 		const lead = componentAssignee(s.config.components, body.labels);
 		if (lead) body.assignees = [lead];
 	}
+	// Required fields of the work type's layout (Fields settings): refuse before anything is written.
+	const missing = missingRequiredFields(s.config, body.type, body);
+	if (missing.length) throw new HttpError(400, 'required_fields', `${requiredMessage(missing, body.type)}.`, undefined, { required: missing });
 	const repo = s.repos.find((r) => r.repo_node_id === body.repo);
 	if (!repo) throw invalid('That repository is not linked to the space');
 	const marker = reqMarker(body.clientRequestId);

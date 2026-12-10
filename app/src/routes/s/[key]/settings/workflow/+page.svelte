@@ -1,5 +1,6 @@
 <!-- Space settings: the workflow. Free (any move) or restricted (a from-to grid plus "from any status" targets),
-     optionally a separate workflow per work type. Saved in the space config; the Worker enforces it. Admin only. -->
+     optionally a separate workflow per work type. A diagram shows the statuses and moves (zoom, pan, fit, move
+     nodes; positions are saved with the workflow). Saved in the space config; the Worker enforces it. Admin only. -->
 <script lang="ts">
 	import type { SpaceConfig } from '@boardapp/shared';
 	import type { WorkflowRules } from '@boardapp/shared/workflow';
@@ -11,6 +12,8 @@
 	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
 	import { Lock } from '@lucide/svelte';
 	import WorkflowRulesSection from '#lib/item/WorkflowRulesSection.svelte';
+	import WorkflowDiagram from '#lib/settings/WorkflowDiagram.svelte';
+	import type { Positions } from '#lib/settings/workflowDiagram.js';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -24,6 +27,7 @@
 	const blank = (): WorkflowRules => ({ mode: 'free', transitions: [], global: [] });
 	let base = $state<WorkflowRules>(blank());
 	let byType = $state<Record<string, WorkflowRules>>({});
+	let positions = $state<Positions>({});
 	let scope = $state(''); // '' = space workflow, else a work type name
 	let dirty = $state(false);
 	let saving = $state(false);
@@ -32,6 +36,7 @@
 		const wf = space.config.workflow;
 		base = { mode: wf.mode, transitions: clone(wf.transitions), global: clone(wf.global) };
 		byType = clone(wf.byType ?? {});
+		positions = clone(wf.positions ?? {});
 		dirty = false;
 		loadedFrom = wf;
 	}
@@ -68,6 +73,15 @@
 		rules.global = [];
 		touch();
 	}
+	/** A node moved in the diagram: kept for everyone when an admin saves, for this view only otherwise. */
+	function moveNode(id: string, p: { x: number; y: number }) {
+		positions = { ...positions, [id]: p };
+		if (admin) touch();
+	}
+	function resetLayout() {
+		positions = {};
+		if (admin) touch();
+	}
 	function addTypeWorkflow(name: string) {
 		byType = { ...byType, [name]: { ...clone(base) } };
 		scope = name;
@@ -84,7 +98,12 @@
 	async function save() {
 		saving = true;
 		try {
-			const workflow: SpaceConfig['workflow'] = { ...base, ...(Object.keys(byType).length ? { byType } : {}), ...(space.config.workflow.rules ? { rules: space.config.workflow.rules } : {}) };
+			const workflow: SpaceConfig['workflow'] = {
+				...base,
+				...(Object.keys(byType).length ? { byType } : {}),
+				...(space.config.workflow.rules ? { rules: space.config.workflow.rules } : {}),
+				...(Object.keys(positions).length ? { positions } : {})
+			};
 			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { workflow } } });
 			dirty = false;
 			await qc.invalidateQueries({ queryKey: qk.space(sid) });
@@ -146,6 +165,15 @@
 			<label class="flex items-center gap-2 text-sm"><input type="radio" name="wf-mode" checked={rules.mode === 'free'} onchange={() => setMode('free')} /> Free: any move</label>
 			<label class="flex items-center gap-2 text-sm"><input type="radio" name="wf-mode" checked={rules.mode === 'restricted'} onchange={() => setMode('restricted')} /> Restricted: only listed moves</label>
 		</fieldset>
+
+		<section class="mb-4" aria-labelledby="wf-diagram-h">
+			<div class="mb-1 flex flex-wrap items-center gap-2">
+				<h2 id="wf-diagram-h" class="text-sm font-semibold">Diagram</h2>
+				<span class="text-xs text-muted">{rules.mode === 'free' ? 'Free: any status can move to any other.' : 'Arrows are the allowed moves; dashed arrows come from any status.'}</span>
+				{#if Object.keys(positions).length}<button class="btn btn-subtle btn-sm ml-auto" onclick={resetLayout}>Arrange automatically</button>{/if}
+			</div>
+			<WorkflowDiagram {statuses} {rules} {positions} onmove={moveNode} />
+		</section>
 
 		{#if rules.mode === 'restricted'}
 			{#if admin}

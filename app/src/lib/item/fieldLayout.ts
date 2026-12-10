@@ -4,6 +4,8 @@
  * Pure logic, unit tested.
  */
 
+import { isFieldLabel } from '@boardapp/shared/filters';
+
 export type FieldId = 'assignee' | 'labels' | 'parent' | 'sprint' | 'points' | 'reporter' | 'priority' | 'due' | 'components' | 'fixVersions' | 'affects' | 'start';
 
 export const DETAIL_FIELDS: { id: FieldId; label: string }[] = [
@@ -28,6 +30,9 @@ export const fieldLabel = (id: FieldId) => DETAIL_FIELDS.find((f) => f.id === id
 export interface FieldLayout {
 	order: string[];
 	hidden: string[];
+	required?: string[];
+	hideEmpty?: string[];
+	main?: string[];
 }
 
 /** The layout for a work type (case-insensitive name), or null when the type has none. */
@@ -45,18 +50,66 @@ export function orderedFields(layout: FieldLayout | null): FieldId[] {
 }
 
 /**
- * What the Details panel shows: pinned fields first (in the order they were pinned), then the rest in layout order.
- * Fields the layout hides are left out unless pinned; `available` drops fields that do not apply (Parent on an
- * epic, Sprint with sprints off); `query` keeps fields whose name contains it.
+ * What the item view shows. `main`: fields the layout places in the main column (under the description), in layout
+ * order. The Details panel: pinned fields first (in the order they were pinned), then the rest in layout order.
+ * Fields the layout hides are left out unless pinned; fields marked "Hide when empty" are left out while
+ * `isEmpty` says so, unless pinned or required; `available` drops fields that do not apply (Parent on an epic,
+ * Sprint with sprints off); `query` keeps Details fields whose name contains it.
  */
-export function arrangeFields(o: { available: FieldId[]; layout: FieldLayout | null; pinned: FieldId[]; query: string }): { pinned: FieldId[]; rest: FieldId[] } {
+export function arrangeFields(o: {
+	available: FieldId[];
+	layout: FieldLayout | null;
+	pinned: FieldId[];
+	query: string;
+	isEmpty?: (f: FieldId) => boolean;
+}): { pinned: FieldId[]; rest: FieldId[]; main: FieldId[] } {
 	const avail = new Set(o.available);
 	const hidden = new Set((o.layout?.hidden ?? []).filter(isField));
+	const required = new Set(o.layout?.required ?? []);
+	const hideEmpty = new Set(o.layout?.hideEmpty ?? []);
+	const inMain = new Set(o.layout?.main ?? []);
+	const gone = (id: FieldId) => hideEmpty.has(id) && !required.has(id) && !!o.isEmpty?.(id);
 	const q = o.query.trim().toLowerCase();
 	const match = (id: FieldId) => !q || fieldLabel(id).toLowerCase().includes(q);
-	const pinned = o.pinned.filter((id) => avail.has(id) && match(id));
-	const rest = orderedFields(o.layout).filter((id) => avail.has(id) && !hidden.has(id) && !pinned.includes(id) && match(id));
-	return { pinned, rest };
+	const main = orderedFields(o.layout).filter((id) => avail.has(id) && !hidden.has(id) && inMain.has(id) && !gone(id));
+	const pinned = o.pinned.filter((id) => avail.has(id) && !main.includes(id) && match(id));
+	const rest = orderedFields(o.layout).filter((id) => avail.has(id) && !hidden.has(id) && !inMain.has(id) && !pinned.includes(id) && !gone(id) && match(id));
+	return { pinned, rest, main };
+}
+
+/** Whether an item's Details field has no value (for "Hide when empty"). */
+export function fieldEmpty(
+	f: FieldId,
+	it: { assignees: unknown[]; labels: { name: string }[]; parentId: string | null; sprintId: string | null; points: number | null; priorityId: string | null; dueDate: string | null; milestone: string | null; author?: unknown },
+	extra: { start?: string | null } = {}
+): boolean {
+	const names = it.labels.map((l) => l.name);
+	switch (f) {
+		case 'assignee':
+			return !it.assignees.length;
+		case 'labels':
+			return !names.some((n) => !isFieldLabel(n));
+		case 'parent':
+			return !it.parentId;
+		case 'sprint':
+			return !it.sprintId;
+		case 'points':
+			return it.points === null;
+		case 'reporter':
+			return !it.author;
+		case 'priority':
+			return !it.priorityId;
+		case 'due':
+			return !it.dueDate;
+		case 'components':
+			return !names.some((n) => n.toLowerCase().startsWith('component:'));
+		case 'fixVersions':
+			return !it.milestone;
+		case 'affects':
+			return !names.some((n) => n.toLowerCase().startsWith('affects:'));
+		case 'start':
+			return !extra.start;
+	}
 }
 
 /** localStorage key for one person's pinned fields (shared by every space). */

@@ -2,6 +2,7 @@
 // around the mock's status writes (PATCH fields, rank, batch). The mover is the signed-in mock user.
 import type { TransitionInput } from '@boardapp/shared/workflow';
 import { checkMove, repoRole } from '@boardapp/shared/workflow';
+import { missingOnItem } from '@boardapp/shared/fieldRules';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { ME, type MockItem } from '../mock/seed';
 
@@ -10,7 +11,10 @@ type Handler = (i: { params: Record<string, string>; query: Record<string, strin
 
 /** Throws the Worker's 409 for a move the rules refuse; returns what to do after the move. */
 export function mockRuleCheck(s: Space, it: MockItem, to: string | null | undefined, input?: TransitionInput | null) {
-	if (!to || to === it.statusId || !s.config.workflow.rules?.length) return null;
+	if (!to || to === it.statusId) return null;
+	const toDone = s.statuses.find((x) => x.id === to)?.category === 'done';
+	const missingRequired = toDone ? missingOnItem(s.config, it.type, { ...it, body: undefined }) : [];
+	if (!s.config.workflow.rules?.length && !missingRequired.length) return null;
 	const name = (id: string | null) => (id ? (s.statuses.find((x) => x.id === id)?.name ?? id) : 'no status');
 	const repo = s.repos.find((r) => r.id === it.repo);
 	const r = checkMove(s.config, {
@@ -19,14 +23,15 @@ export function mockRuleCheck(s: Space, it: MockItem, to: string | null | undefi
 		to,
 		fromName: name(it.statusId),
 		toName: name(to),
-		toDone: s.statuses.find((x) => x.id === to)?.category === 'done',
+		toDone,
 		role: repo?.viewerPermission ? repoRole(repo.viewerPermission) : s.permission === 'read' ? null : s.permission,
 		login: ME.login,
 		reporter: it.author?.login ?? null,
 		hasAssignee: it.assignees.length > 0,
-		input
+		input,
+		missingRequired
 	});
-	if (!r.ok) throw Object.assign(new MockError(409, r.code, r.message), { details: { from: it.statusId, to, missing: r.missing } });
+	if (!r.ok) throw Object.assign(new MockError(409, r.code, r.message), { details: { from: it.statusId, to, missing: r.missing, ...(r.code === 'required_fields' ? { required: r.required } : {}) } });
 	return { assign: r.assign, comment: input?.comment?.trim() || null, resolution: input?.resolution ?? null };
 }
 

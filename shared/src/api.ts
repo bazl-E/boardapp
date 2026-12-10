@@ -23,7 +23,7 @@ import {
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
 import { COVER_COLORS, COVER_GRADIENTS } from './cover';
-import { CustomField, IsoDateTime } from './domain';
+import { CustomField, CustomKind, IsoDateTime } from './domain';
 import { reportRouteShapes } from './reports/history';
 import { dashboardRouteShapes } from './reports/dashboards';
 import { emailRouteShapes } from './email';
@@ -59,12 +59,21 @@ const SavedFilterInput = SavedFilter.omit({ id: true, owner: true, access: true 
 	editors: z.array(Login).max(MAX_FILTER_SHARES).optional()
 });
 const FieldOptionInput = z.object({ id: z.string().optional(), name: z.string().min(1).max(100), color: z.string().optional() });
+/** Settings of a field kind (shared/fieldKinds.ts): formula text, dependent dropdown tree, label choices. */
+const FieldKindSettings = {
+	formula: z.string().trim().max(300).optional(),
+	tree: z.record(z.string().trim().min(1).max(60), z.array(z.string().trim().min(1).max(60)).max(30)).optional(),
+	choices: z.array(z.string().trim().min(1).max(50)).max(50).optional()
+};
 export const FieldInput = z.object({
 	name: z.string().trim().min(1).max(100),
 	dataType: z.enum(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT']),
-	options: z.array(FieldOptionInput).optional()
+	options: z.array(FieldOptionInput).optional(),
+	/** A field kind of our own; the GitHub field type then follows the kind (TEXT, or NUMBER for a formula). */
+	kind: CustomKind.optional(),
+	...FieldKindSettings
 });
-export const FieldPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), options: z.array(FieldOptionInput).optional() });
+export const FieldPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), options: z.array(FieldOptionInput).optional(), ...FieldKindSettings });
 const DevPull = z.object({
 	id: z.string(),
 	number: z.number().int(),

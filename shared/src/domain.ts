@@ -262,6 +262,23 @@ export const SprintMeta = z.object({
 });
 export type SprintMeta = z.infer<typeof SprintMeta>;
 
+/** Work type icons: our own small set (drawn in app/src/lib/ui/TypeIcon.svelte). */
+export const TYPE_ICON_IDS = ['epic', 'story', 'task', 'bug', 'subtask', 'bolt', 'star', 'flag', 'shield', 'wrench', 'book', 'beaker', 'chat', 'target', 'heart', 'gem'] as const;
+export type TypeIconId = (typeof TYPE_ICON_IDS)[number];
+
+/** Custom field kinds stored in GitHub TEXT fields (formula: a NUMBER field the app computes and never writes). */
+export const CUSTOM_KINDS = ['paragraph', 'checkbox', 'url', 'people', 'labels', 'formula', 'cascade', 'timestamp'] as const;
+export const CustomKind = z.enum(CUSTOM_KINDS);
+export type CustomKind = z.infer<typeof CustomKind>;
+/** The config entry for one custom field: kind, formula text, dependent dropdown tree, label choices. Short keys keep the README small. */
+export const CustomKindHint = z.object({
+	k: CustomKind,
+	f: z.string().max(300).optional(),
+	o: z.record(z.string().max(60), z.array(z.string().max(60)).max(30)).optional(),
+	l: z.array(z.string().max(50)).max(50).optional()
+});
+export type CustomKindHint = z.infer<typeof CustomKindHint>;
+
 export const SpaceConfig = z.object({
 	v: z.literal(1),
 	rev: z.number().int().nonnegative(),
@@ -285,7 +302,9 @@ export const SpaceConfig = z.object({
 			.record(z.string(), z.object({ mode: z.enum(['free', 'restricted']), transitions: z.array(WorkflowTransition), global: z.array(z.string()) }))
 			.optional(),
 		/** Transition rules (optional): who may move, fields the transition screen asks for, assign on move (workflow.ts). */
-		rules: z.array(TransitionRuleSchema).max(100).optional()
+		rules: z.array(TransitionRuleSchema).max(100).optional(),
+		/** Workflow diagram node positions by status id ('*' for the "Any status" node); absent nodes are placed automatically. */
+		positions: z.record(z.string().max(100), z.object({ x: z.number().int().min(0).max(10000), y: z.number().int().min(0).max(10000) })).optional()
 	}),
 	workTypes: z.object({
 		mode: z.enum(['native', 'label']),
@@ -335,7 +354,25 @@ export const SpaceConfig = z.object({
 	/** Dashboards shared with everyone in the space (Reports tab). */
 	dashboards: z.array(Dashboard).max(20).optional(),
 	/** Item view Details layout per work type name: field order and hidden fields (Fields settings, "Field layout"). */
-	fieldLayouts: z.record(z.string().max(60), z.object({ order: z.array(z.string().max(30)).max(40), hidden: z.array(z.string().max(30)).max(40) })).optional(),
+	fieldLayouts: z
+		.record(
+			z.string().max(60),
+			z.object({
+				order: z.array(z.string().max(30)).max(40),
+				hidden: z.array(z.string().max(30)).max(40),
+				/** Fields a new item of this type must have (checked on create and on moves to a done status; shared/fieldRules.ts). */
+				required: z.array(z.string().max(30)).max(20).optional(),
+				/** Fields the Details panel leaves out while they have no value. */
+				hideEmpty: z.array(z.string().max(30)).max(40).optional(),
+				/** Fields shown in the main column (under the description) instead of the Details panel. */
+				main: z.array(z.string().max(30)).max(40).optional()
+			})
+		)
+		.optional(),
+	/** Icon per work type name, from our own set (`TYPE_ICON_IDS`); a type without one keeps its built-in icon. */
+	typeIcons: z.record(z.string().max(60), z.enum(TYPE_ICON_IDS)).optional(),
+	/** Custom field kinds beyond GitHub's own types, by Project field id (shared/fieldKinds.ts). */
+	fieldKinds: z.record(z.string().max(100), CustomKindHint).optional(),
 	/** The space's shared list view (List tab: columns, widths, sort, grouping, format rules). */
 	listView: ListView.optional()
 });
@@ -415,7 +452,15 @@ export const CustomField = z.object({
 	name: z.string(),
 	dataType: z.enum(['TEXT', 'NUMBER', 'DATE', 'SINGLE_SELECT', 'ITERATION']),
 	options: z.array(z.object({ id: z.string(), name: z.string(), color: z.string() })).optional(),
-	iterations: z.array(z.object({ id: z.string(), title: z.string(), startDate: z.string() })).optional()
+	iterations: z.array(z.object({ id: z.string(), title: z.string(), startDate: z.string() })).optional(),
+	/** The space's kind for this field (config `fieldKinds`); absent for a plain GitHub field. */
+	kind: CustomKind.optional(),
+	/** Formula text (kind formula), e.g. `{Story points} * 2`. */
+	formula: z.string().optional(),
+	/** Dependent dropdown: child options per parent option (kind cascade). */
+	tree: z.record(z.string(), z.array(z.string())).optional(),
+	/** Allowed labels (kind labels); absent means any label. */
+	choices: z.array(z.string()).optional()
 });
 export type CustomField = z.infer<typeof CustomField>;
 

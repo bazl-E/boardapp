@@ -16,15 +16,16 @@ const sid = 'sp_app';
 
 describe('space tabs', () => {
 	it('shows every tab by default, in the standard order', () => {
-		expect(visibleTabs(seedConfig())).toEqual(['backlog', 'board', 'list', 'releases', 'components']);
+		expect(visibleTabs(seedConfig())).toEqual(['summary', 'backlog', 'board', 'list', 'releases', 'components']);
 	});
 	it('feature toggles and the hide list remove tabs; the board never hides', () => {
-		const cfg = { ...seedConfig(), features: { releases: false }, tabs: { order: [], hidden: ['components', 'board'] } };
+		const cfg = { ...seedConfig(), features: { releases: false }, tabs: { order: [], hidden: ['components', 'board', 'summary'] } };
 		expect(visibleTabs(cfg)).toEqual(['backlog', 'board', 'list']);
 	});
 	it('applies the saved order and appends tabs it does not name', () => {
 		const cfg = { ...seedConfig(), tabs: { order: ['list', 'board'], hidden: [] } };
-		expect(visibleTabs(cfg)).toEqual(['list', 'board', 'backlog', 'releases', 'components']);
+		expect(visibleTabs(cfg)).toEqual(['summary', 'list', 'board', 'backlog', 'releases', 'components']);
+		expect(visibleTabs({ ...cfg, tabs: { order: ['list', 'summary', 'board'], hidden: [] } })).toEqual(['list', 'summary', 'board', 'backlog', 'releases', 'components']);
 	});
 	it('calls the scrum board "Active sprint" only while sprints are on', () => {
 		const cfg = seedConfig();

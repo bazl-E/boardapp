@@ -5,11 +5,53 @@
  * already set on items survive a rename.
  */
 import { buildSelectOptions, FieldOptionsError, type OptionColor } from '@boardapp/shared/fieldOptions';
+import { checkFormula, checkTree, FormulaError, kindHint, kindStorage, KindValueError } from '@boardapp/shared/fieldKinds';
+import type { CustomKind, CustomKindHint } from '@boardapp/shared/domain';
+import type { Context } from 'hono';
+import type { AppEnv } from '../env';
 import { DOCS } from '../gql-docs';
-import { HttpError, invalid, notFound } from '../errors';
+import { forbidden, HttpError, invalid, notFound } from '../errors';
 import { implement } from '../routes';
-import { loadSpace, selectOptions, type GhField, type SpaceCtx } from '../space';
+import { loadSpace, permissionOf, selectOptions, type GhField, type SpaceCtx } from '../space';
 import { customFields } from './items-custom';
+import { updateConfig } from './spaces';
+
+/* ---------- field kinds of our own (paragraph, checkbox, URL, people, labels, formula, dependent dropdown, time stamp) ---------- */
+
+type KindSettings = { formula?: string; tree?: Record<string, string[]>; choices?: string[] };
+
+/** Checks a kind's settings against the space's fields; returns the config entry. Throws 400. */
+export function kindEntry(s: SpaceCtx, kind: CustomKind, name: string, set: KindSettings, selfId?: string): CustomKindHint {
+	try {
+		if (kind === 'formula') {
+			if (!set.formula?.trim()) throw new FormulaError('A formula field needs a formula');
+			const numeric = customFields(s.config, s.project.fields.nodes)
+				.filter((f) => f.id !== selfId && f.dataType === 'NUMBER' && f.kind !== 'formula')
+				.map((f) => f.name);
+			return kindHint(kind, { formula: checkFormula(set.formula, numeric, name) });
+		}
+		if (kind === 'cascade') return kindHint(kind, { tree: checkTree(set.tree) });
+		if (kind === 'labels') return kindHint(kind, { choices: [...new Map((set.choices ?? []).map((c) => [c.trim().toLowerCase(), c.trim()])).values()].filter(Boolean) });
+		return kindHint(kind, {});
+	} catch (e) {
+		if (e instanceof FormulaError || e instanceof KindValueError) throw invalid(e.message);
+		throw e;
+	}
+}
+
+function assertKindAdmin(s: SpaceCtx) {
+	if (permissionOf(s.project, s.session) !== 'admin') throw forbidden('Only space admins can change field kinds');
+}
+
+/** Writes (or with null removes) a field's kind entry in the space config. */
+async function setKind(c: Context<AppEnv>, s: SpaceCtx, fid: string, entry: CustomKindHint | null) {
+	await updateConfig(c, s, (cfg) => {
+		const next = { ...(cfg.fieldKinds ?? {}) };
+		if (entry) next[fid] = entry;
+		else delete next[fid];
+		return { ...cfg, fieldKinds: Object.keys(next).length ? next : undefined };
+	});
+}
 
 const COLORS = new Set(['GRAY', 'BLUE', 'GREEN', 'YELLOW', 'ORANGE', 'RED', 'PINK', 'PURPLE']);
 const color = (c: string | undefined): OptionColor => ((c && COLORS.has(c.toUpperCase()) ? c.toUpperCase() : 'GRAY') as OptionColor);
@@ -34,6 +76,12 @@ function toCustom(s: SpaceCtx, f: GhField) {
 implement('POST /spaces/:sid/fields', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
 	assertNameFree(s, body.name);
+	let entry: CustomKindHint | null = null;
+	if (body.kind) {
+		assertKindAdmin(s);
+		entry = kindEntry(s, body.kind, body.name.trim(), body);
+		body.dataType = kindStorage(body.kind);
+	}
 	const input: Record<string, unknown> = { projectId: s.project.id, dataType: body.dataType, name: body.name.trim() };
 	if (body.dataType === 'SINGLE_SELECT') {
 		if (!body.options?.length) throw invalid('A single select field needs at least one option');
@@ -45,12 +93,21 @@ implement('POST /spaces/:sid/fields', async (c, { params, body, session }) => {
 		}
 	}
 	const d = await s.github.graphql<{ createProjectV2Field: { projectV2Field: GhField } }>(DOCS.CreateField, { input });
-	return toCustom(s, d.createProjectV2Field.projectV2Field);
+	const made = d.createProjectV2Field.projectV2Field;
+	if (entry) await setKind(c, s, made.id, entry);
+	return toCustom(s, made);
 });
 
 implement('PATCH /spaces/:sid/fields/:fid', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
 	const f = customField(s, params.fid);
+	const kind = toCustom(s, f).kind;
+	if (kind && (body.formula !== undefined || body.tree !== undefined || body.choices !== undefined)) {
+		assertKindAdmin(s);
+		const cur = toCustom(s, f);
+		const entry = kindEntry(s, kind, body.name?.trim() || f.name, { formula: body.formula ?? cur.formula, tree: body.tree ?? cur.tree, choices: body.choices ?? cur.choices }, f.id);
+		await setKind(c, s, f.id, entry);
+	}
 	const input: Record<string, unknown> = { fieldId: f.id };
 	if (body.name !== undefined && body.name.trim() !== f.name) {
 		assertNameFree(s, body.name, f.id);
@@ -80,5 +137,7 @@ implement('DELETE /spaces/:sid/fields/:fid', async (c, { params, session }) => {
 	const s = await loadSpace(c, session, params.sid);
 	const f = customField(s, params.fid);
 	await s.github.graphql(DOCS.DeleteField, { input: { fieldId: f.id } });
+	// The kind entry goes too; best effort, since the field itself is gone and an orphan entry is ignored.
+	if (s.config.fieldKinds?.[f.id]) await setKind(c, s, f.id, null).catch(() => undefined);
 	return null;
 });
