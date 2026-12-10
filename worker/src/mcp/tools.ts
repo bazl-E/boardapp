@@ -120,6 +120,7 @@ export const TOOLS: ToolDef[] = [
 	t('restore_item', 'DELETE /items/:iid/archive', 'write', 'Restore an archived item', 'Bring an archived item back.'),
 	t('vote_item', 'PUT /items/:iid/vote', 'write', 'Vote', 'Add your vote to an item.'),
 	t('unvote_item', 'DELETE /items/:iid/vote', 'write', 'Remove vote', 'Remove your vote from an item.'),
+	t('set_card_cover', 'PUT /items/:iid/cover', 'write', 'Set a card cover', 'Pick the board card cover of an item: body { sid, cover } with cover { kind: "color", color } (blue, green, purple, red, amber, teal, dawn, ocean, dusk, meadow), { kind: "image", id } (an image attachment file name), { kind: "none" }, or null for the first image again. A space keeps at most 300 picked covers.', W),
 	t('watch_item', 'PUT /items/:iid/watch', 'write', 'Watch an item', 'Get notifications for an item.', W),
 	t('unwatch_item', 'DELETE /items/:iid/watch', 'write', 'Stop watching', 'Stop notifications for an item.'),
 	t('add_watcher', 'PUT /items/:iid/watchers', 'write', 'Add a watcher', 'body.login: who should watch.', W),

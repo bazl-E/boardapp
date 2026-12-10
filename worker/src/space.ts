@@ -3,7 +3,6 @@ import { SpaceConfig } from '@boardapp/shared/domain';
 import type { Item, ItemRef, Priority, Repo, Sprint, StatusCategory, StatusOption, Space, ViewerPermission } from '@boardapp/shared/domain';
 import type { IterationField, OptionColor, SelectOption } from '@boardapp/shared/fieldOptions';
 import { itemKey, type KeyRepo } from '@boardapp/shared/keys';
-import { parseCover } from '@boardapp/shared/cover';
 import type { Context } from 'hono';
 import type { AppEnv, Session } from './env';
 import { HttpError, notFound } from './errors';
@@ -58,8 +57,6 @@ export interface GhIssue {
 	updatedAt: string;
 	createdAt?: string;
 	closedAt?: string | null;
-	/** Read for the card cover marker only (Item.cover); the body itself is not part of an Item. */
-	body?: string | null;
 	author?: { login: string; avatarUrl: string | null } | null;
 	repository: { id: string; name: string; nameWithOwner: string };
 	issueType: { name: string } | null;
@@ -302,7 +299,6 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		}
 	}
 	const labels = issue.labels.nodes.map((l) => ({ name: l.name, color: l.color, description: l.description }));
-	const cover = issue.body ? parseCover(issue.body) : null;
 	return {
 		id: issue.id,
 		projectItemId: values.id,
@@ -331,8 +327,7 @@ export function toItem(cfg: SpaceConfig, keyRepos: KeyRepo[], issue: GhIssue, va
 		...(issue.author !== undefined ? { author: issue.author ? { login: issue.author.login, avatarUrl: issue.author.avatarUrl } : null } : {}),
 		...(issue.createdAt ? { createdAt: issue.createdAt } : {}),
 		...(issue.closedAt !== undefined ? { closedAt: issue.closedAt } : {}),
-		...(custom ? { custom } : {}),
-		...(cover ? { cover } : {})
+		...(custom ? { custom } : {})
 	};
 }
 

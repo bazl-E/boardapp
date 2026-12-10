@@ -2,7 +2,7 @@
 // create dialog, required fields in the create dialog, picked card covers without the automatic option, bulk move
 // with status and work type mapping, and list group folds remembered per person.
 import type { Page } from '@playwright/test';
-import { card, expect, gotoBoard, mockItem, panel, SPACE, seedWith, test } from './fixtures';
+import { card, expect, gotoBoard, mockConfig, mockItem, panel, SPACE, seedWith, test } from './fixtures';
 
 const createDialog = (page: Page) => page.getByRole('dialog', { name: 'Create work item' });
 
@@ -173,7 +173,11 @@ test.describe('create dialog', () => {
 });
 
 test('PW-7 a picked cover shows on the board while the automatic Card covers option is off', async ({ page }) => {
-	await seedWith(page, `const it = m.spaces.get('sp_app').items.find((x) => x.key === 'APP-9'); it.body = (it.body || '') + '\\n\\n<!-- boardapp:cover color ocean -->';`);
+	// The pick lives in the space settings; an old body marker on another item is ignored.
+	await seedWith(
+		page,
+		`const s = m.spaces.get('sp_app'); const it = s.items.find((x) => x.key === 'APP-9'); s.config.covers = { [it.id]: 'ocean' }; const old = s.items.find((x) => x.key === 'APP-7'); old.body = (old.body || '') + '\\n\\n<!-- boardapp:cover color red -->';`
+	);
 	await page.goto(`/s/${SPACE}/settings/board`);
 	await expect(page.getByTestId('opt-card-covers')).not.toBeChecked();
 	await expect(page.getByText(/Covers people pick from a card's menu always show/)).toBeVisible();
@@ -183,6 +187,24 @@ test('PW-7 a picked cover shows on the board while the automatic Card covers opt
 	// Cards without a pick show no cover, and no attachment reads were needed for the picked colour.
 	await expect(page.getByTestId('card-cover')).toHaveCount(0);
 	await expect(page.getByTestId('card-cover-color')).toHaveCount(1);
+});
+
+test('PW-10 a writer (not an admin) picks a cover; it is saved in the space settings', async ({ page }) => {
+	await seedWith(page, `m.spaces.get('sp_app').permission = 'write';`);
+	await gotoBoard(page);
+	await card(page, 'APP-9').hover();
+	await page.getByRole('button', { name: 'Actions for APP-9' }).click();
+	await page.getByRole('menu', { name: 'APP-9 actions' }).getByRole('menuitem', { name: 'Cover' }).click();
+	const d = page.getByRole('dialog', { name: 'Cover of APP-9' });
+	await d.getByRole('button', { name: 'Meadow gradient' }).click();
+	await expect(page.getByText('Cover set')).toBeVisible();
+	const cover = card(page, 'APP-9').locator('..').getByTestId('card-cover-color');
+	await expect(cover).toHaveAttribute('data-cover', 'meadow');
+	const iid = (await mockItem(page, 'APP-9')).id as string;
+	expect((await mockConfig(page)).config.covers).toEqual({ [iid]: 'meadow' });
+	// Still there after a reload: the board reads covers with the space.
+	await page.reload();
+	await expect(cover).toHaveAttribute('data-cover', 'meadow');
 });
 
 test('PW-8 bulk move to another space maps each status, and the person can change the mapping', async ({ page }) => {

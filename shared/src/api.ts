@@ -22,7 +22,7 @@ import {
 	WorkType
 } from './domain';
 import { Attachment, ATTACHMENT_FILE_RE, UploadedAttachment } from './attachments';
-import { COVER_COLORS, COVER_GRADIENTS } from './cover';
+import { COVER_COLORS, COVER_FILE_RE, COVER_GRADIENTS } from './cover';
 import { CustomField, CustomKind, IsoDateTime } from './domain';
 import { reportRouteShapes } from './reports/history';
 import { dashboardRouteShapes } from './reports/dashboards';
@@ -100,7 +100,7 @@ export type FieldName = z.infer<typeof FieldName>;
 
 /** One field write. `value` null clears the field. */
 export const CoverChoiceSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('image'), id: z.string().max(200) }),
+	z.object({ kind: z.literal('image'), id: z.string().regex(COVER_FILE_RE) }),
 	z.object({ kind: z.literal('color'), color: z.enum([...COVER_COLORS, ...COVER_GRADIENTS]) }),
 	z.object({ kind: z.literal('none') })
 ]);
@@ -195,7 +195,7 @@ export const routes = {
 	}),
 	'POST /spaces/adopt': r({ body: z.object({ projectId: z.string(), key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/) }), response: z.object({ space: Space }) }),
 	'GET /spaces/:sid': r({ params: Sid, response: SpaceDetail }),
-	'PATCH /spaces/:sid/config': r({ params: Sid, body: z.object({ rev: z.number().int(), patch: SpaceConfig.partial().omit({ v: true, rev: true }) }), response: z.object({ config: SpaceConfig }) }),
+	'PATCH /spaces/:sid/config': r({ params: Sid, body: z.object({ rev: z.number().int(), patch: SpaceConfig.partial().omit({ v: true, rev: true, covers: true }) }), response: z.object({ config: SpaceConfig }) }),
 	// Removes the space from the app only: our README config block and D1 rows. The GitHub Project and issues stay.
 	'DELETE /spaces/:sid': r({ params: Sid, response: NoContent }),
 	// Automation screen: who webhook automation acts as (consent), and the recent automation log.
@@ -344,7 +344,9 @@ export const routes = {
 	// The type comes from the name; HTML, SVG, XML, scripts and executables are refused (extension, claimed type and content).
 	'POST /items/:iid/attachments': r({ params: Iid, query: z.object({ name: z.string().max(255).optional(), sid: z.string().optional() }), body: z.unknown(), response: UploadedAttachment }),
 	/** `cover`: the card cover picked for the item (hidden marker in the issue body, shared/src/cover.ts); null when none was picked. */
-	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment), cover: CoverChoiceSchema.nullable().optional() }) }),
+	'GET /items/:iid/attachments': r({ params: Iid, response: z.object({ attachments: z.array(Attachment) }) }),
+	/** Pick a card cover (null: back to the first image). Writers; kept in the space settings (`covers`). */
+	'PUT /items/:iid/cover': r({ params: Iid, body: z.object({ sid: z.string(), cover: CoverChoiceSchema.nullable() }), response: z.object({ rev: z.number().int(), covers: z.record(z.string(), z.string()) }) }),
 	// Development panel: pull requests that close or mention the issue, and branches linked to it (GitHub data).
 	'GET /items/:iid/development': r({ params: Iid, response: Development }),
 	// GitHub Project fields the space did not create (text, number, date, single select, iteration).

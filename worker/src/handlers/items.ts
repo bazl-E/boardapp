@@ -2,6 +2,7 @@ import { DOCS } from '../gql-docs';
 import type { FieldWrite } from '@boardapp/shared/api';
 import { componentAssignee } from '@boardapp/shared/componentLead';
 import { missingRequiredFields, requiredMessage } from '@boardapp/shared/fieldRules';
+import { stripCover } from '@boardapp/shared/cover';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
 import { gh, hint, itemsHint, mapLimit } from '../ctx';
@@ -459,7 +460,9 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	if (body.body !== undefined) {
 		prevBody = (await s.github.rest<{ body: string | null }>('GET', path)).body ?? '';
 		const m = /<!-- boardapp:req:[^>]*-->/.exec(prevBody);
-		patch.body = m ? `${body.body}\n\n${m[0]}` : body.body;
+		// An old card cover marker (covers now live in the space settings) is removed, so nothing stale stays.
+		const text = stripCover(body.body);
+		patch.body = m ? `${text}\n\n${m[0]}` : text;
 	}
 	if (body.assignees !== undefined) patch.assignees = body.assignees;
 	let labels = body.labels;

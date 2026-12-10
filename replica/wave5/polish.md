@@ -9,7 +9,7 @@ Branch `wave5-polish`, on top of every wave 5 batch and the motion pass.
 | 1 | Item panel and item modal motion | done | See "Motion" below. |
 | 2 | Create linked item (gap row 71) | done | The link form's "Create new" opens the full create dialog (batch C) with the link in its Linked items field, read from the new item's side (`newItemLinkKind`: "this item is blocked by" becomes "blocks APP-9"). afterCreate() links it; the toast says "APP-26 created and linked" when every link worked. The small inline form is gone. "duplicates" and "is duplicated by" were added to the dialog's link kinds so every kind of the link form can be carried over. |
 | 3 | Required fields (gap row 138) | done | validate() calls shared `missingRequiredFields(config, type, values)` with the same values the create call would send. Required fields always show (even if hidden by the person or in the compact view), carry an asterisk and `aria-required`; after a submit the missing ones get "X is required." under the field, `aria-invalid`, a summary alert, and focus moves to the first one. Notes clear as fields are filled. The server check stays. |
-| 4 | Card covers | done | Items now carry `cover` (the picked marker, parsed by the Worker from the issue body; the body itself is not sent). A picked colour or gradient shows at once with no attachment read; a picked image reads that item's attachments as before; no pick shows the first image only when the board's Card covers option is on; "none" shows nothing. The card menu always offers Cover. Settings hint updated. |
+| 4 | Card covers | done | A picked colour, gradient or image shows on the board even when the automatic Card covers option is off; the option only controls the automatic first-image cover. The card menu always offers Cover. Settings hint updated. Picks are kept in the space settings since the follow-up below. |
 | 5 | Bulk move to another space | done | BulkBar uses batch B's `mapStatus` and `mapType` (item/moveSpace.ts): one row per distinct status and work type among the selected items, defaults as in the single-item move, editable, sent per item with `moveOp`. Items not loaded in the page (search) get plain transfers as before. |
 | 6 | List group folds remembered | done | `lib/list/groupFolds.ts`: localStorage per person, space and grouping (`boardapp:list-folds:<login>:<space>:<group>`), every access in try/catch, capped at 200. Restored folds apply without motion. |
 | 7 | Flaky tests | done | See "Flaky tests" below. |
@@ -72,12 +72,43 @@ Branch `wave5-polish`, on top of every wave 5 batch and the motion pass.
 - Whole Playwright suite, twice: 393 passed, 0 failed, 125 skipped (the visual specs that only run with VISUAL=1),
   both runs.
 
+## Covers in the space settings
+
+Follow-up after the owner's decision: list loads no longer fetch issue bodies (less data per page and less CPU
+against the free plan's 10 ms per request).
+
+- `SpaceConfig.covers`: issue node id to one short string (`"dusk"`, `"i:<attachment file name>"`, `"-"` for no
+  cover), at most 300 entries (`MAX_COVERS`), values checked by the schema (shared/cover.ts: `encodeCover`,
+  `decodeCover`, `coverFor`, `setCoverEntry`).
+- `PUT /items/:iid/cover` with `{ sid, cover | null }` (handlers/items-cover.ts): anyone with write access to the
+  space, not only admins; the item must be in the space. It goes through `updateConfig` (fresh README read, write,
+  read back, applied once more on a same-rev clash), so two people picking covers at once both keep theirs. Before
+  writing it checks the other entries with `nodes(ids:)` (100 ids per read, at most 3 reads) and drops items that
+  were deleted or left the Project. A new cover in a full map is refused with 409 `covers_full` and a clear message;
+  changing or removing a cover always works. Answers `{ rev, covers }`, which the app writes into its space cache.
+- The admin settings patch can no longer change `covers` (left out of its schema), so a settings save never undoes
+  a pick.
+- MCP: there was no cover tool before; `set_card_cover` (write scope) now wraps the route.
+- No body reads: `body` is gone from the shared issue fragment (items, search, single items) and from the
+  attachments lookup; `Item.cover` and the attachments response's `cover` are gone. Old body markers are not read
+  (none exist on real spaces). Saving an item body still removes one (`stripCover`) in the Worker and the mock.
+- App: Card reads `coverFor(space.config.covers, item.id)`; colours show at once, a picked image reads that item's
+  attachments (cached per item and picked file, so a new pick reads again); the cover dialog saves through the new
+  route. Mock: the same route, rules and cap in app/src/lib/board/mock-board.ts.
+- Tests: worker/test/items-cover.test.ts (writer sets, changes and clears; readers 403 with no write; item outside
+  the space 404; bad image name 400 before any read; same-rev clash applied again on top of the other write; pruning
+  of deleted and moved items in reads of 100; the cap and that a change still works; the admin patch cannot touch
+  covers); items.test.ts (the items and space queries contain no `body`, an old marker is ignored, saving a body
+  strips a marker); attachments.test.ts (no body read, no cover in the answer); shared/test/cover.test.ts (encoding,
+  bad values, set and remove, pruning, the cap, the schema); app/test/board-round4.test.ts (picked image cache).
+  e2e: W5-13 checks the settings map instead of the body, PW-7 seeds the map (and an old marker that is ignored),
+  new PW-10 has a writer pick a cover that survives a reload.
+- Verification: `pnpm -r typecheck` 0 errors; `pnpm test` shared 287, app 477, worker 457 pass; cover and board specs
+  44 passed; whole Playwright suite once: 394 passed, 0 failed, 125 skipped (visual).
+
 ## For the owner
 
-- Card covers cost: the Worker now asks GitHub for each issue's `body` in the shared issue fragment (lists, search,
-  single items) to read the cover marker. Responses to the app do not grow (only a small `cover` object when one was
-  picked), but GitHub sends more bytes per list page for long descriptions. The alternative (a cover label, or a
-  per-space map in the README config) would avoid that but show up on GitHub or eat README space. Keep it this way?
+- Card covers cost: decided, covers moved to the space settings (section below).
 - The item switch fades the new content in rather than cross-fading (reason above). Say if a real cross-fade is wanted.
 - Required fields that belong to a feature the space has turned off (for example Sprint required while sprints are
   off) cannot be filled in the dialog; the dialog still names them in the alert, as the server does. A layout

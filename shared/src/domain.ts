@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COVER_COLORS, COVER_GRADIENTS } from './cover';
+import { COVER_VALUE_RE, MAX_COVERS } from './cover';
 
 /** Domain types shared by the Worker and the app. Work data comes from GitHub. */
 
@@ -375,7 +375,12 @@ export const SpaceConfig = z.object({
 	/** Custom field kinds beyond GitHub's own types, by Project field id (shared/fieldKinds.ts). */
 	fieldKinds: z.record(z.string().max(100), CustomKindHint).optional(),
 	/** The space's shared list view (List tab: columns, widths, sort, grouping, format rules). */
-	listView: ListView.optional()
+	listView: ListView.optional(),
+	/** Card covers people picked, by issue node id (shared/cover.ts). Written only by PUT /items/:iid/cover. */
+	covers: z
+		.record(z.string().max(100), z.string().regex(COVER_VALUE_RE))
+		.refine((m) => Object.keys(m).length <= MAX_COVERS, `At most ${MAX_COVERS} card covers`)
+		.optional()
 });
 export type SpaceConfig = z.infer<typeof SpaceConfig>;
 
@@ -443,15 +448,7 @@ export const Item = z.object({
 	closedAt: IsoDateTime.nullable().optional(),
 	watching: z.boolean().optional(),
 	/** GitHub Project custom fields we did not create, by field id: text, number, date (YYYY-MM-DD), option id or iteration id. */
-	custom: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-	/** The card cover a person picked (marker in the issue body, shared/src/cover.ts); absent when none was picked. */
-	cover: z
-		.discriminatedUnion('kind', [
-			z.object({ kind: z.literal('image'), id: z.string().max(200) }),
-			z.object({ kind: z.literal('color'), color: z.enum([...COVER_COLORS, ...COVER_GRADIENTS]) }),
-			z.object({ kind: z.literal('none') })
-		])
-		.optional()
+	custom: z.record(z.string(), z.union([z.string(), z.number()])).optional()
 });
 export type Item = z.infer<typeof Item>;
 

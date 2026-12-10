@@ -282,13 +282,16 @@ test.describe('board wave 5', () => {
 		await expect(page.getByText('Cover set')).toBeVisible();
 		const cover = card(page, 'APP-9').locator('..').getByTestId('card-cover-color');
 		await expect(cover).toHaveAttribute('data-cover', 'dusk');
-		expect((await mockItem(page, 'APP-9')).body).toContain('<!-- boardapp:cover color dusk -->');
+		// Kept in the space settings, not in the issue body.
+		const iid = (await mockItem(page, 'APP-9')).id as string;
+		expect((await mockConfig(page)).config.covers).toEqual({ [iid]: 'dusk' });
+		expect((await mockItem(page, 'APP-9')).body).not.toContain('boardapp:cover');
 
 		await (await cardMenu(page, 'APP-9')).getByRole('menuitem', { name: 'Cover' }).click();
 		await expect(d.getByRole('button', { name: 'Dusk gradient' })).toHaveAttribute('aria-pressed', 'true');
 		await d.getByRole('button', { name: 'Remove cover' }).click();
 		await expect(cover).toHaveCount(0);
-		expect((await mockItem(page, 'APP-9')).body).toContain('<!-- boardapp:cover none -->');
+		expect((await mockConfig(page)).config.covers).toEqual({ [iid]: '-' });
 	});
 
 	test('W5-14 sub-tasks expand on the parent card, the parent tag has a menu, done cards show a tick', async ({ page }) => {

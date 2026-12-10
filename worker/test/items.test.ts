@@ -28,18 +28,18 @@ describe('items', () => {
 		expect(gh.gqlCalls('Items')[1]!.variables.after).toBe('CUR2');
 	});
 
-	it('GET items carries the picked card cover from the body marker, and nothing else of the body', async () => {
+	it('GET items does not ask GitHub for issue bodies (covers come from the space settings)', async () => {
 		const { cookie, sid } = await setup();
-		const withBody = (n: number, body: string) => ({ ...issue(n), body });
-		mockGitHub()
+		const gh = mockGitHub()
 			.graphql('Space', { project: project(), issues: [] })
-			.graphql('Items', itemsPage([withBody(1, 'Text\n\n<!-- boardapp:cover color dusk -->'), withBody(2, 'No marker'), withBody(3, '<!-- boardapp:cover none -->')]));
+			.graphql('Items', itemsPage([{ ...issue(1), body: 'Text\n\n<!-- boardapp:cover color dusk -->' } as ReturnType<typeof issue>]));
 		const res = await call(`/api/spaces/${sid}/items`, { cookie });
 		const d = (await res.json()) as { items: Record<string, unknown>[] };
-		expect(d.items[0]!.cover).toEqual({ kind: 'color', color: 'dusk' });
-		expect('cover' in d.items[1]!).toBe(false);
-		expect(d.items[2]!.cover).toEqual({ kind: 'none' });
-		expect(d.items.some((i) => 'body' in i)).toBe(false);
+		expect(gh.gqlCalls('Items')[0]!.query).not.toMatch(/\bbody\b/);
+		expect(gh.gqlCalls('Space')[0]!.query).not.toMatch(/\bbody\b/);
+		// An old body marker is not read.
+		expect('cover' in d.items[0]!).toBe(false);
+		expect('body' in d.items[0]!).toBe(false);
 	});
 
 	it('GET items returns reporter, created and resolved dates, and the viewer\'s watching flag', async () => {
@@ -110,6 +110,19 @@ describe('items', () => {
 		const rest = gh.calls.filter((c) => c.kind === 'rest') as { method: string; path: string; body: unknown }[];
 		expect(rest.map((c) => `${c.method} ${c.path}`)).toEqual(['DELETE /repos/acme/web/issues/1/labels/type%3Atask', 'POST /repos/acme/web/issues/1/labels']);
 		expect(rest[1]!.body).toEqual({ labels: ['type:bug'] });
+	});
+
+	it('saving a body removes an old card cover marker, so nothing stale stays', async () => {
+		const { cookie, sid } = await setup();
+		const gh = mockGitHub()
+			.graphql('Space', { project: project(), issues: [issue(1)] })
+			.on('GET', '/repos/acme/web/issues/1', { body: 'Old' })
+			.on('PATCH', '/repos/acme/web/issues/1', {})
+			.graphql('Issue', { node: issue(1) });
+		const res = await call('/api/items/I_1', { method: 'PATCH', cookie, body: json({ sid, body: 'New text\n\n<!-- boardapp:cover color dusk -->' }) });
+		expect(res.status).toBe(200);
+		const patch = gh.calls.find((c) => c.kind === 'rest' && (c as { method: string }).method === 'PATCH') as { body: { body: string } };
+		expect(patch.body.body).toBe('New text');
 	});
 
 	it('REV-25: label ops past the call budget come back rate_limited instead of failing', async () => {
