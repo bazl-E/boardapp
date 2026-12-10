@@ -10,6 +10,7 @@
 	import { refreshItems } from '#lib/liveSync.js';
 	import { startChangePoll } from '#lib/changePoll.js';
 	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
+	import { setTypeIcons } from '#lib/ui/typeIcons.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { Archive, ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
 	import Menu from '#lib/ui/Menu.svelte';
@@ -37,6 +38,8 @@
 		refetchIntervalInBackground: false
 	}));
 	const flashes = new SvelteMap<string, string>();
+	// Work type icons picked in the Fields settings show on every TypeIcon while this space is open.
+	$effect(() => setTypeIcons(space.data?.config.typeIcons));
 
 	setSpaceCtx({
 		get key() {

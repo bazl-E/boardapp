@@ -2,6 +2,7 @@
 import type { CustomField } from '@boardapp/shared';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { installCustomFieldMock, MOCK_CUSTOM_FIELDS } from '../item/mock-custom';
+import { installFieldKindsMock } from '../item/mock-kinds';
 import { ME } from '../mock/seed';
 
 type R = Record<string, (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown>;
@@ -112,4 +113,7 @@ export function installSpaceMock(server: MockServer): void {
 		}
 		return out;
 	};
+
+	// Batch F: field kinds and Required layout fields (wraps the field routes above).
+	installFieldKindsMock(server);
 }

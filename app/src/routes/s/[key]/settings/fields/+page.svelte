@@ -1,7 +1,14 @@
-<!-- Space settings: the GitHub Project's custom fields. Create (text, number, date, single select), rename, edit
-     options, delete with a confirm. Values are shown and edited on the work item. Admin only. -->
+<!-- Space settings: the GitHub Project's custom fields. Create (GitHub's text, number, date and single select, and
+     our own kinds: paragraph, checkbox, URL, people, labels, formula, dependent dropdown, time stamp), rename, edit
+     options and kind settings, delete with a confirm. Work types with their icons, and the field layout per type.
+     Values are shown and edited on the work item. Admin only. -->
 <script lang="ts">
-	import type { CustomField } from '@boardapp/shared';
+	import type { CustomField, TypeIconId } from '@boardapp/shared';
+	import { TYPE_ICON_IDS } from '@boardapp/shared';
+	import { choicesFromText, FIELD_TYPE_CHOICES, fieldTypeLabel, isKind, parseTreeText, treeText, type FieldTypeChoice } from '#lib/settings/fieldKindsForm.js';
+	import { iconFor, TYPE_ICON_LABELS } from '#lib/ui/typeIcons.svelte.js';
+	import TypeIcon from '#lib/ui/TypeIcon.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
@@ -13,13 +20,9 @@
 	import FieldLayoutSection from '#lib/item/FieldLayoutSection.svelte';
 	import OrgWorkTypes from '#lib/settings/OrgWorkTypes.svelte';
 
-	const TYPES = [
-		{ id: 'TEXT', label: 'Text' },
-		{ id: 'NUMBER', label: 'Number' },
-		{ id: 'DATE', label: 'Date' },
-		{ id: 'SINGLE_SELECT', label: 'Single select' }
-	] as const;
-	const typeLabel = (t: string) => TYPES.find((x) => x.id === t)?.label ?? (t === 'ITERATION' ? 'Iteration' : t);
+
+	const FORMULA_EXAMPLE = '{Story points} * 2';
+	const TREE_EXAMPLE = 'Web: Chrome, Safari\nMobile: iOS, Android';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -34,20 +37,37 @@
 	/* create */
 	let creating = $state(false);
 	let newName = $state('');
-	let newType = $state<(typeof TYPES)[number]['id']>('TEXT');
+	let newType = $state<FieldTypeChoice>('TEXT');
 	let newOptions = $state<string[]>(['']);
+	let newFormula = $state('');
+	let newTree = $state('');
+	let newChoices = $state('');
+	const numberFields = $derived(fields.filter((f) => f.dataType === 'NUMBER' && f.kind !== 'formula').map((f) => f.name));
 	let busy = $state(false);
 	function openCreate() {
 		creating = true;
 		newName = '';
 		newType = 'TEXT';
 		newOptions = [''];
+		newFormula = '';
+		newTree = '';
+		newChoices = '';
 	}
 	async function create() {
 		busy = true;
 		try {
 			const options = newType === 'SINGLE_SELECT' ? newOptions.map((o) => o.trim()).filter(Boolean).map((name) => ({ name })) : undefined;
-			await api('POST /spaces/:sid/fields', { params: { sid }, body: { name: newName.trim(), dataType: newType, options } });
+			const body = isKind(newType)
+				? {
+						name: newName.trim(),
+						dataType: 'TEXT' as const,
+						kind: newType,
+						...(newType === 'formula' ? { formula: newFormula } : {}),
+						...(newType === 'cascade' ? { tree: parseTreeText(newTree) } : {}),
+						...(newType === 'labels' ? { choices: choicesFromText(newChoices) } : {})
+					}
+				: { name: newName.trim(), dataType: newType, options };
+			await api('POST /spaces/:sid/fields', { params: { sid }, body });
 			creating = false;
 			await refresh();
 			toast(`Field ${newName.trim()} created`, 'success');
@@ -59,17 +79,20 @@
 	}
 
 	/* edit */
-	let editing = $state<{ f: CustomField; name: string; options: { id?: string; name: string }[] } | null>(null);
+	let editing = $state<{ f: CustomField; name: string; options: { id?: string; name: string }[]; formula: string; tree: string; choices: string } | null>(null);
 	function openEdit(f: CustomField) {
-		editing = { f, name: f.name, options: (f.options ?? []).map((o) => ({ id: o.id, name: o.name })) };
+		editing = { f, name: f.name, options: (f.options ?? []).map((o) => ({ id: o.id, name: o.name })), formula: f.formula ?? '', tree: treeText(f.tree), choices: (f.choices ?? []).join(', ') };
 	}
 	async function saveEdit() {
 		if (!editing) return;
 		busy = true;
 		try {
-			const body: { name?: string; options?: { id?: string; name: string }[] } = {};
+			const body: { name?: string; options?: { id?: string; name: string }[]; formula?: string; tree?: Record<string, string[]>; choices?: string[] } = {};
 			if (editing.name.trim() !== editing.f.name) body.name = editing.name.trim();
 			if (editing.f.dataType === 'SINGLE_SELECT') body.options = editing.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim() }));
+			if (editing.f.kind === 'formula' && editing.formula.trim() !== (editing.f.formula ?? '')) body.formula = editing.formula;
+			if (editing.f.kind === 'cascade' && editing.tree !== treeText(editing.f.tree)) body.tree = parseTreeText(editing.tree);
+			if (editing.f.kind === 'labels' && editing.choices !== (editing.f.choices ?? []).join(', ')) body.choices = choicesFromText(editing.choices);
 			await api('PATCH /spaces/:sid/fields/:fid', { params: { sid, fid: editing.f.id }, body });
 			editing = null;
 			await refresh();
@@ -133,7 +156,29 @@
 		for (const k of Object.keys(next)) if (k.toLowerCase() === name.toLowerCase()) delete next[k];
 		await saveLevels(next, `Work type ${name} removed`);
 	}
-	const createOk = $derived(!!newName.trim() && (newType !== 'SINGLE_SELECT' || newOptions.some((o) => o.trim())));
+	const createOk = $derived(
+		!!newName.trim() &&
+			(newType !== 'SINGLE_SELECT' || newOptions.some((o) => o.trim())) &&
+			(newType !== 'formula' || !!newFormula.trim()) &&
+			(newType !== 'cascade' || Object.keys(parseTreeText(newTree)).length > 0)
+	);
+
+	/* work type icons (config `typeIcons`) */
+	const icons = $derived(space.config.typeIcons ?? {});
+	async function setIcon(typeName: string, icon: TypeIconId | null) {
+		const next = Object.fromEntries(Object.entries(icons).filter(([n]) => n.toLowerCase() !== typeName.toLowerCase()));
+		if (icon) next[typeName] = icon;
+		busy = true;
+		try {
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.config.rev, patch: { typeIcons: Object.keys(next).length ? next : undefined } } });
+			await qc.invalidateQueries({ queryKey: qk.space(sid) });
+			toast(icon ? `${typeName} uses the ${TYPE_ICON_LABELS[icon].toLowerCase()} icon` : `${typeName} uses its default icon`, 'success');
+		} catch (e) {
+			toastError(e, 'Could not save the icon');
+		} finally {
+			busy = false;
+		}
+	}
 </script>
 
 <svelte:head><title>Fields · {space.name} · boardapp</title></svelte:head>
@@ -161,8 +206,13 @@
 				{#each fields as f (f.id)}
 					<tr class="border-b border-line">
 						<td class="py-2 font-semibold">{f.name}</td>
-						<td>{typeLabel(f.dataType)}</td>
-						<td class="text-muted">{(f.options ?? []).map((o) => o.name).join(', ')}</td>
+						<td>{fieldTypeLabel(f)}</td>
+						<td class="text-muted">
+							{#if f.kind === 'formula'}<code>{f.formula}</code>
+							{:else if f.kind === 'cascade'}{Object.keys(f.tree ?? {}).join(', ')}
+							{:else if f.kind === 'labels'}{(f.choices ?? []).join(', ') || 'Any label'}
+							{:else}{(f.options ?? []).map((o) => o.name).join(', ')}{/if}
+						</td>
 						<td class="text-right">
 							{#if admin && f.dataType !== 'ITERATION'}
 								<button class="btn btn-subtle btn-sm" onclick={() => openEdit(f)} aria-label={`Edit ${f.name}`}>Edit</button>
@@ -181,6 +231,26 @@
 		<ul class="mb-4 divide-y divide-line rounded-md border border-line" aria-label="Work types">
 			{#each typesQ.data?.workTypes ?? [] as t (t.id)}
 				<li class="flex min-h-10 items-center gap-3 px-3 py-1.5 text-sm">
+					{#if admin}
+						<Menu label={`Icon for ${t.name}`} width="w-60" triggerClass="icon-btn size-8">
+							{#snippet trigger()}<TypeIcon type={t.name} label={false} size={18} />{/snippet}
+							{#snippet children(close)}
+								<div class="grid grid-cols-4 gap-1 p-2" role="group" aria-label={`Icons for ${t.name}`}>
+									{#each TYPE_ICON_IDS as ic (ic)}
+										{@const on = iconFor(icons, t.name) === ic}
+										<button role="menuitemradio" class="icon-btn size-11 {on ? 'bg-selected' : ''}" aria-checked={on} aria-label={TYPE_ICON_LABELS[ic]} title={TYPE_ICON_LABELS[ic]} disabled={busy} onclick={() => (close(), setIcon(t.name, ic))}>
+											<TypeIcon type={t.name} icon={ic} label={false} size={20} />
+										</button>
+									{/each}
+								</div>
+								{#if Object.keys(icons).some((n) => n.toLowerCase() === t.name.toLowerCase())}
+									<button role="menuitem" class="menu-item" onclick={() => (close(), setIcon(t.name, null))}>Use the default icon</button>
+								{/if}
+							{/snippet}
+						</Menu>
+					{:else}
+						<TypeIcon type={t.name} label={false} size={18} />
+					{/if}
 					<span class="min-w-0 flex-1 truncate" title={t.name}>{t.name}</span>
 					<span class="text-xs text-muted">{t.level > 0 ? 'Epic level' : t.level < 0 ? 'Subtask level' : 'Standard'} · {t.source === 'native' ? 'GitHub type' : 'label'}</span>
 					{#if admin && isCustom(t.name)}<button class="btn btn-subtle btn-sm" disabled={busy} onclick={() => removeType(t.name)} aria-label={`Remove work type ${t.name}`}>Remove</button>{/if}
@@ -202,14 +272,46 @@
 	<FieldLayoutSection {space} {admin} typeNames={(typesQ.data?.workTypes ?? []).map((t) => t.name)} />
 </div>
 
+{#snippet formulaInput(value: string, set: (v: string) => void, id: string)}
+	<div>
+		<label class="block" for={id}><span class="field-label">Formula</span></label>
+		<input {id} class="input font-mono" {value} oninput={(e) => set(e.currentTarget.value)} maxlength="300" placeholder={FORMULA_EXAMPLE} aria-describedby={`${id}-help`} />
+		<p id={`${id}-help`} class="mt-1 text-xs text-muted">Use + - * / and brackets, with number fields in braces. Number fields: {['Story points', ...numberFields].map((n) => `{${n}}`).join(', ')}.</p>
+	</div>
+{/snippet}
+
+{#snippet treeInput(value: string, set: (v: string) => void, id: string)}
+	<div>
+		<label class="block" for={id}><span class="field-label">Options</span></label>
+		<textarea {id} class="input min-h-24 py-1.5" {value} oninput={(e) => set(e.currentTarget.value)} placeholder={TREE_EXAMPLE} aria-describedby={`${id}-help`}></textarea>
+		<p id={`${id}-help`} class="mt-1 text-xs text-muted">One option per line; the options that depend on it after a colon, separated by commas.</p>
+	</div>
+{/snippet}
+
+{#snippet choicesInput(value: string, set: (v: string) => void, id: string)}
+	<div>
+		<label class="block" for={id}><span class="field-label">Allowed labels (optional)</span></label>
+		<input {id} class="input" {value} oninput={(e) => set(e.currentTarget.value)} placeholder="frontend, backend" aria-describedby={`${id}-help`} />
+		<p id={`${id}-help`} class="mt-1 text-xs text-muted">Separate with commas. Leave empty to allow any label.</p>
+	</div>
+{/snippet}
+
 {#if creating}
 	<Modal open={true} title="Create field" width="max-w-md" onclose={() => (creating = false)}>
 		<div class="flex flex-col gap-3">
 			<label class="block"><span class="field-label">Name</span><input class="input" bind:value={newName} maxlength="100" /></label>
 			<label class="block">
 				<span class="field-label">Type</span>
-				<select class="input" bind:value={newType}>{#each TYPES as t (t.id)}<option value={t.id}>{t.label}</option>{/each}</select>
+				<select class="input" bind:value={newType}>{#each FIELD_TYPE_CHOICES as t (t.id)}<option value={t.id}>{t.label}</option>{/each}</select>
+				<span class="mt-1 block text-xs text-muted">{FIELD_TYPE_CHOICES.find((t) => t.id === newType)?.hint}</span>
 			</label>
+			{#if newType === 'formula'}
+				{@render formulaInput(newFormula, (v) => (newFormula = v), 'new-formula')}
+			{:else if newType === 'cascade'}
+				{@render treeInput(newTree, (v) => (newTree = v), 'new-tree')}
+			{:else if newType === 'labels'}
+				{@render choicesInput(newChoices, (v) => (newChoices = v), 'new-choices')}
+			{/if}
 			{#if newType === 'SINGLE_SELECT'}
 				<fieldset>
 					<legend class="field-label">Options</legend>
@@ -246,6 +348,12 @@
 					<button class="btn btn-subtle btn-sm" onclick={() => editing && (editing.options = [...editing.options, { name: '' }])}><Plus size={14} /> Add option</button>
 					<p class="mt-1 text-xs text-muted">Removing an option clears it on items that use it.</p>
 				</fieldset>
+			{:else if editing.f.kind === 'formula'}
+				{@render formulaInput(editing.formula, (v) => editing && (editing.formula = v), 'edit-formula')}
+			{:else if editing.f.kind === 'cascade'}
+				{@render treeInput(editing.tree, (v) => editing && (editing.tree = v), 'edit-tree')}
+			{:else if editing.f.kind === 'labels'}
+				{@render choicesInput(editing.choices, (v) => editing && (editing.choices = v), 'edit-choices')}
 			{/if}
 		</div>
 		{#snippet footer()}

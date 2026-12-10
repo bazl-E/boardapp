@@ -7,6 +7,7 @@
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
 	import { branchName } from '@boardapp/shared/branch';
+	import { missingOnItem, REQUIRABLE_LABELS, requiredFor } from '@boardapp/shared/fieldRules';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
 	import { fmtDate, timeAgo } from '#lib/board.js';
@@ -37,7 +38,7 @@
 	import { ALL_PARTS, copyItem, rankTarget } from './itemOps';
 	import WebLinks from './WebLinks.svelte';
 	import ChildTable from './ChildTable.svelte';
-	import { arrangeFields, DETAIL_FIELDS, fieldLabel, layoutFor, loadPinned, pinnedFieldsKey, togglePin, type FieldId } from './fieldLayout';
+	import { arrangeFields, DETAIL_FIELDS, fieldEmpty, fieldLabel, layoutFor, loadPinned, pinnedFieldsKey, togglePin, type FieldId } from './fieldLayout';
 	import { changeStatus, moveTargets as statusMoveTargets } from './transition';
 	import { parseRelLinks, parseWebLinks, stripWebLinks, withWebLinks, REL_KINDS, type RelKind, type RelLink } from './webLinks';
 	import { setRel } from './itemRels';
@@ -220,7 +221,18 @@
 			(f) => !(f === 'parent' && it?.type === 'Epic') && !(f === 'sprint' && !featureOn(space.config, 'sprints')) && !(f === 'points' && !featureOn(space.config, 'estimation'))
 		)
 	);
-	const shownFields = $derived(arrangeFields({ available: availableFields, layout: layoutFor(space.config, it?.type), pinned: pinnedFields, query: fieldQuery }));
+	const shownFields = $derived(
+		arrangeFields({
+			available: availableFields,
+			layout: layoutFor(space.config, it?.type),
+			pinned: pinnedFields,
+			query: fieldQuery,
+			isEmpty: (f) => !!it && fieldEmpty(f, { ...it, author: d?.author ?? it.author }, { start: startDate })
+		})
+	);
+	/* Required fields of the work type (Fields settings > Field layout): marked, and listed while empty. */
+	const requiredSet = $derived(new Set<string>(requiredFor(space.config, it?.type)));
+	const missingRequired = $derived(it ? missingOnItem(space.config, it.type, { ...it, body: d ? stripWebLinks(d.body) : undefined }) : []);
 	let actionsOpen = $state(false);
 
 	/** Attachments "Insert into description": into the open editor, or appended to the saved description. */
@@ -750,6 +762,7 @@
 	{@const on = pinnedFields.includes(f)}
 	<!-- The field name is the description, not the label, so "Due date" still names only the field itself. -->
 	<span id="{uid}-pin-{f}" class="sr-only">{fieldLabel(f)}</span>
+	{#if requiredSet.has(f)}<span class="pt-1 text-sm text-danger-text" title="Required" data-required={f}>*<span class="sr-only"> (required)</span></span>{/if}
 	<button class="icon-btn ml-auto size-6 shrink-0 {on ? 'text-link' : 'opacity-0 group-hover/pin:opacity-100 focus:opacity-100'}" aria-pressed={on} aria-label={on ? 'Unpin' : 'Pin to the top'} aria-describedby="{uid}-pin-{f}" title={`${on ? 'Unpin' : 'Pin'} ${fieldLabel(f)}`} onclick={() => pinField(f)}>{#if on}<PinOff size={12} />{:else}<Pin size={12} />{/if}</button>
 {/snippet}
 
@@ -1039,6 +1052,15 @@
 					{/if}
 				</section>
 
+				{#if shownFields.main.length}
+					<section class="order-1" aria-label="Fields">
+						<h2 class="mb-1 text-sm font-semibold">Fields</h2>
+						<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 rounded-md border border-line p-3">
+							{#each shownFields.main as f (f)}{@render detailField(f)}{/each}
+						</div>
+					</section>
+				{/if}
+
 				<div class="order-1">
 					<AttachmentList bind:this={att} itemId={iid} {sid} canWrite={canEdit} oninsert={insertAttachment} />
 				</div>
@@ -1137,6 +1159,11 @@
 						</button>
 					</h2>
 					{#if detailsOpen}
+						{#if missingRequired.length}
+							<p class="mx-3 mt-3 rounded-sm bg-warning-subtle px-2 py-1 text-sm text-warning-text" role="status" data-testid="required-missing">
+								Required for {it.type ?? 'this type'}: {missingRequired.map((f) => REQUIRABLE_LABELS[f]).join(', ')}
+							</p>
+						{/if}
 						<div class="border-t border-line px-3 pt-3">
 							<input class="input h-7 text-sm" type="search" aria-label="Find a field" placeholder="Find a field" bind:value={fieldQuery} onkeydown={(e) => e.key === 'Escape' && fieldQuery && (e.stopPropagation(), (fieldQuery = ''))} />
 						</div>
@@ -1148,7 +1175,7 @@
 						</div>
 					{/if}
 				</aside>
-				<CustomFieldsPanel {sid} item={it} {canEdit} hide={['start date']} />
+				<CustomFieldsPanel {sid} item={it} {canEdit} {members} hide={['start date']} />
 				<aside class="rounded-md border border-line" aria-label="Development">
 					<h2>
 						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={devOpen} onclick={() => (devOpen = !devOpen)}>

@@ -22,8 +22,8 @@ describe('item view field layout, pins and find', () => {
 		expect(r.rest).not.toContain('sprint');
 		expect(r.rest).not.toContain('due');
 		const f = arrangeFields({ available: all, layout: null, pinned: ['due'], query: 'DATE' });
-		expect(f).toEqual({ pinned: ['due'], rest: ['start'] });
-		expect(arrangeFields({ available: all.filter((x) => x !== 'parent'), layout: null, pinned: ['parent'], query: 'par' })).toEqual({ pinned: [], rest: [] });
+		expect(f).toEqual({ pinned: ['due'], rest: ['start'], main: [] });
+		expect(arrangeFields({ available: all.filter((x) => x !== 'parent'), layout: null, pinned: ['parent'], query: 'par' })).toEqual({ pinned: [], rest: [], main: [] });
 	});
 
 	it('pins are saved per person; toggling and moving', () => {
