@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseSmartCommits } from '../src/automation';
 import { decryptString, encryptString } from '../src/crypto';
 import { GitHub } from '../src/github';
 import { vapidSubject } from '../src/notify';
@@ -92,5 +93,14 @@ describe('no personal contact in the code (SA-14)', () => {
 		expect(vapidSubject({ ...env, VAPID_SUBJECT: 'mailto:ops@example.com' })).toBe('mailto:ops@example.com');
 		expect(vapidSubject({ ...env, VAPID_SUBJECT: undefined, APP_URL: 'https://board.example/' })).toBe('https://board.example');
 		expect(vapidSubject({ ...env, VAPID_SUBJECT: undefined, APP_URL: 'http://localhost:8787' })).toBe('mailto:admin@example.com');
+	});
+});
+
+describe('smart commits on a hostile commit message (SA-15)', () => {
+	it('a megabyte of repeated keys parses in a few milliseconds, and commands on the first line still work', () => {
+		const t = Date.now();
+		const out = parseSmartCommits('APP-7 #done\n' + 'APP-'.repeat(250_000) + 'x', 'APP');
+		expect(Date.now() - t).toBeLessThan(200);
+		expect(out).toEqual([{ key: 'APP-7', statusSlug: 'done' }]);
 	});
 });

@@ -48,11 +48,17 @@ export interface SmartCommit {
 	statusSlug?: string;
 }
 
+/** How much of a commit message smart commits read (CPU bound on hostile messages). */
+export const MAX_SMART_COMMIT_CHARS = 8000;
+export const MAX_SMART_COMMIT_LINE = 1000;
+
 /** Smart commit commands in a commit message for this space key. One entry per key mentioned with a command. */
 export function parseSmartCommits(message: string, spaceKey: string): SmartCommit[] {
 	const out: SmartCommit[] = [];
 	const keyRe = new RegExp(`\\b(${spaceKey}-(?:[A-Za-z0-9._-]+-)?\\d+)\\b`, 'gi');
-	for (const line of message.split('\n')) {
+	// The key pattern backtracks quadratically on long runs like "APP-APP-APP-...": a pushed commit message is
+	// untrusted, so only its start is read (smart commit commands sit in the first lines), each line capped too.
+	for (const line of message.slice(0, MAX_SMART_COMMIT_CHARS).split('\n').slice(0, 50).map((l) => l.slice(0, MAX_SMART_COMMIT_LINE))) {
 		const keys = [...line.matchAll(keyRe)].map((m) => m[1]!.toUpperCase());
 		if (!keys.length) continue;
 		const cmds = [...line.matchAll(/#([a-z][a-z0-9-]*)(?:\s+((?:(?!#[a-z]).)*))?/gi)];
