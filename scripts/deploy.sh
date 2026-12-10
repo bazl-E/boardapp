@@ -110,6 +110,12 @@ step "6/8 Production build"
 pnpm build
 [ -f app/build/index.html ] || fail "app/build/index.html is missing after the build."
 [ -f app/build/_headers ] || fail "app/build/_headers is missing: static pages would ship without security headers."
+# Link previews need the share image's full address (app/src/app.html has /og.png).
+node -e '
+	const fs = require("fs"); const f = "app/build/index.html";
+	const t = fs.readFileSync(f, "utf8"), u = t.replace("property=\"og:image\" content=\"/og.png\"", `property="og:image" content="${process.argv[1]}/og.png"`);
+	if (u === t) process.exit(1);
+	fs.writeFileSync(f, u);' "$APP_URL" || fail "could not set the full address of the share image in app/build/index.html."
 grep -qi 'http-equiv="content-security-policy"' app/build/index.html || fail "app/build/index.html has no CSP meta tag (csp option of sveltekit() in app/vite.config.ts)."
 DRY=$(mktemp -d)
 "${WRANGLER[@]}" deploy --dry-run --config "$CONFIG" --env "$ENV" --outdir "$DRY" >/dev/null
