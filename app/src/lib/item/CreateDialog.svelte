@@ -11,6 +11,7 @@
 	import { page } from '$app/state';
 	import { api } from '#lib/api.js';
 	import { fetchSpace, newRequestId, qk, replaceItem } from '#lib/queries.js';
+	import { createRepoId } from './createRepo';
 	import { ui } from '#lib/ui.svelte.js';
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import Modal from '#lib/ui/Modal.svelte';
@@ -64,6 +65,8 @@
 	let components = $state<string[]>([]);
 	let version = $state('');
 	let another = $state(false);
+	/** The repository picked in a space with several (empty: the parent's or the space default). */
+	let repoPick = $state('');
 	let saving = $state(false);
 	let error = $state('');
 	let parentError = $state('');
@@ -126,6 +129,7 @@
 			parentId = d.parentId ?? '';
 			statusId = d.statusId ?? '';
 			type = d.type ?? (d.parentId ? 'Subtask' : 'Task');
+			repoPick = '';
 			error = '';
 			parentError = '';
 			showAll = false;
@@ -160,6 +164,19 @@
 			return isSubtask ? i.type !== 'Epic' : true;
 		})
 	);
+	// Several repositories: the person picks where the issue is created (row in the dialog below).
+	const repoChoices = $derived(space.data?.repos ?? []);
+	const multiRepo = $derived(repoChoices.length > 1);
+	const parentRepo = $derived(parentId ? (items ?? []).find((i) => i.id === parentId)?.repo : null);
+	const repoForNew = $derived(space.data ? createRepoId(space.data, repoPick, parentRepo) : '');
+	let lastSid = '';
+	$effect(() => {
+		// Another space has other repositories: start again from its default.
+		if (sid !== lastSid) {
+			repoPick = '';
+			lastSid = sid;
+		}
+	});
 	const statuses = $derived(space.data?.statuses ?? []);
 	const defaultStatus = $derived(statuses.find((s) => s.category === 'todo') ?? statuses[0]);
 	const plainLabels = $derived((labelsQ.data?.labels ?? []).filter((l) => !isFieldLabel(l.name)));
@@ -306,7 +323,7 @@
 			let item = await api('POST /spaces/:sid/items', {
 				params: { sid },
 				body: {
-					repo: sp.config.defaultRepo || sp.repos[0]!.id,
+					repo: createRepoId(sp, repoPick, parentRepo) || sp.repos[0]!.id,
 					type,
 					title: title.trim(),
 					body: text,
@@ -411,6 +428,15 @@
 				</div>
 			</label>
 		</div>
+		{#if multiRepo}
+			<label class="max-w-96">
+				<span class="field-label">Repository</span>
+				<select class="input" value={repoForNew} onchange={(e) => (repoPick = e.currentTarget.value)}>
+					{#each repoChoices as r (r.id)}<option value={r.id}>{r.fullName}{r.id === space.data?.config.defaultRepo ? ' (default)' : ''}</option>{/each}
+				</select>
+				<span class="mt-0.5 block text-xs text-muted">The GitHub repository the new issue is created in. Its name is part of the key.</span>
+			</label>
+		{/if}
 		{#if !canWrite}
 			<p class="rounded-sm bg-warning-subtle p-2 text-sm text-warning-text">You can view this space but not add work to it.</p>
 		{/if}
