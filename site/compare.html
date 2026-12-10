@@ -16,7 +16,7 @@
   .c-hero h1 { font-size: clamp(32px, 3.8vw, 48px); max-width: 17em; }
   .c-hero .lead { max-width: 42em; }
   .sums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 34px 0 0; }
-  .sum { position: relative; text-align: left; font: inherit; color: var(--ink-2); background: var(--white); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px 15px; cursor: pointer; transition: border-color 200ms ease, box-shadow 220ms ease, transform 220ms var(--ease-out); }
+  .sum { position: relative; display: flex; flex-direction: column; justify-content: flex-start; text-align: left; font: inherit; color: var(--ink-2); background: var(--white); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px 15px; cursor: pointer; transition: border-color 200ms ease, box-shadow 220ms ease, transform 220ms var(--ease-out); }
   .sum:hover { border-color: var(--rule-2); transform: translateY(-2px); }
   .sum[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
   .sum b { display: block; color: var(--ink); font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
