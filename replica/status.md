@@ -215,3 +215,26 @@ Verified after the fixes (a3bdcbc and dae13cf on main): typecheck 0 errors; unit
 
 Verified after the repository fixes (00fecf4): typecheck 0 errors; unit tests 214 shared, 270 app, 390 worker;
 Playwright 263 passed, 0 failed, 125 visual skipped.
+
+## Wave 5: the live Jira recon (2026-12-10)
+
+Source: a second recon of Jira (198 features) in /Users/bazie/Downloads/Books/screen_shot/replica, checked row by row
+against the code in replica/live-recon-gap.md. Before wave 5: 86 done. Built in wave 5: the 101 partly or not built rows
+plus the 5 the owner approved after discussion (item popup layout, work log and time tracking, bulk merge, onboarding
+cards); with field history for Project fields and a motion pass on top. Skipped: 6 (restrict to roles, Atlassian AI,
+integrations, brand assets, paid space archive, and the cross-space fields table by owner decision). Open questions: none.
+
+Built in parallel worktrees by batch (reports in replica/wave5/): A board, B item view, C editor and create dialog,
+D list, backlog, sprints and bulk, E navigation, search, filters and motion, F settings, workflow diagram and Summary,
+G work log, popup layout, field history, H bulk merge and onboarding, then motion and polish.
+
+Known limits (details in the batch reports): insert between cards only without swimlanes; History shows Project field
+changes made through the app or MCP, not edits on github.com; the list cannot show watchers, votes or link counts
+(one extra GitHub call per row); Worked on covers assigned or created items; advanced filter rules on custom fields
+always combine with AND; work item print and export is Markdown, CSV and JSON; changes made directly on github.com do
+not notify anyone.
+
+Verified on main (008149a): typecheck 0 errors; unit tests 286 shared, 476 app, 449 worker; Playwright 393 passed,
+0 failed, 125 visual screenshot tests skipped by default. Checked on real GitHub (sandbox): repositories linking and
+moving items between repos, Summary tab, work log and time fields. The other wave 5 features were tested against the
+mock API only.
