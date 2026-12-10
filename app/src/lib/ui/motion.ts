@@ -21,12 +21,16 @@ export const MOTION_MS = { fast: 120, base: 180, slow: 260 } as const;
 export const INPUT_WINDOW_MS = 600;
 
 let lastInput = Number.NEGATIVE_INFINITY;
+let lastKind: 'pointer' | 'key' | null = null;
 let listening = false;
 
 function listen(): void {
 	if (listening || typeof window === 'undefined') return;
 	listening = true;
-	const note = () => (lastInput = performance.now());
+	const note = (e: Event) => {
+		lastInput = performance.now();
+		lastKind = e.type === 'keydown' ? 'key' : 'pointer';
+	};
 	try {
 		for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, note, { capture: true, passive: true });
 	} catch {
@@ -36,13 +40,20 @@ function listen(): void {
 listen();
 
 /** Marks "the person just did something" (tests, and code paths that change state without a press). */
-export function noteInput(at = typeof performance === 'undefined' ? 0 : performance.now()): void {
+export function noteInput(at = typeof performance === 'undefined' ? 0 : performance.now(), kind: 'pointer' | 'key' = 'pointer'): void {
 	lastInput = at;
+	lastKind = kind;
+}
+
+/** The last input was a key press (keyboard-driven actions, like j and k between items, stay instant). */
+export function lastInputWasKey(): boolean {
+	return lastKind === 'key';
 }
 
 /** Drops the last input (a new page opened): what settles while its data loads does not animate. */
 export function forgetInput(): void {
 	lastInput = Number.NEGATIVE_INFINITY;
+	lastKind = null;
 }
 
 export function reducedMotion(): boolean {
@@ -138,6 +149,31 @@ export function flipMs(ms: number = MOTION_MS.base): number {
 export function fromLeft(_node: Element, p: { duration?: number } = {}): TransitionConfig {
 	const duration = motionMs(p.duration ?? MOTION_MS.slow, false);
 	return duration ? { duration, easing: cubicOut, css: (_t, u) => `transform:translateX(${-100 * u}%);` } : { duration: 0 };
+}
+
+/**
+ * A side panel from the right edge (the item panel): in from the edge, out the same way. Gated, so a panel that is
+ * open when a page loads (a shared link) is simply there; opening or closing it with a click slides.
+ */
+export function fromRight(_node: Element, p: { duration?: number; gated?: boolean; off?: () => boolean } = {}): TransitionConfig {
+	const duration = p.off?.() ? 0 : motionMs(p.duration ?? MOTION_MS.slow, p.gated ?? true);
+	return duration ? { duration, easing: cubicOut, css: (_t, u) => `transform:translateX(${100 * u}%);` } : { duration: 0 };
+}
+
+/**
+ * Fades in the new content of a panel whose content was swapped (another item opened in the same panel). The old
+ * content is gone at once (no two copies on screen or in the accessibility tree), only the new one fades in, with
+ * Web Animations on `opacity`. Returns the number of elements it animated (0 when motion is off).
+ */
+export function fadeInChildren(host: Element, ms: number, skip = '[role="separator"]'): number {
+	if (!ms || typeof (host as HTMLElement).animate !== 'function') return 0;
+	let n = 0;
+	for (const el of host.children) {
+		if (el.matches(skip)) continue;
+		(el as HTMLElement).animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'cubic-bezier(0,0,.2,1)' });
+		n++;
+	}
+	return n;
 }
 
 /** A plain fade that is not gated (backdrops). */

@@ -9,6 +9,7 @@
 	import { ui } from '#lib/ui.svelte.js';
 	import { clampWidth, keyResize, loadWidth, PANEL_MIN, panelWidthKey } from './panelWidth';
 	import { layout, loadItemLayout } from './layout.svelte';
+	import { fadeInChildren, fromRight, lastInputWasKey, motionMs, MOTION_MS } from '#lib/ui/motion.js';
 
 	let { sid, item, onclose }: { sid: string; item: Item | undefined; onclose: () => void } = $props();
 
@@ -99,6 +100,35 @@
 		}
 	}
 	const label = $derived(item ? `${item.key} details` : 'Work item');
+
+	/*
+	 * Motion (replica/wave5/polish.md). The side panel slides in from the right edge and out the same way after a
+	 * click (gated: a panel open when the page loads is simply there). Switching layouts swaps at once. While it
+	 * slides out it is inert and loses its test id and label, so the page behaves as if it closed at once. The
+	 * centered dialog fades its backdrop and scales in (motion-backdrop, motion-modal) and closes at once.
+	 * Opening another item in an open panel fades the new content in (pointer only: j and k stay instant).
+	 */
+	let switchedAt = Number.NEGATIVE_INFINITY;
+	let prevModal: boolean | undefined;
+	$effect.pre(() => {
+		if (prevModal !== undefined && prevModal !== modal) switchedAt = performance.now();
+		prevModal = modal;
+	});
+	const offOnSwitch = () => performance.now() - switchedAt < 100;
+	function leaving(e: Event) {
+		const el = e.currentTarget as HTMLElement;
+		el.removeAttribute('data-testid');
+		el.removeAttribute('aria-label');
+		el.setAttribute('aria-hidden', 'true');
+		el.inert = true;
+	}
+	let shownId: number | string | undefined;
+	$effect(() => {
+		const id = item?.id;
+		const host = modal ? box : aside;
+		if (shownId !== undefined && id !== undefined && id !== shownId && host && !lastInputWasKey()) fadeInChildren(host, motionMs(MOTION_MS.fast));
+		shownId = id;
+	});
 </script>
 
 <svelte:window onkeydown={onKey} bind:innerWidth={vw} />
@@ -143,6 +173,8 @@
 		aria-label={label}
 		data-testid="item-panel"
 		data-layout="panel"
+		transition:fromRight|global={{ off: offOnSwitch }}
+		onoutrostart={leaving}
 	>
 		{#if desktop}
 			<!-- A focusable separator with a value is the ARIA window splitter pattern (interactive), which Svelte does not know. -->
