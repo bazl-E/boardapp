@@ -74,4 +74,70 @@ Not touched here (app/src/lib/item/ItemView.svelte, ItemPanel.svelte and the ite
 
 ## Row status
 
-(filled in at the end, below)
+| # | Status | Notes |
+| --- | --- | --- |
+| 1 | done | `.sidebar-motion` (app.css). Width is a layout property; it is the one honest way to make the main area follow the sidebar each frame (a transform would leave a gap or overlap). The "Spaces" heading folds, labels and starred filters fade (120 ms); icons were re-padded (`px-2.5`) so they sit at the same x in both widths. |
+| 2 | done | `fold` axis x on both the open column and the strip; both run at once and reverse mid-way. Cards inside never reflow (the column keeps its width; clip-path plus a negative margin do the folding). |
+| 3 | done | lane body `transition:fold`; lane chevron rotates. |
+| 4 | done | the section body (goal, rows, empty note, Create) is one `[data-section-body]` block that folds; chevron rotates. |
+| 5 | done | |
+| 6 | done | aside `fold` axis auto (x beside the backlog, y when stacked on phones); Epics and Versions sections fold. |
+| 7 | done | |
+| 8 | done | Insights wrapped in a `fold` axis auto block; Standup panel folds. |
+| 9 | done | the row's cell content folds (a table row has no animatable height). |
+| 10 | done | list groups did not fold before, so this adds a fold button on each group header (session only, not saved; owner: say if it should be remembered like board lanes). Rows fade (120 ms); `animate:flip` slides rows when sorting or ranking. |
+| 11 | done | |
+| 12 | done | (lib/item/CustomFieldsPanel.svelte is a disclosure inside the item view, not ItemView or ItemPanel themselves.) |
+| 13 | done | `.chev` (app.css) on board lanes, backlog sections, completed sprints, releases, card sub-tasks, list groups. |
+| 14 | done | progressive: Chrome 131+ animates, other browsers stay instant. |
+| 15 | partly | Board and backlog keep their existing `animate:flip` and `flipDurationMs` (drag lists, unchanged). List rows gained `animate:flip` and a fade. Board cards and backlog rows that are created do not fade in: their wrappers are svelte-dnd-action items, and an enter transition there fights the library's own DOM handling during drags; left as is on purpose. |
+| 16 | done | `transition:rise` (translateY 50 percent, opacity, scale .97), not gated, off with reduced motion. |
+| 17 | done | |
+| 18 | done | `transition:rise` plus `animate:flip` for the rest of the stack. |
+| 19 | done | `tabInk` action: space tabs, For you tabs, Filter popover tabs. |
+| 20 | done | `.meter` on the listed fills; CompleteSprintDialog's `transition-all` replaced by it. |
+| 21 | partly | Reports bar chart (BarChart.svelte): rect `x` and `width` transition (CSS geometry properties, Chromium and Firefox) and the total label follows with a transform. Donut, burndown, time chart and list chart paths are not animated: interpolating an SVG path `d` needs JS per frame, and these are data the person is reading, so they redraw instantly. |
+| 22 | done | `.reveal` on card quick actions, column Create, list column menu and title pencil, attachment actions, web link remove. ItemView's own hover actions are listed for later. |
+| 23 | done | backlog inline create, list group create, board composer fade in (gated). |
+| 24 | done | |
+| 25 | done | (before this pass) |
+| 26 | done | |
+
+Also fixed while sweeping: the notification bell's "only unread" switch animated `left` with `transition-all`; it now
+moves its knob with a transform. The filter bar's avatar buttons used `transition-all`; now `transition-transform`.
+
+## How it works
+
+- `app/src/lib/ui/motion.ts`: `fold` (height or width fold), `fadeQuick`, `rise` (toasts, bulk bar), `fromLeft` and
+  `fadeAlways` (phone drawer), `tabInk` (sliding tab underline), `motionMs` and `pickDuration` (reduced motion and the
+  input gate), `noteInput` and `forgetInput`.
+- The input gate: a capture listener on `pointerdown` and `keydown` records the last input; gated motion only runs
+  within 600 ms of it. `Root.svelte` forgets the input when the path changes (before and after navigation), so a page
+  that opens, and whatever its data load or saved folds change, never animates.
+- Svelte marks outroing elements inert, so a folding block cannot be clicked. Note for test writers: Playwright still
+  finds an outroing element by role for up to 260 ms, so a locator that matches both the old and the new state (for
+  example a regex that matches both "To Do ," and "To Do, collapsed") can see two elements during a fold; wait for
+  the end state (`toHaveCount`) or use a locator that only matches one state.
+
+## Tests
+
+- app/test/motion.test.ts (unit): `pickDuration` (reduced motion, the input window, no input yet), `motionMs` with
+  `noteInput` and `forgetInput` and a reduced-motion `matchMedia`, the token durations, `inkBox` (plain, scrolled and
+  bordered tab lists).
+- e2e/motion.spec.ts: with reduced motion, the sidebar collapses and expands to its exact widths at once with no
+  running animation, a board column folds to a strip and back, and a backlog section folds and unfolds, all checked
+  without waiting; without reduced motion, the sidebar has a 150 to 300 ms `width` transition (computed style) and
+  ends at the right widths, a column fold and a backlog fold start Web Animations on the next frame, a second click
+  reverses the column fold, and a backlog that just loaded has nothing running.
+
+## For the owner to decide
+
+- List group folds are new and not remembered between visits. Remember them per person (localStorage) like board
+  lanes?
+- Created board cards and backlog rows appear without a fade (row 15); this needs care with the drag library.
+
+## Verification
+
+- `pnpm -r typecheck`: 0 errors. `pnpm test`: shared 268, app 460, worker 431, all pass.
+- `npx playwright test e2e/motion.spec.ts`: 6 passed. Whole suite once: 374 passed, 0 failed, 125 skipped (the
+  visual screenshot specs, which only run with VISUAL=1). No existing spec needed changes.
