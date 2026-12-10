@@ -1,10 +1,10 @@
 import { DOCS } from '../gql-docs';
 import type { Component, Version } from '@boardapp/shared/domain';
 import { gh, itemsHint, mapLimit } from '../ctx';
-import { forbidden, invalid, notFound } from '../errors';
+import { forbidden, HttpError, invalid, notFound } from '../errors';
 import { GitHubError, type GitHub } from '../github';
 import { implement } from '../routes';
-import { fetchItem, getSpaceRow, loadSpace, permissionOf, requireIssue, requireProjectItem, toRepo, type GhRepo, type RepoRow } from '../space';
+import { fetchItem, getSpaceRow, loadSpace, permissionOf, requireIssue, requireProjectItem, toRepo, type GhRepo, type RepoRow, type SpaceCtx } from '../space';
 import { updateConfig } from './spaces';
 
 const enc = encodeURIComponent;
@@ -220,6 +220,26 @@ implement('DELETE /items/:iid', async (c, { params, query, session }) => {
 	return null;
 });
 
+/**
+ * The moved issue as an item of this space. GitHub keeps a transferred issue in user and organization Projects, but
+ * attaches the item to the new issue a moment after the transfer (seen on real GitHub: the first read said "not in
+ * the space" for a move that worked). Read again a few times, then add it to the Project as a last resort
+ * (addProjectV2ItemById returns the existing item when there is one).
+ */
+async function movedItem(s: SpaceCtx, iid: string, waits = [400, 800, 1600]) {
+	for (let i = 0; ; i++) {
+		try {
+			return await fetchItem(s, iid);
+		} catch (e) {
+			if (!(e instanceof HttpError && e.status === 404)) throw e;
+			if (i >= waits.length) break;
+			await new Promise((r) => setTimeout(r, waits[i]));
+		}
+	}
+	await s.github.graphql(DOCS.AddToProject, { pid: s.project.id, cid: iid });
+	return fetchItem(s, iid);
+}
+
 implement('POST /items/:iid/transfer', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, body.sid, [params.iid]);
 	requireIssue(s, params.iid);
@@ -229,7 +249,7 @@ implement('POST /items/:iid/transfer', async (c, { params, body, session }) => {
 		{ id: params.iid, repo: body.repoId }
 	);
 	const newId = d.transferIssue.issue.id;
-	const item = await fetchItem(s, newId);
+	const item = await movedItem(s, newId);
 	itemsHint(c, s.row.id, session, [...new Set([params.iid, newId])]);
 	return item;
 });
