@@ -25,6 +25,71 @@ export interface BoardFilter {
 	resolutions?: ResolutionFilter[];
 	watching?: boolean; // true = only items the viewer watches
 	points?: PointsFilter;
+	/** Advanced tab rules on GitHub Project custom fields (`Item.custom`), AND'ed. */
+	fieldRules?: FieldRule[];
+}
+
+/**
+ * A rule on a custom field value. `field` is the Project field id; `value` is text, a number, a
+ * YYYY-MM-DD date or a single-select option id, depending on the field.
+ */
+export interface FieldRule {
+	field: string;
+	op: RuleOp;
+	value?: string;
+}
+export type RuleOp = 'is' | 'isNot' | 'contains' | 'notContains' | 'before' | 'after' | 'gt' | 'lt' | 'empty' | 'notEmpty';
+export const RULE_OPS: RuleOp[] = ['is', 'isNot', 'contains', 'notContains', 'before', 'after', 'gt', 'lt', 'empty', 'notEmpty'];
+/** Operators that take no value. */
+export const valueless = (op: RuleOp) => op === 'empty' || op === 'notEmpty';
+
+/** Does a custom field value pass a rule. Empty values pass only `empty`, `notEmpty` fails them, and `isNot` / `notContains` keep them. */
+export function ruleMatches(raw: string | number | undefined | null, r: FieldRule): boolean {
+	const has = raw !== undefined && raw !== null && String(raw).trim() !== '';
+	if (r.op === 'empty') return !has;
+	if (r.op === 'notEmpty') return has;
+	const v = (r.value ?? '').trim();
+	const s = has ? String(raw) : '';
+	switch (r.op) {
+		case 'is':
+			return has && lc(s) === lc(v);
+		case 'isNot':
+			return !has || lc(s) !== lc(v);
+		case 'contains':
+			return has && lc(s).includes(lc(v));
+		case 'notContains':
+			return !has || !lc(s).includes(lc(v));
+		case 'before':
+			return has && s.slice(0, 10) < v;
+		case 'after':
+			return has && s.slice(0, 10) > v;
+		case 'gt':
+		case 'lt': {
+			const a = Number(raw);
+			const b = Number(v);
+			if (!has || v === '' || Number.isNaN(a) || Number.isNaN(b)) return false;
+			return r.op === 'gt' ? a > b : a < b;
+		}
+	}
+	return false;
+}
+
+/** URL form of a rule: `field~op~value` (each part URI-encoded). */
+export function encodeRule(r: FieldRule): string {
+	return [r.field, r.op, r.value ?? ''].map((x) => encodeURIComponent(x).replace(/~/g, '%7E')).join('~');
+}
+export function decodeRule(s: string): FieldRule | null {
+	const parts = s.split('~');
+	if (parts.length < 2 || parts.length > 3) return null;
+	let field: string, op: string, value: string;
+	try {
+		[field, op, value] = [decodeURIComponent(parts[0]!), decodeURIComponent(parts[1]!), decodeURIComponent(parts[2] ?? '')];
+	} catch {
+		return null;
+	}
+	if (!field || !(RULE_OPS as string[]).includes(op)) return null;
+	const rop = op as RuleOp;
+	return valueless(rop) ? { field, op: rop } : { field, op: rop, value };
 }
 export type DueFilter = 'overdue' | 'thisWeek' | 'none';
 /** 'today', 'last7', 'last30', or a custom range 'YYYY-MM-DD..YYYY-MM-DD' (either end may be empty). */
@@ -142,7 +207,8 @@ export function isFilterEmpty(f: BoardFilter): boolean {
 		!f.updated &&
 		!nonEmpty(f.resolutions) &&
 		!f.watching &&
-		!f.points
+		!f.points &&
+		!nonEmpty(f.fieldRules)
 	);
 }
 
@@ -168,8 +234,10 @@ export function makeItemFilter(f: BoardFilter, ctx: FilterContext = {}): (item: 
 	const updated = f.updated ? dateFilterTest(f.updated, now, today) : null;
 	const resolutions = nonEmpty(f.resolutions) ? new Set(f.resolutions) : null;
 	const points = f.points ? parsePoints(f.points) : null;
+	const rules = nonEmpty(f.fieldRules) ? f.fieldRules : null;
 
 	return (item) => {
+		if (rules && !rules.every((r) => ruleMatches(item.custom?.[r.field], r))) return false;
 		if (text && !item.title.toLowerCase().includes(text) && !item.key.toLowerCase().includes(text)) return false;
 		if (assignees) {
 			const ok =

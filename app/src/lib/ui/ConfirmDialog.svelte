@@ -15,11 +15,11 @@
 	}}
 >
 	<AlertDialog.Portal>
-		<AlertDialog.Overlay class="bg-overlay fixed inset-0" style="z-index: calc(var(--ba-z-modal) + 5)" />
+		<AlertDialog.Overlay class="motion-backdrop bg-overlay fixed inset-0" style="z-index: calc(var(--ba-z-modal) + 5)" />
 		<AlertDialog.Content
 			data-testid="confirm-dialog"
 			interactOutsideBehavior="close"
-			class="fixed top-[20vh] left-1/2 w-[calc(100%-32px)] max-w-md -translate-x-1/2 rounded-lg bg-raised shadow-overlay outline-none"
+			class="motion-modal fixed top-[20vh] left-1/2 w-[calc(100%-32px)] max-w-md -translate-x-1/2 rounded-lg bg-raised shadow-overlay outline-none"
 			style="z-index: calc(var(--ba-z-modal) + 6)"
 			onOpenAutoFocus={(e) => {
 				e.preventDefault();

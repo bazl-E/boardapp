@@ -6,12 +6,20 @@
 <script lang="ts">
 	import type { Item, SpaceDetail, User } from '@boardapp/shared';
 	import { toggleIn, type UrlFilter } from '#lib/filterUrl.js';
-	import { facets } from './apply';
+	import { countOf, facets, valueCounts, type CountFacet } from './apply';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { api } from '#lib/api.js';
 	import {
 		ALL_FIELDS,
 		COND_FIELDS,
 		FIELD_LABEL,
+		OP_LABEL,
+		TYPED_FIELDS,
+		TYPED_LABEL,
 		conditionsToFilter,
+		isCustomCond,
+		opsFor,
+		valueKind,
 		facetsToQuery,
 		fieldActive,
 		filterToConditions,
@@ -19,8 +27,10 @@
 		moveField,
 		orderedFields,
 		saveFieldPrefs,
+		type AnyCondField,
 		type CondField,
 		type Condition,
+		type ValueKind,
 		type FieldId,
 		type FieldPrefs
 	} from './fields';
@@ -46,6 +56,9 @@
 
 	const patch = (p: Partial<UrlFilter>) => set({ ...f, ...p });
 	const fx = $derived(facets(items, allItems));
+	// Row 20: how many items in this view each value matches on its own.
+	const counts = $derived(valueCounts(items, ui.me?.user.login));
+	const n = (facet: CountFacet, v: string) => countOf(counts, facet, v);
 	const TYPES = ['Epic', 'Story', 'Task', 'Bug', 'Subtask'];
 
 	let open = $state(false);
@@ -117,8 +130,26 @@
 		return options(field).find((o) => o.id === v)?.name ?? v;
 	}
 	const COND_LABEL: Record<CondField, string> = { ...FIELD_LABEL, parent: 'Parent' } as Record<CondField, string>;
+	// GitHub Project fields the space did not create (text, number, date, single select); iterations are left out.
+	const customQ = createQuery(() => ({
+		queryKey: ['custom-fields', space.id],
+		queryFn: () => api('GET /spaces/:sid/custom-fields', { params: { sid: space.id } }),
+		staleTime: 300_000,
+		enabled: open && tab === 'advanced'
+	}));
+	const customFields = $derived((customQ.data?.fields ?? []).filter((x) => x.dataType !== 'ITERATION'));
+	const customOf = (field: AnyCondField) => (isCustomCond(field) ? customFields.find((x) => x.id === field.slice(3)) : undefined);
+	const kindOf = (field: AnyCondField): ValueKind => valueKind(field, customOf(field)?.dataType);
+	function condOptions(field: AnyCondField): { id: string; name: string }[] {
+		if (isCustomCond(field)) return (customOf(field)?.options ?? []).map((o) => ({ id: o.id, name: o.name }));
+		return (COND_FIELDS as string[]).includes(field) ? options(field as CondField) : [];
+	}
+	function onFieldChange(c: Condition) {
+		c.value = '';
+		c.op = opsFor(c.field, kindOf(c.field))[0]!;
+	}
 	function applyAdvanced() {
-		const next = conditionsToFilter(conds, join, (fl) => options(fl).map((o) => o.id), display);
+		const next = conditionsToFilter(conds, join, (fl) => options(fl).map((o) => o.id), display, kindOf);
 		const keep: UrlFilter = { text: f.text, custom: f.custom, recentlyUpdated: f.recentlyUpdated };
 		set({ ...keep, ...next });
 	}
@@ -151,12 +182,16 @@
 <svelte:document onclick={onDoc} onkeydown={onKey} />
 
 {#snippet head(text: string)}<div class="px-3 pt-2 text-xs font-semibold text-muted">{text}</div>{/snippet}
-{#snippet check(checked: boolean, label: string, onclick: () => void, icon?: import('svelte').Snippet)}
+{#snippet tally(c: number | undefined)}
+	{#if c !== undefined}<span class="ml-auto shrink-0 pl-2 text-xs text-muted tabular-nums" data-count aria-hidden="true" title={`${c} matching ${c === 1 ? 'item' : 'items'}`}>{c}</span>{/if}
+{/snippet}
+{#snippet check(checked: boolean, label: string, onclick: () => void, icon?: import('svelte').Snippet, c?: number)}
 	{#if !needle || label.toLowerCase().includes(needle.toLowerCase())}
 		<label class="menu-item cursor-pointer">
 			<input type="checkbox" {checked} onchange={onclick} />
 			{#if icon}{@render icon()}{/if}
 			<span class="truncate">{label}</span>
+			{@render tally(c)}
 		</label>
 	{/if}
 {/snippet}
@@ -165,6 +200,7 @@
 		<label class="menu-item cursor-pointer">
 			<input type="checkbox" checked={on} onchange={toggle} aria-label={u.name ?? u.login} />
 			<Avatar user={u} size={18} /><span class="truncate">{u.name ?? u.login}</span>
+			{@render tally(n('assignees', u.login))}
 		</label>
 	{/if}
 {/snippet}
@@ -173,25 +209,25 @@
 		{#if title}{@render head('Work type')}{/if}
 		{#each TYPES as ty (ty)}
 			{#snippet ic()}<TypeIcon type={ty} label={false} />{/snippet}
-			{@render check(f.types?.includes(ty) ?? false, ty, () => patch({ types: toggleIn(f.types, ty) }), ic)}
+			{@render check(f.types?.includes(ty) ?? false, ty, () => patch({ types: toggleIn(f.types, ty) }), ic, n('types', ty))}
 		{/each}
 	{:else if id === 'priority'}
 		{#if title}{@render head('Priority')}{/if}
 		{#each space.priorities as p (p.id)}
 			{#snippet ic()}<PriorityIcon priority={p} all={space.priorities} />{/snippet}
-			{@render check(f.priorities?.includes(p.id) ?? false, p.name, () => patch({ priorities: toggleIn(f.priorities, p.id) }), ic)}
+			{@render check(f.priorities?.includes(p.id) ?? false, p.name, () => patch({ priorities: toggleIn(f.priorities, p.id) }), ic, n('priorities', p.id))}
 		{/each}
-		{@render check(f.priorities?.includes('none') ?? false, 'No priority', () => patch({ priorities: toggleIn(f.priorities, 'none') }))}
+		{@render check(f.priorities?.includes('none') ?? false, 'No priority', () => patch({ priorities: toggleIn(f.priorities, 'none') }), undefined, n('priorities', 'none'))}
 	{:else if id === 'status'}
 		{#if title}{@render head('Status')}{/if}
 		{#each space.statuses as s (s.id)}
-			{@render check(f.statuses?.includes(s.id) ?? false, s.name, () => patch({ statuses: toggleIn(f.statuses, s.id) }))}
+			{@render check(f.statuses?.includes(s.id) ?? false, s.name, () => patch({ statuses: toggleIn(f.statuses, s.id) }), undefined, n('statuses', s.id))}
 		{/each}
 	{:else if id === 'assignee'}
 		{#if title}{@render head('Assignee')}{/if}
-		{@render check(f.assignees?.includes('me') ?? false, 'Me', () => patch({ assignees: toggleIn(f.assignees, 'me') }))}
+		{@render check(f.assignees?.includes('me') ?? false, 'Me', () => patch({ assignees: toggleIn(f.assignees, 'me') }), undefined, n('assignees', 'me'))}
 		{#each fx.people as u (u.login)}{@render person(u, f.assignees?.includes(u.login) ?? false, () => patch({ assignees: toggleIn(f.assignees, u.login) }))}{/each}
-		{@render check(f.assignees?.includes('unassigned') ?? false, 'Unassigned', () => patch({ assignees: toggleIn(f.assignees, 'unassigned') }))}
+		{@render check(f.assignees?.includes('unassigned') ?? false, 'Unassigned', () => patch({ assignees: toggleIn(f.assignees, 'unassigned') }), undefined, n('assignees', 'unassigned'))}
 	{:else if id === 'labels'}
 		{#if fx.labels.length}
 			{#if title}{@render head('Label')}{/if}
@@ -201,6 +237,7 @@
 					<label class="menu-item cursor-pointer">
 						<input type="checkbox" checked={f.labels?.includes(l.name) ?? false} onchange={() => patch({ labels: toggleIn(f.labels, l.name) })} aria-label={l.name} />
 						{@render ic()}
+						{@render tally(n('labels', l.name))}
 					</label>
 				{/if}
 			{/each}
@@ -209,37 +246,37 @@
 		{#if fx.epics.length}
 			{#if title}{@render head('Epic')}{/if}
 			{#each fx.epics as e (e.id)}
-				{@render check(f.parents?.includes(e.id) ?? false, `${e.key} ${e.title}`, () => patch({ parents: toggleIn(f.parents, e.id) }))}
+				{@render check(f.parents?.includes(e.id) ?? false, `${e.key} ${e.title}`, () => patch({ parents: toggleIn(f.parents, e.id) }), undefined, n('parents', e.id))}
 			{/each}
-			{@render check(f.parents?.includes('none') ?? false, 'No epic', () => patch({ parents: toggleIn(f.parents, 'none') }))}
+			{@render check(f.parents?.includes('none') ?? false, 'No epic', () => patch({ parents: toggleIn(f.parents, 'none') }), undefined, n('parents', 'none'))}
 		{:else if !title}<p class="px-3 py-2 text-sm text-muted">No epics in this space.</p>{/if}
 	{:else if id === 'component'}
 		{#if fx.components.length}
 			{#if title}{@render head('Component')}{/if}
 			{#each fx.components as c (c)}
-				{@render check(f.components?.includes(c) ?? false, c, () => patch({ components: toggleIn(f.components, c) }))}
+				{@render check(f.components?.includes(c) ?? false, c, () => patch({ components: toggleIn(f.components, c) }), undefined, n('components', c))}
 			{/each}
 		{:else if !title}<p class="px-3 py-2 text-sm text-muted">No components yet.</p>{/if}
 	{:else if id === 'version'}
 		{#if fx.versions.length}
 			{#if title}{@render head('Version')}{/if}
 			{#each fx.versions as v (v)}
-				{@render check(f.versions?.includes(v) ?? false, v, () => patch({ versions: toggleIn(f.versions, v) }))}
+				{@render check(f.versions?.includes(v) ?? false, v, () => patch({ versions: toggleIn(f.versions, v) }), undefined, n('versions', v))}
 			{/each}
-			{@render check(f.versions?.includes('none') ?? false, 'No version', () => patch({ versions: toggleIn(f.versions, 'none') }))}
+			{@render check(f.versions?.includes('none') ?? false, 'No version', () => patch({ versions: toggleIn(f.versions, 'none') }), undefined, n('versions', 'none'))}
 		{:else if !title}<p class="px-3 py-2 text-sm text-muted">No versions yet.</p>{/if}
 	{:else if id === 'sprint'}
 		{#if showSprints || !title}
 			{#if title}{@render head('Sprint')}{/if}
 			{#each sprintsOpen as s (s.id)}
-				{@render check(f.sprints?.includes(s.id) ?? false, s.title, () => patch({ sprints: toggleIn(f.sprints, s.id) }))}
+				{@render check(f.sprints?.includes(s.id) ?? false, s.title, () => patch({ sprints: toggleIn(f.sprints, s.id) }), undefined, n('sprints', s.id))}
 			{/each}
-			{@render check(f.sprints?.includes('none') ?? false, 'Backlog', () => patch({ sprints: toggleIn(f.sprints, 'none') }))}
+			{@render check(f.sprints?.includes('none') ?? false, 'Backlog', () => patch({ sprints: toggleIn(f.sprints, 'none') }), undefined, n('sprints', 'none'))}
 		{/if}
 	{:else if id === 'flagged'}
 		{#if title}{@render head('Flagged')}{/if}
-		{@render check(f.flagged === true, 'Only flagged', () => patch({ flagged: f.flagged === true ? undefined : true }))}
-		{@render check(f.flagged === false, 'Not flagged', () => patch({ flagged: f.flagged === false ? undefined : false }))}
+		{@render check(f.flagged === true, 'Only flagged', () => patch({ flagged: f.flagged === true ? undefined : true }), undefined, n('flagged', 'true'))}
+		{@render check(f.flagged === false, 'Not flagged', () => patch({ flagged: f.flagged === false ? undefined : false }), undefined, n('flagged', 'false'))}
 	{:else if id === 'due'}
 		{#if title}{@render head('Due date')}{/if}
 		{@render check(f.due?.includes('overdue') ?? false, 'Overdue', () => patch({ due: toggleIn(f.due, 'overdue') as UrlFilter['due'] }))}
@@ -255,7 +292,7 @@
 		<ListFilter size={14} /> Filter{count ? ` (${count})` : ''}
 	</button>
 	{#if open}
-		<div role="dialog" aria-label="Filter" class="z-dropdown absolute top-full left-0 mt-1 flex w-[min(560px,calc(100vw-24px))] flex-col rounded-md border border-line bg-raised shadow-overlay">
+		<div role="dialog" aria-label="Filter" class="motion-pop z-dropdown absolute top-full left-0 mt-1 flex w-[min(560px,calc(100vw-24px))] flex-col rounded-md border border-line bg-raised shadow-overlay">
 			<div class="flex gap-1 border-b border-line px-2 pt-2" role="tablist" aria-label="Filter mode">
 				{#each TABS as [id, label] (id)}
 					<button role="tab" aria-selected={tab === id} class="-mb-px border-b-2 px-3 py-1.5 text-sm {tab === id ? 'border-accent font-semibold text-link' : 'border-transparent text-muted hover:text-fg'}" onclick={() => switchTab(id)}>{label}</button>
@@ -291,7 +328,7 @@
 									<button class="icon-btn size-6 {prefs.pinned.includes(id) ? 'text-link' : 'text-muted opacity-60 group-hover:opacity-100'}" aria-label={`${prefs.pinned.includes(id) ? 'Unpin' : 'Pin'} ${FIELD_LABEL[id]}`} aria-pressed={prefs.pinned.includes(id)} onclick={() => togglePin(id)}><Pin size={12} /></button>
 									<button class="icon-btn size-6 text-muted" aria-label={`${FIELD_LABEL[id]} field actions`} aria-expanded={rowMenu === id} onclick={() => (rowMenu = rowMenu === id ? null : id)}><Ellipsis size={12} /></button>
 									{#if rowMenu === id}
-										<div role="menu" class="absolute top-full right-0 z-10 w-36 rounded-md border border-line bg-raised py-1 shadow-overlay">
+										<div role="menu" class="motion-pop absolute top-full right-0 z-10 w-36 rounded-md border border-line bg-raised py-1 shadow-overlay">
 											<button role="menuitem" class="menu-item w-full text-danger-text" onclick={() => removeField(id)}>Remove field</button>
 										</div>
 									{/if}
@@ -301,7 +338,7 @@
 						<div class="relative mt-auto border-t border-line px-2 pt-1">
 							<button class="btn btn-subtle btn-sm w-full justify-start" aria-expanded={adding} onclick={() => (adding = !adding)} disabled={!addable.length}><Plus size={14} /> Add field</button>
 							{#if adding}
-								<div role="menu" aria-label="Add field" class="absolute bottom-full left-2 z-10 max-h-64 w-44 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
+								<div role="menu" aria-label="Add field" class="motion-pop absolute bottom-full left-2 z-10 max-h-64 w-44 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
 									{#each addable as id (id)}<button role="menuitem" class="menu-item w-full" onclick={() => addField(id)}>{FIELD_LABEL[id]}</button>{/each}
 								</div>
 							{/if}
@@ -335,19 +372,35 @@
 						</select>
 					</div>
 					{#each conds as c, i (i)}
+						{@const kind = kindOf(c.field)}
 						<div class="flex flex-wrap items-center gap-1" role="group" aria-label={`Condition ${i + 1}`}>
 							{#if i > 0}<span class="w-9 text-xs font-semibold text-muted uppercase">{join}</span>{:else}<span class="w-9 text-xs text-muted">Where</span>{/if}
-							<select class="input h-7 w-auto py-0 text-sm" aria-label="Field" bind:value={c.field} onchange={() => (c.value = '')}>
+							<select class="input h-7 w-auto py-0 text-sm" aria-label="Field" bind:value={c.field} onchange={() => onFieldChange(c)}>
 								{#each COND_FIELDS as fl (fl)}<option value={fl}>{COND_LABEL[fl]}</option>{/each}
+								{#each TYPED_FIELDS as fl (fl)}<option value={fl}>{TYPED_LABEL[fl]}</option>{/each}
+								{#if customFields.length}
+									<optgroup label="Custom fields">
+										{#each customFields as cf (cf.id)}<option value={`cf:${cf.id}`}>{cf.name}</option>{/each}
+									</optgroup>
+								{/if}
 							</select>
 							<select class="input h-7 w-auto py-0 text-sm" aria-label="Operator" bind:value={c.op}>
-								<option value="is">is</option>
-								<option value="isNot">is not</option>
+								{#each opsFor(c.field, kind) as op (op)}<option value={op}>{OP_LABEL[op]}</option>{/each}
 							</select>
-							<select class="input h-7 min-w-0 flex-1 py-0 text-sm" aria-label="Value" bind:value={c.value}>
-								<option value="">Choose…</option>
-								{#each options(c.field) as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
-							</select>
+							{#if c.op === 'empty' || c.op === 'notEmpty'}
+								<span class="min-w-0 flex-1"></span>
+							{:else if kind === 'option'}
+								<select class="input h-7 min-w-0 flex-1 py-0 text-sm" aria-label="Value" bind:value={c.value}>
+									<option value="">Choose…</option>
+									{#each condOptions(c.field) as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+								</select>
+							{:else if kind === 'date'}
+								<input type="date" class="input h-7 min-w-0 flex-1 py-0 text-sm" aria-label="Value" bind:value={c.value} />
+							{:else if kind === 'number'}
+								<input type="text" inputmode="decimal" class="input h-7 min-w-0 flex-1 py-0 text-sm" aria-label="Value" placeholder="Number" bind:value={c.value} />
+							{:else}
+								<input type="text" class="input h-7 min-w-0 flex-1 py-0 text-sm" aria-label="Value" placeholder="Text" bind:value={c.value} />
+							{/if}
 							<button class="icon-btn size-7" aria-label={`Remove condition ${i + 1}`} onclick={() => (conds = conds.filter((_, j) => j !== i))}><X size={14} /></button>
 						</div>
 					{/each}
@@ -355,7 +408,7 @@
 						<button class="btn btn-subtle btn-sm" onclick={() => (conds = [...conds, { field: 'status', op: 'is', value: '' }])}><Plus size={14} /> Add condition</button>
 						<button class="btn btn-primary btn-sm ml-auto" onclick={applyAdvanced}>Apply</button>
 					</div>
-					<p class="text-xs text-muted">OR across different fields is saved as a query, so you can refine it on the Query tab.</p>
+					<p class="text-xs text-muted">OR across different fields is saved as a query, so you can refine it on the Query tab. Custom field conditions always apply together (AND).</p>
 				</div>
 			{:else}
 				<div class="flex flex-col gap-2 p-3">

@@ -44,7 +44,7 @@
 		Custom filters{n ? ` (${n})` : ''} <ChevronDown size={14} />
 	</button>
 	{#if open}
-		<div role="dialog" aria-label="Custom filters" class="z-dropdown absolute top-full left-0 mt-1 w-64 rounded-md border border-line bg-raised py-1 shadow-overlay">
+		<div role="dialog" aria-label="Custom filters" class="motion-pop z-dropdown absolute top-full left-0 mt-1 w-64 rounded-md border border-line bg-raised py-1 shadow-overlay">
 			<div class="px-2 pb-1"><input class="input h-7 text-sm" placeholder="Search filters" aria-label="Search custom filters" bind:value={needle} /></div>
 			<div class="max-h-72 overflow-auto">
 				{#each visible as r (r.id)}

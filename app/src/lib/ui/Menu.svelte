@@ -54,7 +54,7 @@
 			bind:this={panel}
 			style:translate={shift ? `${shift}px 0` : undefined}
 			role="menu"
-			class="z-dropdown absolute top-full mt-1 max-h-96 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay {width} {align === 'right' ? 'right-0' : 'left-0'}"
+			class="motion-pop z-dropdown absolute top-full mt-1 max-h-96 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay {width} {align === 'right' ? 'right-0' : 'left-0'}"
 		>
 			{@render children(close)}
 		</div>

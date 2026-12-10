@@ -1,4 +1,5 @@
 import type { Item, SpaceDetail } from '@boardapp/shared';
+import { valueless, type RuleOp } from '@boardapp/shared';
 import type { UrlFilter } from '#lib/filterUrl.js';
 
 /**
@@ -179,11 +180,71 @@ export function facetsToQuery(f: UrlFilter, space: Pick<SpaceDetail, 'statuses' 
 
 export type CondField = 'type' | 'status' | 'priority' | 'assignee' | 'labels' | 'parent' | 'sprint' | 'version' | 'component' | 'reporter';
 export const COND_FIELDS: CondField[] = ['type', 'status', 'priority', 'assignee', 'labels', 'parent', 'sprint', 'version', 'component', 'reporter'];
+/** Fields with typed values (text, dates, numbers): the query language evaluates them. */
+export type TypedField = 'summary' | 'text' | 'created' | 'updated' | 'due' | 'resolved' | 'points';
+export const TYPED_FIELDS: TypedField[] = ['summary', 'text', 'created', 'updated', 'due', 'resolved', 'points'];
+export const TYPED_LABEL: Record<TypedField, string> = {
+	summary: 'Summary',
+	text: 'Text (title or description)',
+	created: 'Created',
+	updated: 'Updated',
+	due: 'Due date',
+	resolved: 'Resolved',
+	points: 'Story points'
+};
+/** A GitHub Project custom field: `cf:<field id>`. */
+export type CustomCondField = `cf:${string}`;
+export type AnyCondField = CondField | TypedField | CustomCondField;
+export type CondOp = RuleOp;
 export interface Condition {
-	field: CondField;
-	op: 'is' | 'isNot';
-	value: string; // option id or name, as the Basic tab stores it
+	field: AnyCondField;
+	op: CondOp;
+	value: string; // option id or name as the Basic tab stores it, text, a number or YYYY-MM-DD
 }
+export type ValueKind = 'option' | 'text' | 'date' | 'number';
+export type CustomType = 'TEXT' | 'NUMBER' | 'DATE' | 'SINGLE_SELECT' | 'ITERATION';
+
+export const OP_LABEL: Record<CondOp, string> = {
+	is: 'is',
+	isNot: 'is not',
+	contains: 'contains',
+	notContains: 'does not contain',
+	before: 'is before',
+	after: 'is after',
+	gt: 'is greater than',
+	lt: 'is less than',
+	empty: 'is empty',
+	notEmpty: 'is not empty'
+};
+
+const isCond = (f: AnyCondField): f is CondField => (COND_FIELDS as string[]).includes(f);
+const isTyped = (f: AnyCondField): f is TypedField => (TYPED_FIELDS as string[]).includes(f);
+export const isCustomCond = (f: AnyCondField): f is CustomCondField => f.startsWith('cf:');
+/** Option fields that can be empty (an item always has a type, a status and a reporter). */
+const EMPTYABLE: CondField[] = ['priority', 'assignee', 'labels', 'parent', 'sprint', 'version', 'component'];
+
+/** What kind of value a field takes; custom fields pass their GitHub data type. */
+export function valueKind(field: AnyCondField, customType?: CustomType): ValueKind {
+	if (isCond(field)) return 'option';
+	if (isTyped(field)) return field === 'summary' || field === 'text' ? 'text' : field === 'points' ? 'number' : 'date';
+	return customType === 'NUMBER' ? 'number' : customType === 'DATE' ? 'date' : customType === 'TEXT' ? 'text' : 'option';
+}
+
+/** Operators offered for a field. */
+export function opsFor(field: AnyCondField, kind: ValueKind = valueKind(field)): CondOp[] {
+	if (field === 'summary' || field === 'text') return ['contains', 'notContains'];
+	switch (kind) {
+		case 'option':
+			return isCond(field) && !EMPTYABLE.includes(field) ? ['is', 'isNot'] : ['is', 'isNot', 'empty', 'notEmpty'];
+		case 'text':
+			return ['contains', 'notContains', 'is', 'isNot', 'empty', 'notEmpty'];
+		case 'date':
+			return ['is', 'before', 'after', 'empty', 'notEmpty'];
+		case 'number':
+			return ['is', 'gt', 'lt', 'empty', 'notEmpty'];
+	}
+}
+
 const FACET: Record<CondField, keyof UrlFilter> = {
 	type: 'types',
 	status: 'statuses',
@@ -196,7 +257,7 @@ const FACET: Record<CondField, keyof UrlFilter> = {
 	component: 'components',
 	reporter: 'reporters'
 };
-const QFIELD: Record<CondField, string> = {
+const QFIELD: Record<CondField | TypedField, string> = {
 	type: 'type',
 	status: 'status',
 	priority: 'priority',
@@ -206,35 +267,103 @@ const QFIELD: Record<CondField, string> = {
 	sprint: 'sprint',
 	version: 'fixVersion',
 	component: 'component',
-	reporter: 'reporter'
+	reporter: 'reporter',
+	summary: 'summary',
+	text: 'text',
+	created: 'created',
+	updated: 'updated',
+	due: 'due',
+	resolved: 'resolved',
+	points: 'storyPoints'
 };
 
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function nextDay(d: string): string {
+	const t = new Date(d + 'T00:00:00Z');
+	t.setUTCDate(t.getUTCDate() + 1);
+	return t.toISOString().slice(0, 10);
+}
+
+/** A complete row: a value when the operator needs one (a valid date or number for those kinds). */
+export function conditionReady(c: Condition, kind: ValueKind = valueKind(c.field)): boolean {
+	if (valueless(c.op)) return true;
+	const v = c.value.trim();
+	if (!v) return false;
+	if (kind === 'date' && !DAY_RE.test(v)) return false;
+	if (kind === 'number' && Number.isNaN(Number(v))) return false;
+	return true;
+}
+
+/** One row as query-language text (built-in fields only); null for custom fields. */
+export function conditionToQuery(c: Condition, display: (f: CondField, v: string) => string = (_, v) => v): string | null {
+	if (isCustomCond(c.field)) return null;
+	const name = QFIELD[c.field];
+	if (c.op === 'empty') return `${name} is EMPTY`;
+	if (c.op === 'notEmpty') return `${name} is not EMPTY`;
+	const v = c.value.trim();
+	if (isCond(c.field)) {
+		const val = c.field === 'assignee' && v === 'me' ? 'currentUser()' : q(display(c.field, v));
+		return `${name} ${c.op === 'isNot' ? '!=' : '='} ${val}`;
+	}
+	switch (c.op) {
+		case 'contains':
+			return `${name} ~ ${q(v)}`;
+		case 'notContains':
+			return `${name} !~ ${q(v)}`;
+		case 'before':
+			return `${name} < ${v}`;
+		case 'after':
+			return `${name} >= ${nextDay(v)}`;
+		case 'gt':
+			return `${name} > ${Number(v)}`;
+		case 'lt':
+			return `${name} < ${Number(v)}`;
+		case 'is':
+			return c.field === 'points' ? `${name} = ${Number(v)}` : `${name} = ${v}`;
+		default:
+			return null;
+	}
+}
+
 /**
- * Conditions as URL filter state. AND rows (and OR rows on one field) map to facets ("is not" becomes the
- * other options of that field); OR across fields only the query language can say, so it becomes `query`.
- * `options(field)` lists every value of a field; `display(field, value)` gives the query-language value.
+ * Conditions as URL filter state. "is" / "is not" rows on option fields (AND, or OR on one field) map to
+ * facets ("is not" becomes the other options of that field). Rows on text, date and number fields, and
+ * empty checks, become query text; OR across fields only the query language can say, so it becomes `query`.
+ * Custom field rows become `fieldRules` (always AND'ed). `options(field)` lists every value of a field;
+ * `display(field, value)` gives the query-language value; `kindOf` gives custom field kinds.
  */
 export function conditionsToFilter(
 	conds: Condition[],
 	join: 'and' | 'or',
 	options: (f: CondField) => string[],
-	display: (f: CondField, v: string) => string
+	display: (f: CondField, v: string) => string,
+	kindOf: (f: AnyCondField) => ValueKind = (f) => valueKind(f)
 ): UrlFilter {
-	const rows = conds.filter((c) => c.value);
+	const rows = conds.filter((c) => conditionReady(c, kindOf(c.field)));
 	if (!rows.length) return {};
-	const fields = new Set(rows.map((c) => c.field));
-	if (join === 'or' && fields.size > 1) {
-		const text = rows
-			.map((c) => {
-				const v = c.field === 'assignee' && c.value === 'me' ? 'currentUser()' : q(display(c.field, c.value));
-				return `${QFIELD[c.field]} ${c.op === 'is' ? '=' : '!='} ${v}`;
-			})
-			.join(' OR ');
-		return { query: text };
-	}
 	const out: UrlFilter = {};
-	for (const field of fields) {
-		const mine = rows.filter((c) => c.field === field);
+	const custom = rows.filter((c) => isCustomCond(c.field));
+	if (custom.length)
+		out.fieldRules = custom.map((c) => (valueless(c.op) ? { field: c.field.slice(3), op: c.op } : { field: c.field.slice(3), op: c.op, value: c.value.trim() }));
+	const builtin = rows.filter((c) => !isCustomCond(c.field));
+	const facetRow = (c: Condition): c is Condition & { field: CondField } => isCond(c.field) && (c.op === 'is' || c.op === 'isNot');
+	const fields = new Set(builtin.map((c) => c.field));
+	if (join === 'or' && fields.size > 1) {
+		const text = builtin
+			.map((c) => conditionToQuery(c, display))
+			.filter(Boolean)
+			.join(' OR ');
+		if (text) out.query = text;
+		return out;
+	}
+	const queryParts = builtin
+		.filter((c) => !facetRow(c))
+		.map((c) => conditionToQuery(c, display))
+		.filter((x): x is string => !!x);
+	if (queryParts.length) out.query = queryParts.join(join === 'or' ? ' OR ' : ' AND ');
+	const facetRows = builtin.filter(facetRow);
+	for (const field of new Set(facetRows.map((c) => c.field))) {
+		const mine = facetRows.filter((c) => c.field === field);
 		const all = options(field);
 		let set: Set<string>;
 		if (join === 'or') {
@@ -260,5 +389,6 @@ export function filterToConditions(f: UrlFilter): Condition[] {
 		const vals = (f[FACET[field]] as string[] | undefined) ?? [];
 		if (vals.length === 1) out.push({ field, op: 'is', value: vals[0]! });
 	}
+	for (const r of f.fieldRules ?? []) out.push({ field: `cf:${r.field}`, op: r.op, value: r.value ?? '' });
 	return out;
 }
