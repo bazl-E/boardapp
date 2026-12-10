@@ -2,7 +2,7 @@
 
 Source: the second Jira recon in `/Users/bazie/Downloads/Books/screen_shot/replica` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
 
-Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option) and rows 91 and 189 (work log and time tracking, batch G), and to skip row 140 (global fields table), so 37 missing, 6 skip and 2 ask.
+Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option), rows 91 and 189 (work log and time tracking, batch G) and rows 110 and 148 (bulk merge and onboarding cards, batch H), and to skip row 140 (global fields table), so 39 missing, 6 skip and 0 ask.
 
 Path shorthands used in the table:
 
@@ -138,7 +138,7 @@ Path shorthands used in the table:
 | 107 | Row ... menu | missing | no row menu or context menu on the list | Row actions menu and right-click: open, comment, rank top / bottom, add sub-task, convert, move, clone, archive, delete, link. | M |
 | 108 | Row check boxes and select all | done | LP:334-336, 392-394 | | |
 | 109 | Bulk bar: edit / status / watch / delete | done | BB:199-246; e2e F12-H1, F12-H2, BW-5 (merge is row 110) | | |
-| 110 | Bulk merge work items | ask | | Unclear the owner wants it; GitHub has no merge. | |
+| 110 | Bulk merge work items | missing | | Owner decided 2026-12-10: build (batch H). Select items, pick the one to keep; it gets the others' descriptions appended, their labels, assignees, sub-issues and links, and one comment listing what was merged; the others are closed as duplicates of it with a comment linking there. Confirm dialog shows every change first. | M |
 | 111 | Group list rows with + per group | partial | app/src/lib/list/view.ts:9-16 (status, assignee, type, priority, sprint) | Group by labels and by due / created date buckets, and a "+" on each group header that creates with that value. | S |
 | 112 | Save list for everyone or reset | missing | columns per person in localStorage (LP:143-161) | Save columns, sort, grouping, hide done and hierarchy as the space's shared list view (config); personal changes show Save / Reset. | M |
 | 113 | Hide done work items toggle | done | LP:297; e2e LV-1 | | |
@@ -176,7 +176,7 @@ Path shorthands used in the table:
 | 145 | Skeleton loading | done | IV:928; BP:468-471; LP:316-317 | | |
 | 146 | Empty states | done | BP:477-488; BL:873-874; filters page:165; Bell.svelte; e2e states.spec.ts ST-1 to ST-7 | | |
 | 147 | Not found page with error code | partial | space not found SL:218; item not found in ItemPanel.svelte | app/src/routes/+error.svelte with the status code and links to Spaces and the space's default tab. | S |
-| 148 | Onboarding spotlight cards | ask | | Unclear the owner wants guided tours. | |
+| 148 | Onboarding spotlight cards | missing | | Owner decided 2026-12-10: build (batch H). A short first-visit tour of cards pointing at Create, the board, the backlog, filters, the item panel and the ? shortcuts, with Next, Back and Skip; shown once per person, replay from the profile menu; keyboard and reduced-motion friendly. | S |
 | 149 | Rovo AI | skip | | Atlassian AI (owner decision). | |
 | 150 | Confluence / Slack / Teams / Marketplace | skip | | Atlassian integrations (owner decision). | |
 | 151 | Atlassian brand / icons / illustrations / help text | skip | | Never copied (owner decision). | |
@@ -296,9 +296,11 @@ Rows 91, 189. Built after batch B merges (both change the item view's Activity a
 Files: a new app/src/lib/item/WorkLog.svelte and LogWorkDialog.svelte, IV (Activity tab and Details time bar), shared/src/worklog.ts (marker format, duration parsing like 2h 30m, totals), worker routes for logging (comment plus Project number fields, created on first use), list columns, a time report in app/src/lib/reports with CSV export, an MCP tool.
 Tests: shared unit tests for duration parsing, markers and recounting; worker tests for log, edit, delete and field creation; e2e/worklog.spec.ts.
 
+### Batch H: Bulk merge and onboarding cards (2 rows, owner decision 2026-12-10)
+Rows 110, 148. Built after batches D (bulk bar) and E (top bar and shell) merge.
+Files: app/src/lib/backlog/BulkBar.svelte and a new MergeDialog.svelte, a merge op in the worker batch route (or its own route) with tests, an MCP tool with confirm; a new app/src/lib/shell/Tour.svelte with its steps, started once per person (localStorage) and from the profile menu.
+Tests: worker tests for merge (fields carried over, others closed as duplicates, subrequest budget); e2e/merge-tour.spec.ts.
+
 ## 4. Ask the owner
 
-| # | question |
-|---|---|
-| 110 | Bulk merge (fold several items into one): wanted, given GitHub has no merge and we would close the others as duplicates? |
-| 148 | Onboarding spotlight cards for first-time users: wanted? |
+All questions answered on 2026-12-10 (rows 54, 91, 110, 148, 189 build; row 140 skip).
