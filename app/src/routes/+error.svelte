@@ -30,7 +30,7 @@
 	<p class="mt-1 text-sm break-all text-muted">{page.url.pathname}</p>
 	<nav class="mt-6 flex flex-wrap justify-center gap-2" aria-label="Ways back">
 		{#if spaceKey}
-			<a class="btn btn-primary" href={`/s/${spaceKey}/board`}><LayoutGrid size={16} /> Open space {spaceKey}</a>
+			<a class="btn btn-primary" href={`/s/${spaceKey}`}><LayoutGrid size={16} /> Open space {spaceKey}</a>
 		{/if}
 		<a class="btn {spaceKey ? 'btn-secondary' : 'btn-primary'}" href="/spaces"><LayoutGrid size={16} /> All spaces</a>
 		<a class="btn btn-secondary" href="/for-you"><Sparkles size={16} /> For you</a>

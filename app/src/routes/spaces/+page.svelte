@@ -33,7 +33,7 @@
 		<ul class="divide-y divide-line rounded-md border border-line">
 			{#each spaces.data.spaces as s (s.id)}
 				<li>
-					<a href={`/s/${s.key}/board`} class="flex items-center gap-3 px-4 py-3 hover:bg-hover">
+					<a href={`/s/${s.key}`} class="flex items-center gap-3 px-4 py-3 hover:bg-hover">
 						<span class="flex size-9 items-center justify-center rounded-md bg-accent-subtle font-mono text-sm font-semibold text-link">{s.key.slice(0, 3)}</span>
 						<span class="min-w-0 flex-1">
 							<span class="block truncate font-semibold">{s.name}</span>

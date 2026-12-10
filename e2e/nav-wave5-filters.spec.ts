@@ -90,7 +90,7 @@ test.describe('Error page', () => {
 		await page.goto(`/s/${SPACE}/not-a-tab`);
 		const main = page.getByTestId('error-page');
 		await expect(main.getByText('404', { exact: true })).toBeVisible();
-		await expect(main.getByRole('link', { name: `Open space ${SPACE}` })).toHaveAttribute('href', `/s/${SPACE}/board`);
+		await expect(main.getByRole('link', { name: `Open space ${SPACE}` })).toHaveAttribute('href', `/s/${SPACE}`);
 		await expect(main.getByRole('link', { name: 'For you' })).toBeVisible();
 	});
 });

@@ -5,6 +5,7 @@ import { installAttachmentMock } from './attachments/mock';
 import { installItemMock } from './item/mock';
 import { installSpaceMock } from './settings/mock';
 import { installPlatformMock } from './mock/platform';
+import { installNavMock } from './shell/mock-nav';
 
 /**
  * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
@@ -31,6 +32,7 @@ export const mockServer: MockServer | null = MOCK ? new MockServer() : null;
 if (mockServer) (installAttachmentMock(mockServer), installItemMock(mockServer));
 if (mockServer) installSpaceMock(mockServer);
 if (mockServer) installPlatformMock(mockServer);
+if (mockServer) installNavMock(mockServer);
 
 if (mockServer && typeof window !== 'undefined') {
 	// Handy in the console: __mock.failNext = 'POST /items/:iid/rank'

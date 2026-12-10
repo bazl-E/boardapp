@@ -1,6 +1,7 @@
 <!-- S13: one work item, laid out like Jira's work item view. Left: breadcrumb, summary, actions, description, children,
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
+	import StarButton from '#lib/shell/StarButton.svelte';
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
@@ -939,6 +940,7 @@
 			<TypeIcon type={it.type} size={16} />
 			<span class="shrink-0 font-mono whitespace-nowrap text-muted {it.state === 'CLOSED' ? 'line-through' : ''}" aria-current="page">{it.key}</span>
 		</nav>
+		<StarButton target={{ kind: 'item', targetId: iid, spaceId: sid, key: it.key, title: it.title }} name={it.key} />
 		<button class="icon-btn size-7" aria-label="Copy link" title="Copy link" onclick={copyLink}><Copy size={14} /></button>
 		<ShareMenu itemKey={it.key} title={it.title} repoName={it.repoName} number={it.number} githubUrl={d?.url} triggerClass="icon-btn size-7" align="left" onshare={canEdit ? () => (shareOpen = true) : undefined} />
 		<span class="flex-1"></span>

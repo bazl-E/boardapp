@@ -24,6 +24,9 @@
 	import { ui } from '#lib/ui.svelte.js';
 	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 	import ArchivedDialog from '#lib/item/ArchivedDialog.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import { defaultFilterHref, defaultFilters } from '#lib/filters/defaults.js';
+	import { recentViews } from '#lib/foryou/recent.js';
 
 	// Inventory 77: list view (one row per result) or detail view (results on the left, the picked item open on the right).
 	const view = $derived(page.url.searchParams.get('view') === 'detail' ? 'detail' : 'list');
@@ -199,7 +202,15 @@
 				<button class="btn btn-sm {archivedOpen ? 'bg-selected text-link' : 'btn-subtle'}" aria-pressed={archivedOpen} onclick={() => (archivedOpen = !archivedOpen)}>Show archived</button>
 			</div>
 		{/if}
-		<div class="ml-auto flex rounded-md border border-line p-0.5 text-sm" role="group" aria-label="Search mode">
+		<Menu label="Default filters" triggerClass="btn btn-subtle btn-sm ml-auto" width="w-56">
+			{#snippet trigger()}<ListFilter size={14} />Default filters{/snippet}
+			{#snippet children(close)}
+				{#each defaultFilters(recentViews().map((r) => r.key)) as f (f.id)}
+					<a role="menuitem" class="menu-item" href={defaultFilterHref(f)} onclick={close}>{f.name}</a>
+				{/each}
+			{/snippet}
+		</Menu>
+		<div class="flex rounded-md border border-line p-0.5 text-sm" role="group" aria-label="Search mode">
 			<button class="rounded-sm px-3 py-1 {mode === 'basic' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={mode === 'basic'} onclick={() => switchMode('basic')}>Words</button>
 			<button class="rounded-sm px-3 py-1 {mode === 'query' ? 'bg-selected font-semibold' : 'hover:bg-hover'}" aria-pressed={mode === 'query'} onclick={() => switchMode('query')}>Query</button>
 		</div>

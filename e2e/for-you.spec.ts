@@ -4,9 +4,12 @@
 import { test, expect } from './fixtures';
 
 test.describe('For you page', () => {
-	test('FY-1 sections: assigned to me, recently viewed (empty), starred filters, watching', async ({ page }) => {
+	test('FY-1 tabs: assigned to me, viewed (empty), starred filters, watching', async ({ page }) => {
 		await page.goto('/for-you');
 		await expect(page.getByRole('heading', { level: 1, name: 'For you' })).toBeVisible();
+		// Worked on is the first tab; the others are one click away.
+		await expect(page.getByRole('tab', { name: 'Worked on' })).toHaveAttribute('aria-selected', 'true');
+		await page.getByRole('tab', { name: 'Assigned to me' }).click();
 
 		const assigned = page.getByRole('list', { name: 'Assigned to me' });
 		await expect(assigned.getByRole('listitem')).toHaveCount(4);
@@ -14,13 +17,16 @@ test.describe('For you page', () => {
 			await expect(assigned).toContainText(t);
 		await expect(assigned).not.toContainText('Sign in with GitHub');
 
+		await page.getByRole('tab', { name: 'Viewed' }).click();
 		await expect(page.getByText('Items you open show up here, newest first.')).toBeVisible();
 
+		await page.getByRole('tab', { name: 'Starred' }).click();
 		const starred = page.getByRole('list', { name: 'Starred filters' });
 		await expect(starred.getByRole('link')).toHaveCount(1);
 		await expect(starred).toContainText('My open bugs');
 		await expect(starred).not.toContainText('High priority on the board');
 
+		await page.getByRole('tab', { name: 'Watching' }).click();
 		const watching = page.getByRole('list', { name: 'Watching' });
 		await expect(watching).toContainText('APP-2');
 		await expect(watching).not.toContainText('APP-7');
@@ -32,7 +38,7 @@ test.describe('For you page', () => {
 		await page.goto('/s/APP/item/9');
 		await expect(page.getByRole('heading', { level: 1, name: 'Rank items in the backlog' })).toBeVisible();
 
-		await page.goto('/for-you');
+		await page.goto('/for-you?tab=viewed');
 		const recent = page.getByRole('list', { name: 'Recently viewed' });
 		await expect(recent.getByRole('listitem')).toHaveCount(2);
 		await expect(recent.getByRole('listitem').first()).toContainText('APP-9');
@@ -43,20 +49,20 @@ test.describe('For you page', () => {
 		await recent.getByRole('link', { name: /APP-7/ }).click();
 		await expect(page).toHaveURL(/\/s\/APP\/item\/7$/);
 
-		await page.goto('/for-you');
+		await page.goto('/for-you?tab=viewed');
 		await expect(page.getByRole('list', { name: 'Recently viewed' }).getByRole('listitem').first()).toContainText('APP-7');
 		await page.getByRole('button', { name: 'Clear' }).click();
 		await expect(page.getByText('Items you open show up here, newest first.')).toBeVisible();
 	});
 
 	test('FY-3 the starred filter opens its search', async ({ page }) => {
-		await page.goto('/for-you');
+		await page.goto('/for-you?tab=starred');
 		await page.getByRole('list', { name: 'Starred filters' }).getByRole('link', { name: /My open bugs/ }).click();
 		await expect(page).toHaveURL(/\/search\?/);
 	});
 
 	test('FY-4 empty states use our wording when nothing matches', async ({ page }) => {
-		await page.goto('/for-you');
+		await page.goto('/for-you?tab=starred');
 		await expect(page.getByRole('list', { name: 'Starred filters' })).toBeVisible();
 		// Unstar the only starred filter on the Filters page, then come back.
 		await page.goto('/filters');
@@ -66,7 +72,7 @@ test.describe('For you page', () => {
 		// Client-side navigation: the mock keeps saved filters in memory only, a full reload would reseed them.
 		await page.evaluate(() => {
 			const a = document.createElement('a');
-			a.href = '/for-you';
+			a.href = '/for-you?tab=starred';
 			document.body.append(a);
 			a.click();
 		});

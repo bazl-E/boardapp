@@ -11,9 +11,13 @@
 	import { startChangePoll } from '#lib/changePoll.js';
 	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
-	import { ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Ellipsis, Eye, ListTodo, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, X } from '@lucide/svelte';
+	import { Archive, ChartColumn, ChevronsLeft, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
 	import Menu from '#lib/ui/Menu.svelte';
-	import { boardTabLabel, TAB_LABELS, visibleTabs } from '#lib/settings/tabs.js';
+	import { defaultTab, tabLabel, visibleTabs } from '#lib/settings/tabs.js';
+	import { isStarred, starsKey, fetchStars, toggleStar } from '#lib/shell/stars.js';
+	import { SPACE_COLORS, spaceTint } from '#lib/shell/spaceColor.js';
+	import ShareSpaceDialog from '#lib/shell/ShareSpaceDialog.svelte';
+	import { toastError } from '#lib/toast.svelte.js';
 	import { isBoardFilter, savedFilterHref, savedFiltersKey, sortFilters } from '#lib/filters/saved.js';
 
 	let { children } = $props();
@@ -107,9 +111,9 @@
 	// Space navigation: horizontal tabs under the space title. Scrum boards call the board "Active sprint".
 	const isKanban = $derived(space.data?.config.boards[0]?.type === 'kanban');
 	// Feature toggles and "Customise tabs" (space details settings) decide which tabs show and their order.
-	const TAB_ICONS = { backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle };
+	const TAB_ICONS = { backlog: ListTodo, board: Columns3, list: Table2, releases: Package, components: Puzzle, archived: Archive, attachments: Paperclip };
 	const tabs = $derived([
-		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: t === 'board' ? boardTabLabel(space.data?.config) : TAB_LABELS[t], I: TAB_ICONS[t] })),
+		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: tabLabel(space.data?.config, t), I: TAB_ICONS[t] })),
 		{ href: `/s/${key}/reports`, label: 'Reports', I: ChartColumn },
 		{ href: `/s/${key}/settings/details`, label: 'Space settings', I: Settings }
 	]);
@@ -125,6 +129,23 @@
 			toast(`Copy this link: ${url}`);
 		}
 	}
+	// Starred spaces (D1): the star next to the space name and in the space menu.
+	const stars = createQuery(() => ({ queryKey: starsKey, queryFn: fetchStars, staleTime: 60_000 }));
+	const spaceStarred = $derived(isStarred(stars.data?.stars, 'space', sid));
+	const starSpace = () => sid && space.data && toggleStar(qc, { kind: 'space', targetId: sid, spaceId: sid, title: space.data.name });
+	let shareOpen = $state(false);
+	// Space colour (config `color`, admins): tints the space badge.
+	const tint = $derived(spaceTint(space.data?.config.color));
+	async function setColor(c: string) {
+		if (!sid || !space.data) return;
+		try {
+			await api('PATCH /spaces/:sid/config', { params: { sid }, body: { rev: space.data.config.rev, patch: { color: c } } });
+			await qc.invalidateQueries({ queryKey: qk.space(sid) });
+			toast('Space colour changed');
+		} catch (e) {
+			toastError(e, 'Could not change the colour');
+		}
+	}
 	$effect(() => {
 		page.url.pathname;
 		ui.drawerOpen = false;
@@ -133,7 +154,7 @@
 
 {#snippet sidebar(collapsed: boolean)}
 	<div class="flex items-center gap-2 p-3 {collapsed ? 'justify-center' : ''}">
-		<span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-subtle font-mono text-xs font-semibold text-link">{key.slice(0, 3)}</span>
+		<span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-subtle font-mono text-xs font-semibold text-link" style:background-color={tint}>{key.slice(0, 3)}</span>
 		{#if !collapsed}
 			<span class="min-w-0">
 				<span class="block truncate font-semibold">{space.data?.name ?? key}</span>
@@ -148,7 +169,7 @@
 				{@const here = sp.key.toUpperCase() === key.toUpperCase()}
 				<li>
 					<a
-						href={`/s/${sp.key}/board`}
+						href={`/s/${sp.key}`}
 						aria-current={here ? 'true' : undefined}
 						title={collapsed ? sp.name : undefined}
 						class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
@@ -230,18 +251,45 @@
 		{#if showTabs && space.data}
 			<header class="border-b border-line px-4 pt-3 max-sm:px-2">
 				<div class="flex items-center gap-2">
-					<span class="flex size-6 shrink-0 items-center justify-center rounded-sm bg-accent-subtle font-mono text-[10px] font-semibold text-link">{key.slice(0, 3)}</span>
+					<span class="flex size-6 shrink-0 items-center justify-center rounded-sm bg-accent-subtle font-mono text-[10px] font-semibold text-link" style:background-color={tint}>{key.slice(0, 3)}</span>
 					<span class="min-w-0 truncate font-semibold" data-testid="space-title" title={space.data.name}>{space.data.name}</span>
-					<button class="icon-btn size-8 shrink-0" aria-label="Copy board link" title="Copy board link" onclick={copyLink}><Share2 size={16} /></button>
+					<button class="icon-btn size-8 shrink-0" aria-pressed={spaceStarred} aria-label={spaceStarred ? 'Remove star from space' : 'Star space'} title={spaceStarred ? 'Starred' : 'Star space'} onclick={starSpace}>
+						<Star size={16} class={spaceStarred ? 'fill-current text-priority-medium' : ''} />
+					</button>
+					<button class="icon-btn size-8 shrink-0" aria-label="Copy board link" title="Copy board link" onclick={copyLink}><Copy size={16} /></button>
+					<button class="btn btn-subtle h-8 shrink-0 px-2" aria-label="Share space" onclick={() => (shareOpen = true)}><Share2 size={16} /><span class="max-sm:hidden">Share</span></button>
 					<Menu label="Space actions" triggerClass="icon-btn size-8 shrink-0" width="w-56">
 						{#snippet trigger()}<Ellipsis size={16} />{/snippet}
 						{#snippet children(close)}
 							{#if space.data?.viewerPermission === 'admin'}
 								<a role="menuitem" class="menu-item" href={`/s/${key}/settings/details?focus=name`} onclick={close}><Pencil size={16} class="text-muted" aria-hidden="true" />Rename space</a>
 							{/if}
+							<button role="menuitem" class="menu-item" onclick={() => (close(), starSpace())}><Star size={16} class="text-muted" aria-hidden="true" />{spaceStarred ? 'Remove star' : 'Star space'}</button>
+							<button role="menuitem" class="menu-item" onclick={() => (close(), (shareOpen = true))}><Users size={16} class="text-muted" aria-hidden="true" />Share and access</button>
+							{#if space.data?.repos[0]}
+								<a role="menuitem" class="menu-item" href={`https://github.com/${space.data.repos[0].fullName}/settings/access`} target="_blank" rel="noopener" onclick={close}><ExternalLink size={16} class="text-muted" aria-hidden="true" />Manage access on GitHub</a>
+							{/if}
 							<a role="menuitem" class="menu-item" href={`/s/${key}/settings/details`} onclick={close}><Settings size={16} class="text-muted" aria-hidden="true" />Space settings</a>
+							<a role="menuitem" class="menu-item" href={`/s/${key}/settings/details#sd-template`} onclick={close}><LayoutTemplate size={16} class="text-muted" aria-hidden="true" />Save as template</a>
 							<a role="menuitem" class="menu-item" href={`/search?mode=query&q=${encodeURIComponent(`space = ${key}`)}`} onclick={close}>Search this space</a>
 							<a role="menuitem" class="menu-item" href="/spaces" onclick={close}>All spaces</a>
+							{#if space.data?.viewerPermission === 'admin'}
+								<div class="border-t border-line px-3 pt-2 pb-1 text-xs font-semibold text-muted" id="space-colour-label"><Palette size={12} class="mr-1 inline" aria-hidden="true" />Colour</div>
+								<div role="group" aria-labelledby="space-colour-label" class="flex flex-wrap gap-1 px-3 pb-2">
+									{#each SPACE_COLORS as c (c)}
+										<button
+											role="menuitemradio"
+											aria-checked={(space.data?.config.color ?? 'blue') === c}
+											aria-label={`Colour ${c}`}
+											class="size-6 rounded-sm border {(space.data?.config.color ?? 'blue') === c ? 'border-fg' : 'border-line'}"
+											style:background-color={spaceTint(c, 70)}
+											onclick={() => (close(), setColor(c))}
+										></button>
+									{/each}
+								</div>
+								<div class="border-t border-line"></div>
+								<a role="menuitem" class="menu-item text-danger-text" href={`/s/${key}/settings/details#sd-danger`} onclick={close}><Trash2 size={16} aria-hidden="true" />Remove space</a>
+							{/if}
 						{/snippet}
 					</Menu>
 				</div>
@@ -262,3 +310,7 @@
 		{@render children()}
 	{/if}
 </div>
+
+{#if shareOpen && space.data}
+	<ShareSpaceDialog bind:open={shareOpen} space={space.data} spaceKey={key} />
+{/if}
