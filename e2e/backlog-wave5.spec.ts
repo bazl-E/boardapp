@@ -74,14 +74,14 @@ test('BL5-5 bulk due date, parent and the notifications switch', async ({ page }
 	await row(page, b!).click({ modifiers: ['ControlOrMeta'] });
 	const notify = bar(page).getByRole('checkbox', { name: 'Send notifications' });
 	await expect(notify).toBeChecked();
-	await expect(notify).toHaveAccessibleDescription(/GitHub's own notifications/);
+	await expect(notify).toHaveAccessibleDescription(/GitHub's own notifications cannot be turned off/);
 	await notify.uncheck();
 
 	const batch = page.waitForRequest((r) => r.url().endsWith('/batch') && r.method() === 'POST');
 	await bar(page).getByRole('button', { name: 'More bulk actions' }).click();
 	await page.getByRole('menuitem', { name: 'Set due date…' }).click();
 	const due = page.getByRole('dialog', { name: 'Due date for 2 items' });
-	await due.getByLabel('Due date').fill('2027-01-08');
+	await due.getByLabel('Due date', { exact: true }).fill('2027-01-08');
 	await due.getByRole('button', { name: 'Set due date' }).click();
 	expect((await batch).postDataJSON()).toMatchObject({ notify: false });
 	await expect.poll(async () => (await mockItem(page, a!)).dueDate).toBe('2027-01-08');
@@ -90,7 +90,7 @@ test('BL5-5 bulk due date, parent and the notifications switch', async ({ page }
 	await bar(page).getByRole('button', { name: 'More bulk actions' }).click();
 	await page.getByRole('menuitem', { name: 'Set parent…' }).click();
 	const par = page.getByRole('dialog', { name: 'Parent for 2 items' });
-	await par.getByLabel('Parent').selectOption({ label: 'APP-1 Sign-in and accounts' });
+	await par.getByLabel('Parent', { exact: true }).selectOption({ label: 'APP-1 Sign-in and accounts' });
 	await par.getByRole('button', { name: 'Set parent' }).click();
 	await expect.poll(async () => (await mockItem(page, a!)).parentId).toBeTruthy();
 	expect((await mockItem(page, b!)).parentId).toBe((await mockItem(page, 'APP-1')).id);

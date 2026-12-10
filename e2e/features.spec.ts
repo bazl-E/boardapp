@@ -59,20 +59,20 @@ test.describe('S16 list view', () => {
 		const prio = header(page, 'Priority');
 		await expect(prio).toHaveAttribute('aria-sort', 'none');
 
-		await prio.getByRole('button').click();
+		await prio.getByRole('button', { name: 'Priority', exact: true }).click();
 		await expect(page).toHaveURL(/[?&]sort=priority(&|$)/);
 		await expect(prio).toHaveAttribute('aria-sort', 'ascending');
 		// Highest first (APP-4 and APP-7, in rank order); the one item without a priority last.
 		await expect.poll(async () => (await listKeys(page)).slice(0, 2).sort()).toEqual(['APP-4', 'APP-7']);
 		expect((await listKeys(page)).at(-1)).toBe('APP-22');
 
-		await prio.getByRole('button').click();
+		await prio.getByRole('button', { name: 'Priority', exact: true }).click();
 		await expect(page).toHaveURL(/[?&]sort=-priority(&|$)/);
 		await expect(prio).toHaveAttribute('aria-sort', 'descending');
 		await expect.poll(async () => (await listKeys(page))[0]).toBe('APP-21'); // the only Lowest
 		expect((await listKeys(page)).at(-1)).toBe('APP-22'); // empty values stay last
 
-		await prio.getByRole('button').click();
+		await prio.getByRole('button', { name: 'Priority', exact: true }).click();
 		await expect(page).not.toHaveURL(/sort=/);
 		await expect.poll(() => listKeys(page)).toEqual(rank);
 	});

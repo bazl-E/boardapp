@@ -49,6 +49,17 @@ npx playwright test e2e/list-wave5.spec.ts e2e/backlog-wave5.spec.ts e2e/feature
 rmdir /Users/bazie/Downloads/Books/boardapp/.e2e-lock
 ```
 
+## Fixes after merge
+
+The full suite on main (with batch E) had five failures. Causes found from the code; the fixes are on `wave5-d`.
+
+- BL5-5: the hint under "Send notifications" and the test disagreed. The hint (also the tooltip) now reads "When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub's own notifications cannot be turned off from here, so GitHub may still notify people itself." It moved out of the label, so the checkbox's name is just "Send notifications". The test also uses exact labels in the due date dialog ("Due date" also matched "Clear the due date").
+- LV-H2 (features.spec.ts, test updated on purpose): sorting still works. Clicking the column name still goes ascending, descending, then back to rank order. But each header now has a second button, "<Column> column options" (row 104), so `columnheader.getByRole('button')` matched two buttons. The test now clicks the button named "Priority".
+- LW-2, LW-3: `Actions for APP-1`, `Edit summary of APP-1` and similar names also matched APP-10 to APP-19, so they now use exact names. LW-3 also checked a "Due date" column that is called "Due".
+- LW-4: it read `config.listView` before "Save view for everyone" had landed. It now waits for the saved view, and uses exact names for "Points" and "List view".
+
+Not verified in this session: every Playwright run here (`E2E_PORT=4186 npx playwright test ...`) was held for an approval that a non-interactive session cannot give. The specs load (`--list`), `pnpm -r typecheck` has 0 errors and `pnpm test` passes (shared 228, app 316, worker 407). The five tests, the list, backlog and bulk specs, and the full suite still need one run with E2E_PORT=4186.
+
 ## For the owner to decide
 
 1. Watchers, votes and link count columns (row 105): worth one extra GraphQL field set per page of items, or leave them out?

@@ -5,6 +5,7 @@
 	Field changes run through /batch with progress; close and delete run one item at a time.
 -->
 <script lang="ts">
+	const NOTIFY_HINT = "When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub's own notifications cannot be turned off from here, so GitHub may still notify people itself.";
 	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { BatchOp, Item, Space, SpaceDetail } from '@boardapp/shared';
 	import { isFieldLabel } from '@boardapp/shared';
@@ -218,10 +219,10 @@
 {#if selected.size > 0}
 	<div class="z-sticky fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
 		<span class="text-sm font-semibold">{selected.size} selected</span>
-		<label class="flex items-center gap-1 text-sm" title="When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub's own notifications (for example to people watching the repository) cannot be turned off from here.">
+		<label class="flex items-center gap-1 text-sm" title={NOTIFY_HINT}>
 			<input type="checkbox" bind:checked={notify} aria-describedby="bulk-notify-hint" />Send notifications
-			<span id="bulk-notify-hint" class="sr-only">When off, boardapp sends no in-app, push or email notices for these bulk changes. GitHub may still notify people itself.</span>
 		</label>
+		<span id="bulk-notify-hint" class="sr-only">{NOTIFY_HINT}</span>
 		{#if progress}
 			<span class="flex items-center gap-2 text-sm" aria-live="polite">
 				<span class="h-1.5 w-32 overflow-hidden rounded-pill bg-inverse-muted/40"><span class="block h-full bg-accent" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></span></span>
