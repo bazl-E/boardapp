@@ -3,7 +3,7 @@ import type { FieldWrite } from '@boardapp/shared/api';
 import { componentAssignee } from '@boardapp/shared/componentLead';
 import type { Comment, Item, StatusCategory } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
-import { gh, hint, itemsHint } from '../ctx';
+import { gh, hint, itemsHint, mapLimit } from '../ctx';
 import type { AppEnv, Session } from '../env';
 import { HttpError, invalid, notFound } from '../errors';
 import { GitHubError } from '../github';
@@ -24,6 +24,7 @@ import {
 	repoParts,
 	type GhIssue,
 	type GhValues,
+	type RepoRow,
 	type SpaceCtx
 } from '../space';
 import { scanPages } from './items-scan';
@@ -367,28 +368,45 @@ implement('GET /items/:iid', (c, { params, query, session }) => itemDetail(c, se
 implement('GET /spaces/:sid/items/by-number/:n', async (c, { params, query, session }) => {
 	const { repos } = await getSpaceRow(c, params.sid);
 	const want = query.repo?.toLowerCase();
-	// Without a repo segment the number belongs to the space's default repo (REV-17), not the first linked one.
-	const defaultRepo = !want && repos.length > 1 ? (await loadSpace(c, session, params.sid)).config.defaultRepo : null;
-	const repo = want
-		? repos.find((r) => r.repo_node_id.toLowerCase() === want || r.repo_full_name.toLowerCase() === want || repoParts(r.repo_full_name).name.toLowerCase() === want)
-		: (repos.find((r) => r.repo_node_id === defaultRepo) ?? repos[0]);
-	if (!repo) throw notFound('No such repository in this space');
-	const { owner, name } = repoParts(repo.repo_full_name);
-	const d = await gh(session).graphql<{ repository: { issue: { id: string } | null } | null }>(DOCS.IssueIdByNumber, { owner, name, n: params.n }, { allowPartial: true });
-	const iid = d?.repository?.issue?.id;
-	if (!iid) throw notFound('Item not found');
-	return itemDetail(c, session, params.sid, iid);
+	const lookup = async (r: RepoRow) => {
+		const { owner, name } = repoParts(r.repo_full_name);
+		const d = await gh(session).graphql<{ repository: { issue: { id: string } | null } | null }>(DOCS.IssueIdByNumber, { owner, name, n: params.n }, { allowPartial: true });
+		return d?.repository?.issue?.id ?? null;
+	};
+	if (want || repos.length < 2) {
+		const repo = want
+			? repos.find((r) => r.repo_node_id.toLowerCase() === want || r.repo_full_name.toLowerCase() === want || repoParts(r.repo_full_name).name.toLowerCase() === want)
+			: repos[0];
+		if (!repo) throw notFound('No such repository in this space');
+		const iid = await lookup(repo);
+		if (!iid) throw notFound('Item not found');
+		return itemDetail(c, session, params.sid, iid);
+	}
+	// Without a repo segment the number belongs to the space's default repo (REV-17), which only the space config
+	// (GitHub README) knows. Look the number up in every linked repo at once and read the space once with the hits,
+	// instead of reading the space twice (found slow on real GitHub: 4 to 7 s per item with two repos).
+	const found = await mapLimit(repos, 6, async (r) => ({ r, iid: await lookup(r) }));
+	const hits = found.filter((x): x is { r: RepoRow; iid: string } => !!x.iid);
+	if (!hits.length) throw notFound('Item not found');
+	const s = await loadSpace(c, session, params.sid, hits.map((x) => x.iid));
+	// The default repo, or the first linked one when the config names a repo that is no longer linked.
+	const defaultId = repos.some((r) => r.repo_node_id === s.config.defaultRepo) ? s.config.defaultRepo : repos[0]!.repo_node_id;
+	const pick = hits.find((x) => x.r.repo_node_id === defaultId);
+	if (!pick) throw notFound('Item not found');
+	return itemDetail(c, session, params.sid, pick.iid, s);
 });
 
-async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid: string) {
+/** One item with its detail. `pre`: a space already read with this item among its issues (saves a GitHub call). */
+async function itemDetail(c: Context<AppEnv>, session: Session, sid: string, iid: string, pre?: SpaceCtx) {
 	const params = { iid };
-	const s = await loadSpace(c, session, sid, [params.iid]);
-	const issue = requireIssue(s, params.iid);
-	const pi = requireProjectItem(s, issue);
-	const [det, watch] = await Promise.all([
-		readDetail(s.github, params.iid),
+	// The space (with the issue's Project values) and the issue detail are independent reads: run them together.
+	const [s, det, watch] = await Promise.all([
+		pre ?? loadSpace(c, session, sid, [params.iid]),
+		readDetail(gh(session), params.iid),
 		c.env.DB.prepare('select 1 as w from watches where user_id = ?1 and issue_node_id = ?2').bind(session.user.id, params.iid).first()
 	]);
+	const issue = requireIssue(s, params.iid);
+	const pi = requireProjectItem(s, issue);
 	if (!det) throw notFound('Item not found');
 	const ref = (r: Ref) => toRef(s.config, s.keyRepos, r);
 	const statusName = new Map(statuses(s).map((o) => [o.name, o.id]));

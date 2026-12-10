@@ -327,7 +327,9 @@ describe('items', () => {
 		expect(res.status).toBe(200);
 		const d = (await res.json()) as Record<string, unknown>;
 		expect(d).toMatchObject({ key: 'APP-1', body: 'Hello', parent: { key: 'APP-7' }, children: [{ key: 'APP-8' }], relatedRefs: [{ key: 'APP-9' }], blockedBy: [], watching: false });
-		expect(gh.ops()).toEqual(['Space', 'ItemDetail', 'ItemDetailMin']);
+		// The space and the detail are read together; the fallback detail follows the refused one.
+		expect([...gh.ops()].sort()).toEqual(['ItemDetail', 'ItemDetailMin', 'Space']);
+		expect(gh.ops().indexOf('ItemDetail')).toBeLessThan(gh.ops().indexOf('ItemDetailMin'));
 	});
 
 	it('create falls back to a type label when the repo has no such issue type', async () => {

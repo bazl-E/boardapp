@@ -39,7 +39,8 @@ describe('/browse/[key] resolution', () => {
 		expect(await resolveBrowse('hello', api)).toMatchObject({ kind: 'notfound', reason: 'bad_key' });
 		expect(await resolveBrowse('APP-0', api)).toMatchObject({ kind: 'notfound', reason: 'bad_key' });
 		expect(await resolveBrowse('NOPE-1', api)).toMatchObject({ kind: 'notfound', reason: 'no_space' });
-		expect(await resolveBrowse('APP-99999', api)).toMatchObject({ kind: 'notfound', reason: 'no_item' });
+		// A dead number goes to the item page, which shows its own not-found state (no second lookup here).
+		expect(await resolveBrowse('APP-99999', api)).toEqual({ kind: 'redirect', to: '/s/APP/item/99999' });
 	});
 
 	it('signed out: sign in first, keeping the browse link as next', async () => {
@@ -58,7 +59,8 @@ describe('/browse/[key] resolution', () => {
 		}) as typeof fetch;
 		const r = await resolveBrowse('APP-web-7', createApiClient(fake));
 		expect(r).toEqual({ kind: 'redirect', to: '/s/APP/item/web-7' });
-		expect(calls[1]).toBe('/api/spaces/S1/items/by-number/7?repo=web');
+		// Only the space list: the item page fetches the item once.
+		expect(calls).toEqual(['/api/spaces']);
 	});
 
 	it('other errors are not hidden as not-found', async () => {

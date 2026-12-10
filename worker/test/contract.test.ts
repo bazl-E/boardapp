@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LABEL_PALETTE, pickLabelColor } from '../src/handlers/spaces';
 import { positionFrom } from '../src/handlers/items';
-import { issue, project, seedSpace } from './fixtures';
+import { env } from 'cloudflare:test';
+import { config, issue, project, seedSpace } from './fixtures';
 import { call, json, mockGitHub, signIn, type GqlCall } from './helpers';
 
 /** Contract requests from app/CONTRACT-REQUESTS.md (feature worker, 2026-12-09). */
@@ -40,6 +41,30 @@ describe('contract requests', () => {
 		const d = (await res.json()) as { id: string; key: string; body: string };
 		expect(d).toMatchObject({ id: 'I_7', key: 'APP-7', body: 'Body' });
 		expect(gh.gqlCalls('IssueIdByNumber')[0]!.variables).toEqual({ owner: 'acme', name: 'web', n: 7 });
+	});
+
+	it('GET item by number in a two-repo space picks the default repo, reading the space once (slow on real GitHub)', async () => {
+		const { cookie, sid } = await setup();
+		await env.DB.prepare("insert into space_repos (space_id, repo_node_id, repo_full_name) values (?1, 'R_2', 'acme/docs')").bind(sid).run();
+		const docs7 = { ...issue(7), id: 'I_7d', repository: { id: 'R_2', name: 'docs', nameWithOwner: 'acme/docs' } };
+		const gh = mockGitHub()
+			.graphql('IssueIdByNumber', (c) => ({ repository: { issue: { id: (c as GqlCall).variables.name === 'docs' ? 'I_7d' : 'I_7' } } }))
+			// Like GitHub: the issues come back in the order of the ids asked for.
+			.graphql('Space', (c) => ({ project: project({ config: config({ defaultRepo: 'R_2' }) }), issues: ((c as GqlCall).variables.iids as string[]).map((id) => (id === 'I_7d' ? docs7 : issue(7))) }))
+			.graphql('ItemDetail', { node: detail });
+		const res = await call(`/api/spaces/${sid}/items/by-number/7`, { cookie });
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { id: string; key: string }).id).toBe('I_7d');
+		expect(gh.gqlCalls('IssueIdByNumber').map((x) => x.variables.name).sort()).toEqual(['docs', 'web']);
+		expect(gh.gqlCalls('Space')).toHaveLength(1);
+		// With the repo named, only that repo is asked.
+		vi.unstubAllGlobals();
+		const gh2 = mockGitHub()
+			.graphql('IssueIdByNumber', { repository: { issue: { id: 'I_7' } } })
+			.graphql('Space', { project: project(), issues: [issue(7)] })
+			.graphql('ItemDetail', { node: detail });
+		expect((await call(`/api/spaces/${sid}/items/by-number/7?repo=web`, { cookie })).status).toBe(200);
+		expect(gh2.gqlCalls('IssueIdByNumber').map((x) => x.variables.name)).toEqual(['web']);
 	});
 
 	it('GET item by number: unknown repo or missing issue is a 404', async () => {

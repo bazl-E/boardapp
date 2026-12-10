@@ -15,8 +15,9 @@
 
 	/** The Worker accepts at most this many (it reads 20 repositories per Project). */
 	const MAX_REPOS = 20;
-	const linked = $derived(space.repos);
-	const defaultId = $derived(space.config.defaultRepo || linked[0]?.id || '');
+	const defaultId = $derived(space.config.defaultRepo || space.repos[0]?.id || '');
+	/** The default repository first, then GitHub's order. */
+	const linked = $derived([...space.repos].sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId)));
 	const multi = $derived(linked.length > 1);
 
 	let adding = $state(false);
@@ -126,7 +127,7 @@
 		{/each}
 	</ul>
 	{#if multi}
-		<p class="mt-1 text-xs text-muted">Keys show the repository name, for example {exampleKey(linked[0]?.name ?? 'repo', true)}.</p>
+		<p class="mt-1 text-xs text-muted">Keys show the repository name, for example {exampleKey(linked[0]?.name ?? 'repo', true)}. The short form ({space.config.key}-12) still finds items in the default repository.</p>
 	{/if}
 
 	{#if admin}

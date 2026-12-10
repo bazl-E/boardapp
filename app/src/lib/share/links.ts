@@ -73,8 +73,10 @@ export type BrowseResult =
 	| { kind: 'notfound'; key: string; reason: 'bad_key' | 'no_space' | 'no_item' };
 
 /**
- * Resolves `/browse/<key>`: the space by key (GET /spaces), then the item by number (so a dead link shows the
- * not-found state here instead of an empty item page). Signed out: back to sign-in with `next` kept.
+ * Resolves `/browse/<key>`: the space by key (GET /spaces, from the app's own database), then straight to the item
+ * page, which shows a loading skeleton while it fetches the item and its own not-found state for a dead number.
+ * (Looking the item up here as well doubled the wait, behind a blank page: up to 20 s in a two-repo space on real
+ * GitHub.) Signed out: back to sign-in with `next` kept.
  */
 export async function resolveBrowse(rawKey: string, api: ApiClient): Promise<BrowseResult> {
 	const key = decodeURIComponent(rawKey).trim();
@@ -86,7 +88,6 @@ export async function resolveBrowse(rawKey: string, api: ApiClient): Promise<Bro
 		const { spaces } = await api('GET /spaces');
 		const space = spaces.find((s) => s.key.toUpperCase() === parsed.spaceKey);
 		if (!space) return { kind: 'notfound', key, reason: 'no_space' };
-		await api('GET /spaces/:sid/items/by-number/:n', { params: { sid: space.id, n: parsed.number }, query: parsed.repoName ? { repo: parsed.repoName } : {} });
 		return { kind: 'redirect', to: `/s/${encodeURIComponent(space.key)}/item/${encodeURIComponent(segment)}` };
 	} catch (e) {
 		const status = (e as { status?: number }).status;

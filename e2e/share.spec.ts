@@ -14,8 +14,12 @@ test.describe('share links (/browse)', () => {
 	});
 
 	test('SH-3 unknown item, unknown space and malformed keys show the not-found state', async ({ page }) => {
+		// A dead number in a known space opens the item page, which says so.
+		await page.goto('/browse/APP-99999');
+		await expect(page).toHaveURL(/\/s\/APP\/item\/99999$/);
+		await expect(page.getByRole('heading', { name: 'Work item not found' })).toBeVisible();
+		await expect(page.getByText('APP-99999 does not exist in this space')).toBeVisible();
 		for (const [key, text] of [
-			['APP-99999', /APP-99999 does not exist/],
 			['NOPE-1', /No space you can open has the key NOPE/],
 			['hello', /is not a work item key/]
 		] as const) {
