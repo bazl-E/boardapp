@@ -10,6 +10,7 @@
 	const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 	const safeNext = typeof location !== 'undefined' ? toSafeNext(params.get('next'), location.origin) : '/spaces';
 	const error = signInError(params.get('error'));
+	const deleted = params.get('deleted') === '1';
 	const me = createQuery(() => ({
 		queryKey: qk.me,
 		queryFn: () => api('GET /me'),
@@ -35,6 +36,7 @@
 		</div>
 		<h1 class="mb-2 text-xl">Plan your work on GitHub</h1>
 		<p class="mb-6 text-muted">Boards, backlogs and sprints for the issues you already have. Sign in with your GitHub account to start.</p>
+		{#if deleted}<p class="mb-4 rounded-sm bg-success-subtle p-2 text-sm text-success-text" role="status">Your boardapp account is deleted. Your work is still on GitHub.</p>{/if}
 		{#if error}<p class="mb-4 rounded-sm bg-danger-subtle p-2 text-sm text-danger-text" role="alert">{error}</p>{/if}
 		{#if me.isPending}
 			<div class="skeleton h-10 w-full"></div>

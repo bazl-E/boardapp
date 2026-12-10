@@ -55,22 +55,10 @@ How the workflows stay safe:
 
 ### Pin the actions
 
-The workflows use major tags because the commit SHAs could not be looked up offline. Before the first public push,
-pin each to a full commit SHA with the tag in a comment, for example
-`uses: actions/checkout@<40-character sha> # v4.x.y`. Dependabot (github-actions ecosystem) then keeps the pins up
-to date. To pin:
-
-| action | used in |
-| --- | --- |
-| `actions/checkout@v4` | ci, deploy, codeql |
-| `actions/setup-node@v4` | ci, deploy |
-| `actions/upload-artifact@v4` | ci |
-| `pnpm/action-setup@v4` | ci, deploy |
-| `github/codeql-action/init@v3` | codeql |
-| `github/codeql-action/analyze@v3` | codeql |
-
-Find each SHA on the action's releases page (the commit of the newest release tag), or with
-`gh api repos/<owner>/<action>/commits/<tag> --jq .sha`.
+Every third-party action in the workflows is pinned to a full commit SHA, with its release tag in a comment (for
+example `actions/checkout@11d5960a... # v4.4.0`). A tag can be moved to other code; a SHA cannot. Dependabot (the
+github-actions ecosystem in `.github/dependabot.yml`) opens pull requests that move the pins forward, so they do not
+go stale. To check a pin by hand: `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`.
 
 ## 3. The `production` environment
 

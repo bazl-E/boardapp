@@ -8,7 +8,8 @@ import { GitHub } from '../github';
 import { implement } from '../routes';
 import { createSession, destroySession, GITHUB_TOKEN_URL, isLocalHttp, parseTokenResponse } from '../session';
 
-export const OAUTH_SCOPES = 'repo project read:org read:user user:email';
+/** GitHub scopes asked for at sign-in. No user:email: nothing reads GitHub email addresses (email notifications use an address the person types and confirms). */
+export const OAUTH_SCOPES = 'repo project read:org read:user';
 export const OAUTH_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 const STATE_TTL_MS = 10 * 60_000;
 /** Bound into the sign-in state cookie's encryption (crypto.ts). */

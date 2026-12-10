@@ -57,6 +57,8 @@ export type HintListener = (sid: string, hint: LiveHint) => void;
 /** In-memory implementation of the shared route contract. One instance per page load. */
 export class MockServer {
 	signedIn = true;
+	/** Set by DELETE /me (tests check it). */
+	accountDeleted = false;
 	spaces = new Map<string, SpaceState>();
 	listeners = new Set<HintListener>();
 	/** Set to a route key (for example 'POST /items/:iid/rank') to make its next call fail, to test rollback. */
@@ -326,6 +328,12 @@ export class MockServer {
 
 	routes: Record<string, Handler> = {
 		'POST /auth/logout': () => {
+			this.signedIn = false;
+			return null;
+		},
+		'DELETE /me': ({ body }) => {
+			if (body?.confirm !== true) throw new MockError(400, 'invalid', 'confirm must be true');
+			this.accountDeleted = true;
 			this.signedIn = false;
 			return null;
 		},

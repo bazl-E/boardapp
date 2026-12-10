@@ -72,7 +72,6 @@
       <tr><td><code>project</code></td><td class="wrap-ok">Create and update the GitHub Project behind each space: the Status, Priority, Sprint and other fields, and the settings block in the Project README.</td></tr>
       <tr><td><code>read:org</code></td><td class="wrap-ok">List your organizations, so you can create spaces for organization repositories, and see whether an organization blocks the app.</td></tr>
       <tr><td><code>read:user</code></td><td class="wrap-ok">Your login, name and avatar, shown on your cards and comments.</td></tr>
-      <tr><td><code>user:email</code></td><td class="wrap-ok">Requested at sign-in, but boardapp does not read your GitHub email addresses today. For email notifications you type an address yourself and confirm it from a link we send there.</td></tr>
     </tbody>
   </table></div>
   <div class="callout tip"><b>Your token stays on the server.</b><p>The GitHub token is stored encrypted on the server and is never sent to your browser. Every call to GitHub is made with your own token, so you can never see or change more in boardapp than you can on GitHub. More in <a href="security.html">Privacy and security</a>.</p></div>
@@ -168,9 +167,8 @@
   <p>Open the profile menu (your avatar, top right) and choose <strong>Sign out</strong>. Your session is ended on the server at once, so an old cookie stops working. AI assistants you connected keep working until you revoke them under <strong>Connected apps</strong> in the same menu.</p>
   <h3>Delete your account</h3>
   <p>Deleting your account removes everything boardapp keeps about you (sessions, notifications, saved filters, stars, connected assistants and their logs) and withdraws boardapp's access on GitHub. Your issues, comments and Projects are not touched: they are yours on GitHub.</p>
-  <p>The app does not have a button for this yet. While signed in, open your browser's developer console on the boardapp page and run:</p>
-  <div class="code"><pre><code>fetch('/api/me', { method: 'DELETE', headers: { 'content-type': 'application/json', 'X-Boardapp': '1' }, body: JSON.stringify({ confirm: true }) }).then((r) =&gt; console.log(r.status))</code></pre></div>
-  <p>A <code>204</code> means it worked. To withdraw access from GitHub's side as well (or instead), open GitHub, <strong>Settings</strong>, <strong>Applications</strong>, <strong>Authorized OAuth Apps</strong>, and revoke boardapp.</p>
+  <p>Open your profile menu (your picture, top right), choose <strong>Account</strong>, then <strong>Delete my account</strong>. Type your GitHub username to confirm. You are signed out at once and land on the sign-in page.</p>
+  <p>To withdraw access from GitHub's side as well (or instead), open GitHub, <strong>Settings</strong>, <strong>Applications</strong>, <strong>Authorized OAuth Apps</strong>, and revoke boardapp.</p>
 </section>
 <nav class="pager" aria-label="Previous and next"><a class="prev" href="./"><small>Previous</small><b>Help desk</b></a><a class="next" href="self-hosting.html"><small>Next</small><b>Self-hosting guide</b></a></nav>
     </article>

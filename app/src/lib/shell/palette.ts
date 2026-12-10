@@ -18,6 +18,7 @@ export function actions(src: Pick<PaletteSources, 'shortcutsOn'>): PaletteEntry[
 		{ id: 'a:spaces', group: 'Actions', label: 'Go to all spaces', href: '/spaces' },
 		{ id: 'a:filters', group: 'Actions', label: 'Go to filters', href: '/filters' },
 		{ id: 'a:search', group: 'Actions', label: 'Advanced search', href: '/search?mode=query' },
+		{ id: 'a:account', group: 'Actions', label: 'Account settings', href: '/settings/account' },
 		{ id: 'a:notifications', group: 'Actions', label: 'Notification settings', href: '/settings/notifications' },
 		{ id: 'a:help', group: 'Actions', label: 'Keyboard shortcuts', hint: '?', action: 'shortcuts' },
 		{ id: 'a:toggle', group: 'Actions', label: src.shortcutsOn ? 'Turn keyboard shortcuts off' : 'Turn keyboard shortcuts on', action: 'toggle-shortcuts' }

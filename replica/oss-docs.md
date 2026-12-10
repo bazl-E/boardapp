@@ -89,3 +89,9 @@ default, `--apply` asks before each change, never handles secret values). The sc
   needs `RESEND_API_KEY` and `MAIL_FROM`).
 - architecture.md says one daily cron; `wrangler.jsonc` has an hourly and a daily trigger.
 - architecture.md says webhooks are registered automatically; see decision 7.
+
+## After the merge (main session, 2026-12-10)
+
+- License: MIT (LICENSE at the root, README updated), chosen by the owner.
+- Actions pinned to full commit SHAs (looked up with `gh api`), so the "Pin the actions" step is done.
+- The landing page's assistant demo now names real tools: `set_item_fields`, `update_item` and `merge_items`.

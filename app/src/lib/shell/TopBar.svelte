@@ -183,6 +183,7 @@
 				<div class="font-semibold">{ui.me?.user.name ?? ui.me?.user.login}</div>
 				<div class="text-sm text-muted">@{ui.me?.user.login}</div>
 			</div>
+			<a role="menuitem" class="menu-item" href="/settings/account" onclick={close}>Account</a>
 			<a role="menuitem" class="menu-item" href="/settings/notifications" onclick={close}>Notification settings</a>
 			<a role="menuitem" class="menu-item" href="/settings/connected-apps" onclick={close}>Connected apps</a>
 			<button role="menuitem" class="menu-item" onclick={() => { close(); ui.shortcutsOpen = true; }}>Keyboard shortcuts</button>

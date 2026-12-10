@@ -131,4 +131,4 @@ in a public issue. See [SECURITY.md](SECURITY.md) and [site/help/security.html](
 
 ## License
 
-License: to be chosen by the owner.
+MIT. See [LICENSE](LICENSE).

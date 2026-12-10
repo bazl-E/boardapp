@@ -812,21 +812,21 @@
         <p class="intro" data-reveal style="--d:60ms;margin-bottom:0">boardapp is an MCP server. Claude and other assistants can search, create, move and update tickets for you, with the permissions you grant.</p>
         <ul class="plain" data-reveal style="--d:120ms">
           <li>Choose read, write or admin, and which spaces it may touch.</li>
-          <li>Anything that deletes asks for confirmation first.</li>
+          <li>Anything that deletes, merges or removes asks for confirmation first.</li>
           <li>See every call it made, and revoke it in one click.</li>
         </ul>
         <pre class="cmd" data-reveal style="--d:180ms"><code>claude mcp add --transport http boardapp \
   https://your-boardapp.example/mcp</code></pre>
       </div>
-      <div class="chat" id="chat" data-reveal style="--d:120ms" role="img" aria-label="An assistant moves WEB-14 to In review, assigns it, and asks for confirmation before deleting anything.">
+      <div class="chat" id="chat" data-reveal style="--d:120ms" role="img" aria-label="An assistant moves WEB-14 to In review, assigns it, and asks for confirmation before merging two tickets.">
         <div class="chat-head" aria-hidden="true"><span>Assistant connected to boardapp</span><span class="scope"><span>Read</span><span class="on">Write</span><span>Admin</span></span></div>
         <div class="chat-body" aria-hidden="true">
           <div class="msg me">Move WEB-14 to In review and give it to me.</div>
-          <div class="tool" data-tool><span class="st"></span>move_item WEB-14 status "In review"</div>
-          <div class="tool" data-tool><span class="st"></span>assign_item WEB-14 to you</div>
+          <div class="tool" data-tool><span class="st"></span>set_item_fields WEB-14 status "In review"</div>
+          <div class="tool" data-tool><span class="st"></span>update_item WEB-14 assignees [you]</div>
           <div class="msg bot">Done. WEB-14 is in In review and assigned to you.</div>
-          <div class="msg me">Delete the duplicate, WEB-29.</div>
-          <div class="tool ask" data-ask>delete_item needs your confirmation first</div>
+          <div class="msg me">WEB-29 is the same thing. Merge it into WEB-14.</div>
+          <div class="tool ask" data-ask>merge_items needs your confirmation first</div>
         </div>
       </div>
     </div>

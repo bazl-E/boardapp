@@ -21,7 +21,7 @@ describe('auth', () => {
 		expect(res.status).toBe(302);
 		const loc = new URL(res.headers.get('location')!);
 		expect(loc.origin + loc.pathname).toBe('https://github.com/login/oauth/authorize');
-		expect(loc.searchParams.get('scope')).toBe('repo project read:org read:user user:email');
+		expect(loc.searchParams.get('scope')).toBe('repo project read:org read:user');
 		expect(loc.searchParams.get('code_challenge_method')).toBe('S256');
 		expect(loc.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		expect(loc.searchParams.get('redirect_uri')).toBe('http://localhost/api/auth/callback');
