@@ -42,7 +42,7 @@ test.describe('board wave 5', () => {
 		menu = await cardMenu(page, 'APP-9');
 		await menu.getByRole('menuitem', { name: 'Add flag' }).click();
 		await expect(card(page, 'APP-9')).toHaveAccessibleName(/flagged/);
-		expect((await mockItem(page, 'APP-9')).labels.map((l: { name: string }) => l.name)).toContain('flagged');
+		await expect.poll(async () => (await mockItem(page, 'APP-9')).labels.map((l: { name: string }) => l.name)).toContain('flagged');
 
 		menu = await cardMenu(page, 'APP-11');
 		await menu.getByRole('menuitem', { name: 'Remove from sprint' }).click();

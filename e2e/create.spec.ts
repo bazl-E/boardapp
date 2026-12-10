@@ -55,7 +55,7 @@ test.describe('F08 create a work item', () => {
 		const c = card(column(page, 'To Do'), 'APP-26');
 		await expect(c).toBeVisible();
 		await expect(c).toHaveAccessibleName(/Crash when the board has no columns, Bug, High priority, assigned to Riya Kapoor, 3 points/);
-		await expect(c).toContainText('needs-design');
+		await expect(c.locator('..')).toContainText('needs-design'); // the card box around the link
 		const it = await mockItem(page, 'APP-26');
 		expect(it.parentId).toBe('I_2');
 		expect(it.labels.map((l: { name: string }) => l.name).sort()).toEqual(['frontend', 'needs-design']);

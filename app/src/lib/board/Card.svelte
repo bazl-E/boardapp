@@ -157,22 +157,25 @@
 		<div class="pointer-events-none relative flex flex-1 flex-col gap-1.5 p-2">
 			{#if cover}<CardCover iid={item.id} />{/if}
 			<span class="line-clamp-2 text-sm font-medium {onmenu ? 'pr-12' : ''}" aria-hidden="true">{item.title}</span>
+			<!-- The card's own controls sit right-aligned and narrow, so the middle of a card always opens it. -->
 			{#if labels.length || (epic && shown('epic'))}
-				<span class="flex flex-wrap gap-1 overflow-hidden" style="max-height:20px">
-					{#each labels.slice(0, 2) as l (l.name)}<span aria-hidden="true"><LabelChip label={l} /></span>{/each}
-					{#if labels.length > 2}<span class="text-xs text-muted" aria-hidden="true">+{labels.length - 2}</span>{/if}
+				<span class="flex items-center gap-1 overflow-hidden" style="max-height:20px">
+					<span class="flex min-w-0 flex-1 gap-1 overflow-hidden">
+						{#each labels.slice(0, 2) as l (l.name)}<span aria-hidden="true"><LabelChip label={l} /></span>{/each}
+						{#if labels.length > 2}<span class="text-xs text-muted" aria-hidden="true">+{labels.length - 2}</span>{/if}
+					</span>
 					{#if epic && shown('epic')}
 						{#if onparentmenu}
 							<button
 								type="button"
-								class="pointer-events-auto max-w-40 truncate rounded-xs bg-type-epic/15 px-1 text-xs font-semibold text-type-epic uppercase hover:underline"
+								class="pointer-events-auto max-w-[35%] shrink-0 truncate rounded-xs bg-type-epic/15 px-1 text-xs font-semibold text-type-epic uppercase hover:underline"
 								aria-label={`Parent ${epic.key} ${epic.title}, actions`}
 								aria-haspopup="menu"
 								title={`Parent: ${epic.key} ${epic.title}`}
 								onclick={(e) => onparentmenu(e.currentTarget, epic)}>{epic.title}</button
 							>
 						{:else}
-							<span class="max-w-40 truncate rounded-xs bg-type-epic/15 px-1 text-xs font-semibold text-type-epic uppercase" title={`Parent: ${epic.key} ${epic.title}`}>{epic.title}</span>
+							<span class="max-w-[35%] shrink-0 truncate rounded-xs bg-type-epic/15 px-1 text-xs font-semibold text-type-epic uppercase" title={`Parent: ${epic.key} ${epic.title}`}>{epic.title}</span>
 						{/if}
 					{/if}
 				</span>
@@ -183,7 +186,7 @@
 					{#if item.subIssues.total && shown('subtasks')}
 						<button
 							type="button"
-							class="pointer-events-auto -mx-1 flex items-center gap-1 rounded-xs px-1 hover:bg-btn-secondary"
+							class="pointer-events-auto -mr-1 ml-auto flex items-center gap-1 rounded-xs px-1 hover:bg-btn-secondary"
 							aria-expanded={open}
 							aria-label={`${open ? 'Hide' : 'Show'} sub-tasks of ${item.key}, ${item.subIssues.completed} of ${item.subIssues.total} done`}
 							onclick={() => (open = !open)}

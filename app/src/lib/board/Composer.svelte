@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import type { User } from '@boardapp/shared';
+	import { tick } from 'svelte';
 	import { CalendarDays, UserRound } from '@lucide/svelte';
 	import type { ComposerDraft } from './composer';
 
@@ -40,6 +41,7 @@
 		const ok = await onsubmit({ title: t, type, assignee, due });
 		busy = false;
 		if (ok) title = '';
+		await tick();
 		input?.focus();
 	}
 	function key(e: KeyboardEvent) {
@@ -59,7 +61,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form bind:this={root} class="flex flex-col gap-1.5 rounded-sm bg-raised p-2 shadow-raised" aria-label={label} onsubmit={submit} onkeydown={key} onfocusout={out}>
 	<!-- svelte-ignore a11y_autofocus -->
-	<input bind:this={input} class="input" placeholder="What needs doing?" aria-label={label} bind:value={title} autofocus maxlength="256" disabled={busy} />
+	<input bind:this={input} class="input" placeholder="What needs doing?" aria-label={label} bind:value={title} autofocus maxlength="256" aria-busy={busy} />
 	<div class="flex flex-wrap items-center gap-1">
 		<select class="input h-7 w-auto py-0 text-xs" aria-label="Work type" bind:value={type}>
 			{#each types as t (t)}<option value={t}>{t}</option>{/each}

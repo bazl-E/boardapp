@@ -306,15 +306,16 @@
 	}
 	let limitCol = $state<BoardColumn | null>(null);
 	let limitOpen = $state(false);
-	let limitMin = $state('');
-	let limitMax = $state('');
+	// Number inputs bind numbers (null when empty).
+	let limitMin = $state<number | string | null>(null);
+	let limitMax = $state<number | string | null>(null);
 	function openLimit(c: BoardColumn) {
 		limitCol = c;
-		limitMin = c.min == null ? '' : String(c.min);
-		limitMax = c.max == null ? '' : String(c.max);
+		limitMin = c.min;
+		limitMax = c.max;
 		limitOpen = true;
 	}
-	const toLimit = (v: string) => (v.trim() === '' ? null : Number(v));
+	const toLimit = (v: number | string | null) => (v == null || String(v).trim() === '' ? null : Number(v));
 	async function saveLimit() {
 		if (!limitCol) return;
 		if (await writeBoard(setColumnLimits(board, limitCol.name, toLimit(limitMin), toLimit(limitMax)), `Limits of ${limitCol.name} saved`)) limitOpen = false;
