@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help desk
+    url: https://github.com/bazl-E/boardapp/tree/main/site/help
+    about: Guides and answers to common questions (getting started, self-hosting, AI assistants, limits).
+  - name: Report a security vulnerability
+    url: https://github.com/bazl-E/boardapp/security/advisories/new
+    about: Please report security problems privately here, never in a public issue.

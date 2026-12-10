@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in boardapp does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please do not include tokens, secrets or private data.
+        **Security problems:** do not report them here. Use private vulnerability reporting on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen instead.
+      placeholder: When I drag a card to Done, it jumps back to In progress.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      description: The shortest list of steps that shows the problem.
+      placeholder: |
+        1. Open a scrum space with an active sprint
+        2. Drag a card from In progress to Done
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which copy?
+      options:
+        - The hosted copy
+        - My own copy (self-hosted)
+        - Local development
+        - Mock mode
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: For your own copy, the commit you deployed (git log -1 --format=%h).
+      placeholder: 1a2b3c4
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox 133 on Windows 11, Safari on iPhone
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Board
+        - Backlog and sprints
+        - Item view
+        - List and search
+        - Reports and dashboards
+        - Notifications
+        - AI assistants (MCP)
+        - Sign-in
+        - Settings
+        - Import or export
+        - Self-hosting and deploy
+        - Website and help desk
+        - Something else
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs or anything else
+      description: Error messages from the browser console or `npx wrangler tail` help a lot. Remove anything private first.
