@@ -24,6 +24,9 @@ export function createMockFetch(server: MockServer, opts: { latency?: number; ba
 		if (latency) await new Promise((r) => setTimeout(r, latency));
 		const route = compiled.find((c) => c.method === method && c.re.test(path));
 		if (!route) return json(404, { error: { code: 'not_found', message: `No route ${method} ${path}` } });
+		// e2e: __mock.slow = { 'POST /items/:iid/rank': 1500 } answers that route as slowly as real GitHub can.
+		const extra = server.slow?.[route.key];
+		if (extra) await new Promise((r) => setTimeout(r, extra));
 		const handler = server.routes[route.key];
 		if (!handler) return json(501, { error: { code: 'not_implemented', message: `${route.key} is not in the mock` } });
 		if (method !== 'GET' && (init?.headers as Record<string, string> | undefined)?.['x-boardapp'] !== '1')

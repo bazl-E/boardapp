@@ -61,6 +61,8 @@ export class MockServer {
 	listeners = new Set<HintListener>();
 	/** Set to a route key (for example 'POST /items/:iid/rank') to make its next call fail, to test rollback. */
 	failNext: string | null = null;
+	/** Extra delay per route key in ms (e2e: replies that arrive out of order, as on real GitHub). */
+	slow: Record<string, number> = {};
 	batchCalls = 0;
 	/** The `notify` flag of each POST /batch (e2e: bulk changes with notifications off). */
 	batchNotify: (boolean | null)[] = [];

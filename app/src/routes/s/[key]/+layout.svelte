@@ -1,6 +1,6 @@
 <!-- Space shell: sidebar (drawer on phones), space data and live updates for every page under /s/[key]. -->
 <script lang="ts">
-	import type { LiveHint } from '@boardapp/shared';
+	import type { Item, LiveHint } from '@boardapp/shared';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -8,6 +8,7 @@
 	import { fetchAllItems, fetchSpace, qk } from '#lib/queries.js';
 	import { connectLive, type LiveStatus } from '#lib/live.js';
 	import { refreshItems } from '#lib/liveSync.js';
+	import { keepPending } from '#lib/pendingWrites.js';
 	import { startChangePoll } from '#lib/changePoll.js';
 	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
 	import { setTypeIcons } from '#lib/ui/typeIcons.svelte.js';
@@ -32,7 +33,8 @@
 	let liveStatus = $state<LiveStatus>('connecting');
 	const items = createQuery(() => ({
 		queryKey: qk.items(sid ?? ''),
-		queryFn: () => fetchAllItems(sid!),
+		// Items with a change in flight keep their local copy: this refetch may predate that change (pendingWrites.ts).
+		queryFn: async () => keepPending(await fetchAllItems(sid!), qc.getQueryData<Item[]>(qk.items(sid!))),
 		enabled: !!sid,
 		// Fallback when the live socket is down: refetch every 60 seconds while the tab is visible.
 		refetchInterval: liveStatus === 'down' ? 60_000 : false,

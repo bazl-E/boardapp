@@ -1,3 +1,5 @@
+import { finishWrite, startWrite } from './pendingWrites';
+
 /** The part of TanStack's QueryClient that optimistic updates need (so tests can use a plain fake). */
 export interface CacheLike {
 	getQueryData<T>(key: readonly unknown[]): T | undefined;
@@ -35,7 +37,9 @@ type Keyed = { id: string };
 /**
  * Optimistic change to one item of a cached list (REV-15). On failure only the fields this change touched
  * are put back, and only where the cache still holds the optimistic value: other items, later changes to
- * the same item and refetches that landed in between are kept.
+ * the same item and refetches that landed in between are kept. When a later change to the same item was sent
+ * before this one's reply arrived, the reply is older than what the person sees: `onSuccess` is skipped and the
+ * newest change's reply settles the item (pendingWrites.ts).
  */
 export async function optimisticItem<I extends Keyed, R>(
 	cache: CacheLike,
@@ -60,11 +64,13 @@ export async function optimisticItem<I extends Keyed, R>(
 		}
 		cache.setQueryData<I[]>(key, (old) => old?.map((x) => (x.id === id ? update(x) : x)));
 	}
+	const token = startWrite(id);
 	try {
 		const r = await run();
-		opts.onSuccess?.(r);
+		if (finishWrite(id, token).newest) opts.onSuccess?.(r);
 		return r;
 	} catch (e) {
+		finishWrite(id, token);
 		cache.setQueryData<I[]>(key, (old) =>
 			old?.map((x) => {
 				if (x.id !== id) return x;

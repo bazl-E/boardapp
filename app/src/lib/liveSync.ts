@@ -1,3 +1,4 @@
+import { writing } from './pendingWrites';
 import type { Item } from '@boardapp/shared';
 import { api } from './api';
 import { qk, replaceItem } from './queries';
@@ -45,7 +46,8 @@ export async function refreshItems(
 	const got = new Set(fresh.map((x) => x.id));
 	cache.setQueryData<Item[]>(qk.items(sid), (old) => {
 		let next = old?.filter((x) => got.has(x.id) || !unique.includes(x.id));
-		for (const it of fresh) next = replaceItem(next, it);
+		// An item with a change in flight keeps what the person sees: this refresh may predate that change.
+		for (const it of fresh) if (!writing(it.id)) next = replaceItem(next, it);
 		return next;
 	});
 	return 'merged';
