@@ -55,7 +55,8 @@ the route's zod schema) where the route has them.
   `get_attachment` (base64, 5 MB at most, images as image content), `get_development` (linked PRs, branches),
   `report_summary` (counts by status, priority, assignee, open vs done, points), `report_history` (status, close,
   reopen and assignment events, from the reports worker's route), the six report tools below, `dashboard_list`,
-  `dashboard_get`, `list_notifications`, `list_saved_filters`.
+  `dashboard_get`, `list_notifications`, `list_saved_filters` (yours and the ones shared with you), `list_stars`
+  (starred spaces and items), `list_space_attachments` (every attachment in a space).
 - **reports (read):** `report_velocity` (committed and completed items and points per started sprint, average cycle
   time), `report_cycle_time` (items completed in the range: average, median, 85th percentile, per sprint, the 20 slowest),
   `report_time_in_status` (average days per status), `report_workload` (items and points per assignee, split by

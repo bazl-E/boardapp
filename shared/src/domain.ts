@@ -256,8 +256,19 @@ export const SpaceConfig = z.object({
 	color: z.string().max(20).optional(),
 	/** Agile feature toggles; a missing key means on. Off hides the matching tab. */
 	features: z.object({ backlog: z.boolean(), sprints: z.boolean(), estimation: z.boolean(), releases: z.boolean(), components: z.boolean() }).partial().optional(),
-	/** Space tab order and hidden tabs, by tab id (backlog, board, list, releases, components). */
-	tabs: z.object({ order: z.array(z.string()), hidden: z.array(z.string()) }).optional(),
+	/**
+	 * Space tabs by id (backlog, board, list, releases, components, and the optional archived and attachments):
+	 * order, hidden tabs, optional tabs added to the space, the tab the space opens on, and renamed tab labels.
+	 */
+	tabs: z
+		.object({
+			order: z.array(z.string()),
+			hidden: z.array(z.string()),
+			added: z.array(z.string().max(20)).max(10).optional(),
+			default: z.string().max(20).optional(),
+			labels: z.record(z.string().max(20), z.string().trim().min(1).max(30)).optional()
+		})
+		.optional(),
 	/** Smart commits from push webhooks (`KEY-12 #comment text`, `#done`). */
 	smartCommits: z.boolean().optional(),
 	/** Working weekdays and holidays; absent means every day counts. */
@@ -442,7 +453,16 @@ export const SavedFilter = z.object({
 	name: z.string().min(1).max(120),
 	query: z.string().max(4000),
 	spaceId: z.string().nullable(),
-	starred: z.boolean()
+	starred: z.boolean(),
+	/** What the filter is for (filters page, save dialog). */
+	description: z.string().max(500).nullable().optional(),
+	/** Login of the person who saved it (set by the server). */
+	owner: z.string().optional(),
+	/** The caller's rights: the owner, an editor (name, description, query) or a viewer (runs it). Set by the server. */
+	access: z.enum(['owner', 'edit', 'view']).optional(),
+	/** People who may run it, and people who may also change it (logins). Listed for the owner only. */
+	viewers: z.array(z.string()).optional(),
+	editors: z.array(z.string()).optional()
 });
 export type SavedFilter = z.infer<typeof SavedFilter>;
 

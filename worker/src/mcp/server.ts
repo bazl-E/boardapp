@@ -331,13 +331,14 @@ async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string,
 	return null;
 }
 
-/** Restricted grants: drop spaces, notifications and saved filters of other spaces from list results. */
+/** Restricted grants: drop spaces, notifications, saved filters and stars of other spaces from list results. */
 export function limitToSpaces(d: ToolDef, data: unknown, allowed: string[]): unknown {
 	if (!data || typeof data !== 'object') return data;
 	const o = { ...(data as Record<string, unknown>) };
 	const keep = <T>(list: unknown, ok: (x: T) => boolean) => (Array.isArray(list) ? (list as T[]).filter(ok) : list);
 	if (d.name === 'list_spaces') o.spaces = keep<{ id: string }>(o.spaces, (x) => allowed.includes(x.id));
 	if (d.name === 'list_notifications') o.items = keep<{ spaceId: string | null }>(o.items, (x) => !!x.spaceId && allowed.includes(x.spaceId));
+	if (d.name === 'list_stars') o.stars = keep<{ spaceId: string }>(o.stars, (x) => allowed.includes(x.spaceId));
 	if (d.name === 'list_saved_filters') o.filters = keep<{ spaceId: string | null }>(o.filters, (x) => x.spaceId === null || allowed.includes(x.spaceId));
 	return o;
 }
@@ -392,7 +393,7 @@ async function dispatch(cc: McpCallContext, d: ToolDef, args: Record<string, unk
 	}
 	const { query, body } = placeSid(d.route, sid, q0, args.body);
 	const res = await callRoute(env, ctx, session, d.route, params, query, body);
-	if (allowed && res.ok && res.status === 200 && ['list_spaces', 'list_notifications', 'list_saved_filters'].includes(d.name)) {
+	if (allowed && res.ok && res.status === 200 && ['list_spaces', 'list_notifications', 'list_saved_filters', 'list_stars'].includes(d.name)) {
 		return ok(`${d.title}: done.`, limitToSpaces(d, await res.json(), allowed));
 	}
 	return fromResponse(res, d.title);
