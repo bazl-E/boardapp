@@ -125,6 +125,32 @@ All four were found while writing `e2e/features.spec.ts` and fixed in 913dda0; t
 - BUG-09 (S4, mock seed): notification N_3 had number 3 (the Billing epic) with APP-4's title; now number 4.
   Status: Fixed in 913dda0; NB-H1 passes without a marker (Playwright 90 passed at ec63724).
 
+### BUG-10 to BUG-16: real-GitHub check of rounds 3 and 4 (2026-12-10)
+
+Found by driving the sandbox space (bazl-E/boardapp-sandbox) against real GitHub. The mock API passed all of them.
+
+- BUG-10 (S2, archive): "Show archived items" was always empty. GitHub's Project `items` leaves archived items out
+  unless `archivedStates: [ARCHIVED]` is passed; the mock returned them. Fixed in 5641e96 (new `ArchivedItems`
+  query, the worker test now models GitHub's default). Checked live: archive, list, restore from the dialog.
+- BUG-11 (S2, search): lower-case keywords (`type in (Bug, Task)`, `sprint in openSprints()`, `status changed`)
+  were sent to GitHub as plain words and found nothing. They are query syntax when the text parses, plain words
+  otherwise ("crash in login page"). Fixed in 5641e96.
+- BUG-12 (S2, search): `openSprints()`, `futureSprints()` and `closedSprints()` had no sprint states in
+  cross-space search. The hits' Projects are read for them, only when the query names one. Fixed in 5641e96.
+- BUG-13 (S3, query language): `issue in updatedBy(...)` failed to parse; `issue` is now a name for `key`, as in
+  Jira. Fixed in 5641e96.
+- BUG-14 (S2, media viewer, reported by Bazi): the video had no visible time bar. app.css resets Tailwind's palette
+  and never defined white or black, so `bg-white/25`, `bg-white`, `bg-black/80` and `text-white` drew nothing
+  (time bar, button hovers, hover-time label). Fixed in 15e58ce, with a guard test that every palette color used
+  in the app is defined in the theme. Checked live: the bar shows, clicking at 75% jumps to 0:04 of 0:05.
+- BUG-15 (S1, MCP): connecting an MCP client failed at GitHub with "The redirect_uri is not associated with this
+  application": the connection's GitHub step used `/api/auth/callback/mcp`, which GitHub refused although it is a
+  sub-path of the registered callback. It now uses the registered `/api/auth/callback` with an `mcp.` state.
+  Fixed in dae13cf.
+- BUG-16 (S4, wording and UI): the required-field message read "needs comment. Open the item to fill them in"
+  (0673eab: "needs a comment. Open the item to add it."), and CSV import offered "Resume import" after every
+  row was in (a3bdcbc: "All rows imported", disabled).
+
 ## To check (not reproduced as a bug)
 
 - Creating a label in the create dialog and pressing Create before the label request returns drops the new label (the picker adds it only after `PUT /labels` resolves). The test waits for the picker; a fast user might not.

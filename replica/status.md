@@ -179,3 +179,31 @@ Parity **99.6 / 100** (191 features counted, 15 skipped because GitHub cannot su
 Still partial (could-haves): a few history-based query functions (`watchedWorkItems`, `votedWorkItems`, `workItemHistory`; the `watcher`, `votes` and `updatedBy()` forms cover the same searches), the `hierarchyLevel` and link-type fields in cross-space search, and a direct keyboard key for adding a link.
 
 Verified by the main session on a clean checkout of 17a04a0: typecheck 0 errors; unit tests 214 shared, 268 app, 381 worker; Playwright 262 passed, 0 failed, 125 visual screenshot tests skipped by default; `pnpm audit --prod`: no known vulnerabilities. SvelteKit 3.5.2, Vite 8, TypeScript 6.
+
+## Real-GitHub check of rounds 3 and 4 (2026-12-10)
+
+Driven on the sandbox space (bazl-E/boardapp-sandbox, space SMK) against real GitHub, through the API and the UI.
+Seven bugs found and fixed (BUG-10 to BUG-16 in bugs.md); every fix has a test that models GitHub's real behavior.
+
+| area | result |
+| --- | --- |
+| Reports (history, status, workload, flow, burndown), CSV exports | pass |
+| Dashboards (shared, saved in the Project README) | pass |
+| Custom fields (select, text), start date | pass |
+| Comment reactions, votes, watchers | pass |
+| Development panel, create branch | pass |
+| Clones link (both items record it) | pass |
+| Archive and restore | fixed (BUG-10), then pass |
+| Search: `in (...)`, sprint functions, `updatedBy()`, `was`, `changed` | fixed (BUG-11 to 13), then pass |
+| Attachments: drop upload, image zoom and download, video play, sound, seek, ZIP of all | time bar fixed (BUG-14), then pass |
+| Workflow rules: required comment (server 409 and transition dialog), auto-assign | pass (wording BUG-16) |
+| Automation rule: dry run, live label and comment on move | pass |
+| Email (log provider): address confirm flow; notification rules saved | pass |
+| CSV import: types, status, priority, points, labels, parent | pass ("Resume import" BUG-16) |
+| MCP: register, consent, GitHub step, token, 89 tools, space limit, scope refusal, revoke | fixed (BUG-15), then pass |
+
+Not checked on real GitHub: transfer to another repo (needs a second sandbox repo), browser push (needs a
+permission prompt only a person can accept), email delivery through Resend (needs a key; the log provider works).
+
+Verified after the fixes (a3bdcbc and dae13cf on main): typecheck 0 errors; unit tests 214 shared, 270 app,
+383 worker; Playwright 262 passed, 0 failed, 125 visual screenshot tests skipped by default.
