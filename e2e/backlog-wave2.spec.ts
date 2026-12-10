@@ -2,7 +2,7 @@
 // labels, bulk edit with review, close as not planned and delete, inline edit, epic and version panels,
 // item count estimation, insights (workload), right-click menu.
 import type { Page } from '@playwright/test';
-import { test, expect, gotoBacklog, row, seedWith, SPACE, drag, mockItem } from './fixtures';
+import { test, expect, gotoBacklog, row, seedWith, SPACE, drag, mockItem, openRowMenu } from './fixtures';
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Bulk actions' });
@@ -127,13 +127,12 @@ test.describe('backlog wave 2', () => {
 		await gotoBacklog(page);
 		const keys = await keysIn(page, 'Backlog');
 		const last = keys.at(-1)!;
-		await row(page, last).click({ button: 'right' });
-		const m = page.getByRole('menu', { name: `${last} actions` });
+		const m = await openRowMenu(page, last);
 		await expect(m.getByRole('menuitem', { name: 'Open' })).toBeVisible();
 		await m.getByRole('menuitem', { name: 'Send to top' }).click();
 		await expect.poll(async () => (await keysIn(page, 'Backlog'))[0]).toBe(last);
-		await row(page, last).click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Move to APP Sprint 2' }).click();
+		// The row slides to the top; open its menu once it has settled.
+		await (await openRowMenu(page, last)).getByRole('menuitem', { name: 'Move to APP Sprint 2' }).click();
 		await expect(row(region(page, 'APP Sprint 2'), last)).toBeVisible();
 	});
 

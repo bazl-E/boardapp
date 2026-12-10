@@ -2,16 +2,13 @@
 // sprint commitment and work types, epic reorder, bulk due date, parent and "Send notifications", and sprint
 // times with automatic start and complete.
 import type { Page } from '@playwright/test';
-import { expect, gotoBacklog, mockConfig, mockItem, row, seedWith, test } from './fixtures';
+import { expect, gotoBacklog, mockConfig, mockItem, openRowMenu, row, seedWith, test } from './fixtures';
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Bulk actions' });
 const keysIn = async (page: Page, name: string) =>
 	(await region(page, name).locator('[data-row-id] a').evaluateAll((els) => els.map((e) => e.querySelector('.font-mono')?.textContent?.trim() ?? ''))).filter(Boolean);
-const rowMenu = async (page: Page, key: string) => {
-	await row(page, key).click({ button: 'right' });
-	return page.getByRole('menu', { name: `${key} actions` });
-};
+const rowMenu = (page: Page, key: string) => openRowMenu(page, key);
 
 test('BL5-1 row menu: flag, move down and up, split', async ({ page }) => {
 	await gotoBacklog(page);

@@ -117,8 +117,10 @@ test.describe('board wave 5', () => {
 		await page.getByRole('button', { name: 'In Progress column actions' }).click();
 		await page.getByRole('menuitem', { name: 'Move right' }).click();
 		await expect.poll(async () => (await mockConfig(page)).config.boards[0].columns.map((c: { name: string }) => c.name)).toEqual(['To Do', 'Ready for Testing', 'In Progress', 'Done']);
-		const names = await page.getByRole('region').locator('h2').allTextContents();
-		expect(names.map((n) => n.split(',')[0]!.trim())).toEqual(['To Do', 'Ready for Testing', 'In Progress', 'Done']);
+		// The board re-renders a moment after the config is saved: wait for the headings' end state.
+		await expect
+			.poll(async () => (await page.getByRole('region').locator('h2').allTextContents()).map((n) => n.split(',')[0]!.trim()))
+			.toEqual(['To Do', 'Ready for Testing', 'In Progress', 'Done']);
 
 		await column(page, 'Ready for Testing').getByRole('heading', { level: 2 }).dblclick();
 		const input = page.getByRole('textbox', { name: 'New name for Ready for Testing' });

@@ -243,7 +243,16 @@ test.describe('S24 notifications bell', () => {
 		await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
 		await expect(page.getByRole('menu').getByLabel('Unread')).toHaveCount(0);
 
-		// The server agrees after a reload.
+		// The server agrees after a reload. The page marks them read at once and tells the server right after:
+		// wait for the server's end state first, or a reload can cut the request off.
+		await expect
+			.poll(() =>
+				page.evaluate(() => {
+					const m = (window as unknown as { __mock: { routes: Record<string, (i: unknown) => { unread: number }> } }).__mock;
+					return m.routes['GET /notifications']!({ params: {}, query: {}, body: {} }).unread;
+				})
+			)
+			.toBe(0);
 		await page.reload();
 		await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
 	});
