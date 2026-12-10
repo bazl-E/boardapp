@@ -1,5 +1,5 @@
 import type { FieldWrite, Item, ItemDetail } from '@boardapp/shared';
-import { parseWebLinks, withWebLinks } from './webLinks';
+import { parseWebLinks, withWebLinks, type RelLink } from './webLinks';
 
 /** Which parts of an item a copy takes along (clone takes all; split lets the user choose). */
 export interface CopyParts {
@@ -36,6 +36,40 @@ export function copyBody(src: Item & Partial<Pick<ItemDetail, 'body'>>, title: s
 		...(parts.labels && src.labels.length ? { labels: src.labels.map((l) => l.name) } : {}),
 		...(parts.parent && src.parentId ? { parentId: src.parentId } : {}),
 		clientRequestId
+	};
+}
+
+/* ---------- Clone with options (row 190) ---------- */
+
+/** What the Clone dialog lets people choose. The copy always takes type, description, labels, people and fields. */
+export interface CloneOptions {
+	title: string;
+	attachments: boolean;
+	children: boolean;
+	links: boolean;
+	comments: boolean;
+	sprint: boolean;
+}
+
+export const cloneDefaults = (title: string): CloneOptions => ({ title: `${title} (copy)`, attachments: false, children: false, links: false, comments: false, sprint: true });
+
+/** The copy's parts: everything, with the sprint only when asked. */
+export function cloneParts(o: Pick<CloneOptions, 'sprint'>): CopyParts {
+	return { ...ALL_PARTS, sprint: o.sprint ? 'same' : null };
+}
+
+/** A copied comment: who wrote it and when, with mentions defused so nobody is notified again. */
+export function copiedComment(c: { author: { login: string } | null; createdAt: string; body: string }, fromKey: string): string {
+	const body = c.body.replace(/^\s*<!-- boardapp:reply \S+ -->\s*\n?/, '').replace(/(^|[^\w`])@(?=[A-Za-z0-9])/g, '$1@<!-- -->');
+	return `_Copied from ${fromKey}: comment by ${c.author?.login ?? 'someone'} on ${c.createdAt.slice(0, 10)}_\n\n${body}`;
+}
+
+/** Links the copy takes over: blocking links both ways and the marker links, except the source's own clone links. */
+export function cloneLinks(d: { blockedBy: { id: string }[]; blocking: { id: string }[] }, rels: RelLink[]) {
+	return {
+		blockedBy: d.blockedBy.map((r) => r.id),
+		blocking: d.blocking.map((r) => r.id),
+		rels: rels.filter((r) => r.kind !== 'clones' && r.kind !== 'is cloned by')
 	};
 }
 

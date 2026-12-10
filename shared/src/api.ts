@@ -108,7 +108,9 @@ export const BatchOp = z.discriminatedUnion('op', [
 	z.object({ op: z.literal('labels'), itemId: z.string(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) }),
 	z.object({ op: z.literal('assignees'), itemId: z.string(), add: z.array(z.string()).max(10).default([]), remove: z.array(z.string()).max(10).default([]) }),
 	// Move to another space: transfer the issue to `repoId` (linked to space `toSid`) and add it to that space's Project.
-	z.object({ op: z.literal('transfer'), itemId: z.string(), toSid: z.string(), repoId: z.string() })
+	// Optional mapping (single-item move): the status to start in (an option id of the target space) and the
+	// work type to set there when the item's type does not exist in the target space.
+	z.object({ op: z.literal('transfer'), itemId: z.string(), toSid: z.string(), repoId: z.string(), statusId: z.string().max(100).optional(), type: z.string().max(100).optional() })
 ]);
 export type BatchOp = z.infer<typeof BatchOp>;
 

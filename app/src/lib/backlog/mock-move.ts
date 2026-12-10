@@ -32,6 +32,9 @@ export function installMoveMock(server: MockServer): void {
 				const k = s.items.findIndex((x) => x.id === op.itemId);
 				if (k < 0) throw new MockError(404, 'not_found', 'Item not found');
 				const it = s.items[k]!;
+				if (op.statusId && !t.statuses.some((x) => x.id === op.statusId)) throw new MockError(400, 'invalid', `No such status in ${t.space.key}`);
+				const statusId = op.statusId ?? t.config.boards[0]?.columns[0]?.statuses[0] ?? t.statuses[0]?.id ?? null;
+				const done = t.statuses.find((x) => x.id === statusId)?.category === 'done';
 				const sameRepo = it.repo === repo.id;
 				const number = sameRepo ? it.number : Math.max(0, ...t.items.filter((x) => x.repo === repo.id).map((x) => x.number)) + 1;
 				const id = sameRepo ? it.id : `I_${number}_${t.space.key}`;
@@ -45,7 +48,11 @@ export function installMoveMock(server: MockServer): void {
 					key: t.repos.length > 1 ? `${t.space.key}-${repo.name}-${number}` : `${t.space.key}-${number}`,
 					// Project fields belong to the old space: the item starts fresh in the target's first column.
 					projectItemId: `PVTI_moved_${id}`,
-					statusId: t.config.boards[0]?.columns[0]?.statuses[0] ?? t.statuses[0]?.id ?? null,
+					// Optional mapping (single-item move): the chosen status and work type.
+					statusId,
+					type: op.type ?? it.type,
+					state: done ? 'CLOSED' : 'OPEN',
+					stateReason: done ? 'COMPLETED' : it.state === 'CLOSED' ? 'REOPENED' : it.stateReason,
 					priorityId: null,
 					sprintId: null,
 					points: null,

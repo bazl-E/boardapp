@@ -366,6 +366,23 @@ export const StatusChange = z.object({
 	to: z.string().nullable()
 });
 
+/**
+ * One History entry from the issue timeline other than a status change (those stay in `timeline`).
+ * `from` and `to` are the old and new values as GitHub records them: a login, a label name, a title,
+ * a milestone title, a close reason (COMPLETED, NOT_PLANNED, DUPLICATE) or the parent's key.
+ * Project field changes other than status are not in the issue timeline, so they never appear here.
+ */
+export const HistoryKind = z.enum(['assigned', 'unassigned', 'labeled', 'unlabeled', 'renamed', 'milestoned', 'demilestoned', 'closed', 'reopened', 'parentAdded', 'parentRemoved']);
+export type HistoryKind = z.infer<typeof HistoryKind>;
+export const ItemHistoryEvent = z.object({
+	kind: HistoryKind,
+	at: IsoDateTime,
+	actor: User.nullable(),
+	from: z.string().nullable(),
+	to: z.string().nullable()
+});
+export type ItemHistoryEvent = z.infer<typeof ItemHistoryEvent>;
+
 export const ItemDetail = Item.extend({
 	body: z.string(),
 	bodyHTML: z.string(),
@@ -378,6 +395,8 @@ export const ItemDetail = Item.extend({
 	blocking: z.array(ItemRef),
 	relatedRefs: z.array(ItemRef),
 	timeline: z.array(StatusChange),
+	/** Other History entries (assignee, labels, title, version, close / reopen, parent). Optional: older servers leave it out. */
+	events: z.array(ItemHistoryEvent).optional(),
 	viewerCanUpdate: z.boolean(),
 	watching: z.boolean()
 });
