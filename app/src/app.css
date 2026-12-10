@@ -166,9 +166,10 @@
   .icon-btn { @apply inline-flex size-8 max-sm:size-10 items-center justify-center rounded-sm text-muted hover:bg-hover hover:text-fg; }
   .input { @apply h-8 max-sm:h-10 w-full rounded-sm border border-line-strong bg-raised px-2 text-base text-fg placeholder:text-muted; }
   .textarea { @apply w-full rounded-sm border border-line-strong bg-raised p-2 text-base text-fg placeholder:text-muted; }
-  /* Dropdowns: our own chevron with room on its right (the browser's arrow sat against the edge). The colour is
-     --ba-text-muted of each theme; a data URI cannot read a CSS variable. */
-  select.input:not([multiple]) {
+  /* Dropdowns: our own chevron with room on its right (the browser's arrow sat against the edge). `.input` selects and
+     borderless `.select` ones (toolbars) share it. The colour is --ba-text-muted of each theme; a data URI cannot read
+     a CSS variable. Keep side padding utilities off these (pl-* is fine): px-* would undo the room for the chevron. */
+  select:is(.input, .select):not([multiple]) {
     appearance: none;
     padding-right: 2rem;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23555d69' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
@@ -280,7 +281,17 @@
 .sr-only { top: 0; left: 0; }
 
 /* The dropdown chevron in dark mode (the light one is in .input above). */
-:root[data-theme='dark'] select.input:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3aab5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+:root[data-theme='dark'] select:is(.input, .select):not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3aab5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) select.input:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3aab5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+  :root:not([data-theme='light']) select:is(.input, .select):not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3aab5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+}
+
+/* A dropdown over media (the video player's speed): a white chevron in both themes. */
+select.select-on-media {
+  appearance: none;
+  padding-right: 1.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.25rem center;
+  background-size: 0.75rem 0.75rem;
 }

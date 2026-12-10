@@ -223,7 +223,7 @@
 			/>
 			<label class="flex items-center gap-1 text-xs">
 				<span class="sr-only">Playback speed</span>
-				<select class="rounded-sm bg-black/60 px-1 py-0.5 text-xs text-white" aria-label="Playback speed" bind:value={speed} onkeydown={ownArrows} onchange={(e) => (e.currentTarget as HTMLSelectElement).blur()}>
+				<select class="select-on-media rounded-sm bg-black/60 py-0.5 pl-1 text-xs text-white" aria-label="Playback speed" bind:value={speed} onkeydown={ownArrows} onchange={(e) => (e.currentTarget as HTMLSelectElement).blur()}>
 					{#each SPEEDS as s (s)}<option value={s}>{s}x</option>{/each}
 				</select>
 			</label>

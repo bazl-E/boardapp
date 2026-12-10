@@ -257,25 +257,25 @@
 				{progress.waiting ? `Slowing down, ${progress.waiting} s…` : `${progress.done} of ${progress.total}`}
 			</span>
 		{:else}
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Move to sprint" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) moveTo(v); }}>
+			<select class="select h-7 rounded-sm bg-raised pl-1.5 text-sm text-fg" aria-label="Move to sprint" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) moveTo(v); }}>
 				<option value="">Move to…</option>
 				{#each sprints as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
 				<option value="backlog">Backlog</option>
 			</select>
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set status" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'status', value: v } }), 'Status'); }}>
+			<select class="select h-7 rounded-sm bg-raised pl-1.5 text-sm text-fg" aria-label="Set status" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'status', value: v } }), 'Status'); }}>
 				<option value="">Status…</option>
 				{#each space.statuses as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 			</select>
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Change work type" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) each('type', v); }}>
+			<select class="select h-7 rounded-sm bg-raised pl-1.5 text-sm text-fg" aria-label="Change work type" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) each('type', v); }}>
 				<option value="">Type…</option>
 				{#each types as t (t)}<option value={t}>{t}</option>{/each}
 			</select>
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v === '__clear' ? null : v } }), v === '__clear' ? 'Priority cleared' : 'Priority'); }}>
+			<select class="select h-7 rounded-sm bg-raised pl-1.5 text-sm text-fg" aria-label="Set priority" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'field', itemId: id, write: { field: 'priority', value: v === '__clear' ? null : v } }), v === '__clear' ? 'Priority cleared' : 'Priority'); }}>
 				<option value="">Priority…</option>
 				<option value="__clear">No priority (clear)</option>
 				{#each space.priorities as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 			</select>
-			<select class="h-7 rounded-sm bg-raised px-1 text-sm text-fg" aria-label="Assign" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'assignees', itemId: id, add: [v], remove: [] }), 'Assign'); }}>
+			<select class="select h-7 rounded-sm bg-raised pl-1.5 text-sm text-fg" aria-label="Assign" value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) bulk((id) => ({ op: 'assignees', itemId: id, add: [v], remove: [] }), 'Assign'); }}>
 				<option value="">Assign…</option>
 				{#each people as u (u.login)}<option value={u.login}>{u.name ?? u.login}</option>{/each}
 			</select>
