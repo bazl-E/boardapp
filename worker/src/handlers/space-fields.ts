@@ -10,7 +10,7 @@ import type { CustomKind, CustomKindHint } from '@boardapp/shared/domain';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
 import { DOCS } from '../gql-docs';
-import { forbidden, HttpError, invalid, notFound } from '../errors';
+import { conflict, forbidden, HttpError, invalid, notFound } from '../errors';
 import { implement } from '../routes';
 import { loadSpace, permissionOf, selectOptions, type GhField, type SpaceCtx } from '../space';
 import { customFields } from './items-custom';
@@ -117,11 +117,17 @@ implement('PATCH /spaces/:sid/fields/:fid', async (c, { params, body, session })
 		if (f.dataType !== 'SINGLE_SELECT') throw invalid('Only single select fields have options');
 		const cur = selectOptions(f);
 		const keep = new Set(body.options.map((o) => o.id).filter(Boolean));
+		// GitHub replaces the whole option list and clears the value of every item on a removed option. Only the
+		// options the request names in `deletes` go; one it does not mention at all is a conflict (like priorities, REV-08).
+		const named = new Set(body.deletes);
+		const unknown = cur.filter((o) => !keep.has(o.id) && !named.has(o.id));
+		if (unknown.length)
+			throw conflict(`Options changed on GitHub since you opened this page (${unknown.map((o) => o.name).join(', ')}); reload and try again`, { options: cur });
 		try {
 			input.singleSelectOptions = buildSelectOptions(
 				cur,
 				body.options.map((o) => ({ id: o.id, name: o.name, color: o.color ? color(o.color) : undefined })),
-				cur.filter((o) => !keep.has(o.id)).map((o) => o.id)
+				cur.filter((o) => named.has(o.id) && !keep.has(o.id)).map((o) => o.id)
 			);
 		} catch (e) {
 			if (e instanceof FieldOptionsError) throw new HttpError(400, e.code, e.message);

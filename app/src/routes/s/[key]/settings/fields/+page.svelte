@@ -16,6 +16,7 @@
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import SettingsTabs from '#lib/settings/SettingsTabs.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
+	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { Lock, Plus, Trash2, X } from '@lucide/svelte';
 	import FieldLayoutSection from '#lib/item/FieldLayoutSection.svelte';
 	import OrgWorkTypes from '#lib/settings/OrgWorkTypes.svelte';
@@ -87,9 +88,24 @@
 		if (!editing) return;
 		busy = true;
 		try {
-			const body: { name?: string; options?: { id?: string; name: string }[]; formula?: string; tree?: Record<string, string[]>; choices?: string[] } = {};
+			const body: { name?: string; options?: { id?: string; name: string }[]; deletes?: string[]; formula?: string; tree?: Record<string, string[]>; choices?: string[] } = {};
 			if (editing.name.trim() !== editing.f.name) body.name = editing.name.trim();
-			if (editing.f.dataType === 'SINGLE_SELECT') body.options = editing.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim() }));
+			if (editing.f.dataType === 'SINGLE_SELECT') {
+				body.options = editing.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim() }));
+				// Removed options lose their value on every item (GitHub clears it): name them and ask first.
+				const kept = new Set(body.options.map((o) => o.id).filter(Boolean));
+				const removed = (editing.f.options ?? []).filter((o) => !kept.has(o.id));
+				if (removed.length) {
+					const ok = await confirmDialog({
+						title: `Remove ${removed.length === 1 ? `the option ${removed[0]!.name}` : `${removed.length} options`}?`,
+						message: `Every item set to ${removed.map((o) => o.name).join(', ')} loses that value in ${editing.f.name}. This cannot be undone.`,
+						confirmLabel: 'Remove and save',
+						tone: 'danger'
+					});
+					if (!ok) return;
+				}
+				body.deletes = removed.map((o) => o.id);
+			}
 			if (editing.f.kind === 'formula' && editing.formula.trim() !== (editing.f.formula ?? '')) body.formula = editing.formula;
 			if (editing.f.kind === 'cascade' && editing.tree !== treeText(editing.f.tree)) body.tree = parseTreeText(editing.tree);
 			if (editing.f.kind === 'labels' && editing.choices !== (editing.f.choices ?? []).join(', ')) body.choices = choicesFromText(editing.choices);

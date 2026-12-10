@@ -47,7 +47,7 @@ describe('fields screen routes', () => {
 		const gh = mockGitHub()
 			.graphql('Space', { project: withTeam(), issues: [] })
 			.graphql('UpdateField', { updateProjectV2Field: { projectV2Field: { ...TEAM, name: 'Squad' } } });
-		const res = await call(`/api/spaces/${sid}/fields/F_team`, { method: 'PATCH', cookie, body: json({ name: 'Squad', options: [{ id: 'o_web', name: 'Web app' }, { name: 'Data' }] }) });
+		const res = await call(`/api/spaces/${sid}/fields/F_team`, { method: 'PATCH', cookie, body: json({ name: 'Squad', options: [{ id: 'o_web', name: 'Web app' }, { name: 'Data' }], deletes: ['o_mob'] }) });
 		expect(res.status).toBe(200);
 		const input = gh.gqlCalls('UpdateField')[0]!.variables.input as { name: string; singleSelectOptions: { id?: string; name: string }[] };
 		expect(input.name).toBe('Squad');
@@ -55,6 +55,21 @@ describe('fields screen routes', () => {
 			['o_web', 'Web app'],
 			[undefined, 'Data']
 		]);
+	});
+
+	it('removes only the options named in deletes, and refuses to drop one it was not told about (409)', async () => {
+		const { cookie, sid } = await setup();
+		// Mobile is neither kept nor named: it was added on github.com after the page loaded, so nothing is written.
+		const gh = mockGitHub().graphql('Space', { project: withTeam(), issues: [] }, { project: withTeam(), issues: [] }).graphql('UpdateField', { updateProjectV2Field: { projectV2Field: TEAM } });
+		const res = await call(`/api/spaces/${sid}/fields/F_team`, { method: 'PATCH', cookie, body: json({ options: [{ id: 'o_web', name: 'Web' }] }) });
+		expect(res.status).toBe(409);
+		expect(((await res.json()) as { error: { message: string } }).error.message).toContain('Mobile');
+		expect(gh.gqlCalls('UpdateField')).toHaveLength(0);
+		// Named in deletes: removed.
+		const ok = await call(`/api/spaces/${sid}/fields/F_team`, { method: 'PATCH', cookie, body: json({ options: [{ id: 'o_web', name: 'Web' }], deletes: ['o_mob'] }) });
+		expect(ok.status).toBe(200);
+		const input = gh.gqlCalls('UpdateField')[0]!.variables.input as { singleSelectOptions: { id?: string }[] };
+		expect(input.singleSelectOptions.map((o) => o.id)).toEqual(['o_web']);
 	});
 
 	it('deletes a custom field but not one of the space fields', async () => {

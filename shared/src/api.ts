@@ -74,7 +74,16 @@ export const FieldInput = z.object({
 	kind: CustomKind.optional(),
 	...FieldKindSettings
 });
-export const FieldPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), options: z.array(FieldOptionInput).optional(), ...FieldKindSettings });
+/**
+ * `deletes`: ids of options to remove (their value is cleared on every item). An existing option that is neither in
+ * `options` nor in `deletes` (added on github.com since the page loaded) is a 409, never a silent delete.
+ */
+export const FieldPatch = z.object({
+	name: z.string().trim().min(1).max(100).optional(),
+	options: z.array(FieldOptionInput).max(200).optional(),
+	deletes: z.array(z.string().max(100)).max(200).default([]),
+	...FieldKindSettings
+});
 const DevPull = z.object({
 	id: z.string(),
 	number: z.number().int(),
