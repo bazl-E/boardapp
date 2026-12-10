@@ -31,6 +31,7 @@ import { templateRouteShapes } from './templates';
 import { Login, MAX_FILTER_SHARES, navRouteShapes } from './nav';
 import { orgTypeRouteShapes } from './orgTypes';
 import { automationRuleRouteShapes } from './automationRules';
+import { mergeRouteShapes } from './merge';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -461,7 +462,9 @@ export const routes = {
 	...templateRouteShapes,
 	...orgTypeRouteShapes,
 	...automationRuleRouteShapes,
-	...navRouteShapes
+	...navRouteShapes,
+	// Bulk merge (row 110): plan with dryRun, then one step per request (see merge.ts).
+	...mergeRouteShapes
 } as const;
 
 export type Routes = typeof routes;

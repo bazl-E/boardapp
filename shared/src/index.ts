@@ -8,3 +8,5 @@ export * from './attachments';
 export * from './query';
 export * from './workflow';
 export * from './nav';
+export * from './merge';
+export * from './webLinks';

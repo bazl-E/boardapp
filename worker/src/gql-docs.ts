@@ -187,6 +187,18 @@ ${REF_F}`,
     ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
 } } }
 ${REF_F}`,
+	/** Bulk merge (items-merge.ts): the kept and merged items' bodies, parents, sub-issues, dependencies and mentions, in one read. */
+	MergeRead: `query MergeRead($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue {
+  id body url parent { id }
+  subIssues(first: 100) { nodes { ...RefF } }
+  blockedBy(first: 50) { nodes { ...RefF } }
+  blocking(first: 50) { nodes { ...RefF } }
+  timelineItems(first: 100, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { __typename
+    ... on CrossReferencedEvent { source { __typename ... on Issue { ...RefF } } } } }
+} } }
+${REF_F}`,
+	/** Bulk merge: bodies of the other side of moved clones / causes links. */
+	MergeBodies: `query MergeBodies($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id body } } }`,
 	AddRelatesTo: `mutation AddRelatesTo($id: ID!, $other: ID!) { addRelatesTo(input: { issueId: $id, relatedIssueId: $other }) { clientMutationId } }`,
 	/** State after a failed combined close/reopen + field write (items.ts, REV-18). */
 	IssueState: `query IssueState($id: ID!) { node(id: $id) { ... on Issue { id state } } }`,

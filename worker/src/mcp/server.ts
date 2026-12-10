@@ -233,7 +233,9 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	if ((await callsToday(env, grant.id)) >= MCP_LIMITS.perDay) return fail('too_many_requests', 'Daily call limit reached for this connection.');
 
 	const summary = summarize(d, args);
-	if (d.destructive && args.confirm !== true) {
+	// A merge dry run only reads (it returns the plan to show the person), so it needs no confirm.
+	const dryRun = d.name === 'merge_items' && (args.body as { dryRun?: unknown } | undefined)?.dryRun === true;
+	if (d.destructive && args.confirm !== true && !dryRun) {
 		await audit(env, grant, d.name, summary, 'preview');
 		return ok(`Nothing was changed. "${d.title}" would run with: ${summary || 'no arguments'}. Call again with confirm: true to do it, after the person agreed.`, {
 			preview: true,
@@ -273,7 +275,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	return result;
 }
 
-const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId'];
+const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId', 'keepId'];
 
 /** Item ids a call names: the path item, sub-task and link targets in the body, and bulk ops. */
 export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[] {
@@ -290,6 +292,9 @@ export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[
 	collect(args.body);
 	const ops = (args.body as { ops?: unknown } | undefined)?.ops;
 	if (Array.isArray(ops)) for (const op of ops.slice(0, 20)) collect(op);
+	// Bulk merge: every merged item too.
+	const merge = (args.body as { mergeIds?: unknown } | undefined)?.mergeIds;
+	if (Array.isArray(merge)) for (const v of merge.slice(0, 20)) if (typeof v === 'string' && v) ids.add(v);
 	return [...ids];
 }
 

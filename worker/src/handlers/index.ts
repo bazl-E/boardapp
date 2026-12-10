@@ -12,6 +12,7 @@ import './attachments';
 import './development';
 import './items-custom';
 import './items-archive';
+import './items-merge';
 import './items-social';
 import './space-admin';
 import './space-fields';

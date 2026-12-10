@@ -7,6 +7,7 @@ import { DEFAULT_PRIORITIES, desiredStatusOptions } from '../src/handlers/spaces
 import schemaSdl from './fixtures/github-schema.graphql?raw';
 import { DOCS } from '../src/gql-docs';
 import { addClose, addFieldWrite, addLink, addPosition, addReopen, addSubIssue, MutationBuilder } from '../src/gql';
+import { addBlocked, addBodyUpdate, addCommentTo, addMoveChild, addRelates } from '../src/handlers/items-merge';
 
 /**
  * Validates every GraphQL document the Worker sends against GitHub's public schema
@@ -104,6 +105,20 @@ function dynamicDocs(): Record<string, string> {
 	build('RemoveChild', (mb) => addLink(mb, 'r', 'removeSubIssue', { issueId: 'A', subIssueId: 'B' }));
 	build('AddBlockedBy', (mb) => addLink(mb, 'r', 'addBlockedBy', { issueId: 'A', blockingIssueId: 'B' }));
 	build('RemoveBlockedBy', (mb) => addLink(mb, 'r', 'removeBlockedBy', { issueId: 'A', blockingIssueId: 'B' }));
+	// Bulk merge (items-merge.ts): every change kind one step can send.
+	build('MergeKeep', (mb) => addBodyUpdate(mb, 'm0', 'I', 'text'));
+	build('MergeItem', (mb) => {
+		addMoveChild(mb, 'm0', 'K', 'C');
+		addBlocked(mb, 'm1', 'removeBlockedBy', 'I', 'X');
+		addBlocked(mb, 'm2', 'addBlockedBy', 'K', 'X');
+		addBodyUpdate(mb, 'm3', 'Y', 'text');
+		addCommentTo(mb, 'm4', 'I', 'text');
+		addClose(mb, 'm5', 'I', 'DUPLICATE', 'K');
+		addFieldWrite(mb, 'm6', c, 'P', 'PI', { field: 'status', value: 'opt' });
+	});
+	build('MergeRelates', (mb) => addRelates(mb, 'm0', 'K', 'R'));
+	build('MergeMentions', (mb) => addCommentTo(mb, 'm0', 'K', 'text'));
+	build('MergeSummary', (mb) => addCommentTo(mb, 'm0', 'K', 'text'));
 	return out;
 }
 
