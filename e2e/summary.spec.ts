@@ -6,7 +6,7 @@ test.describe('W5F summary tab', () => {
 	test('W5F-S1 Summary is the first tab, and the space still opens on the board', async ({ page }) => {
 		await page.goto(`/s/${SPACE}`);
 		await expect(page).toHaveURL(new RegExp(`/s/${SPACE}/board`));
-		const tabs = page.getByRole('navigation', { name: 'Space' }).getByRole('link');
+		const tabs = page.getByRole('navigation', { name: 'Space', exact: true }).getByRole('link');
 		await expect(tabs.first()).toHaveText('Summary');
 		await tabs.first().click();
 		await expect(page).toHaveURL(new RegExp(`/s/${SPACE}/summary`));

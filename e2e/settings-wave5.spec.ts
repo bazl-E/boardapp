@@ -76,8 +76,9 @@ test.describe('W5F work type icons', () => {
 		await expect(page.getByText('Bug uses the shield icon')).toBeVisible();
 		expect((await mockConfig(page)).config.typeIcons).toEqual({ Bug: 'shield' });
 		await gotoBoard(page);
-		await expect(card(page, 'APP-7').locator('svg[data-icon="shield"]')).toHaveCount(1);
-		await expect(card(page, 'APP-6').locator('svg[data-icon="task"]')).toHaveCount(1);
+		// The card's link is a stretched overlay; the card content (and its type icon) sits in the link's parent.
+		await expect(card(page, 'APP-7').locator('..').locator('svg[data-icon="shield"]')).toHaveCount(1);
+		await expect(card(page, 'APP-6').locator('..').locator('svg[data-icon="task"]')).toHaveCount(1);
 
 		await page.goto(`/s/${SPACE}/settings/fields`);
 		await page.getByRole('button', { name: 'Icon for Bug' }).click();
