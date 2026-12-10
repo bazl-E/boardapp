@@ -1,6 +1,6 @@
 # Live recon gap analysis (2026-12-10)
 
-Source: the second Jira recon in `/Users/bazie/Downloads/Books/screen_shot/replica` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
+Source: the second Jira recon in `a local screenshots folder (not in this repo)` (features.csv, 198 rows, `#` = CSV line number minus 1). Every row was checked against the code in this repo, not only against our `replica/features.csv`.
 
 Counts: **86 done, 67 partial, 34 missing, 5 skip, 6 ask** (198 rows). Since then the owner chose to build row 54 (modal layout option), rows 91 and 189 (work log and time tracking, batch G) and rows 110 and 148 (bulk merge and onboarding cards, batch H), and to skip row 140 (global fields table), so 39 missing, 6 skip and 0 ask.
 

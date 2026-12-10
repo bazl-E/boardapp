@@ -341,7 +341,7 @@ async function authorizeGet(request: Request, env: McpEnv, ctx: ExecutionContext
 <div class="row"><button type="submit" name="action" value="deny">Cancel</button><button class="primary" type="submit" name="action" value="allow">Continue</button></div>
 </form>`;
 	return page(`Connect ${clientName}`, body, 200, {
-		'set-cookie': setCookie(request, 'mcp_consent', await encryptString(JSON.stringify(st), env.SESSION_KEY), CONSENT_TTL_MS / 1000)
+		'set-cookie': setCookie(request, 'mcp_consent', await encryptString(JSON.stringify(st), env.SESSION_KEY, 'mcp-consent'), CONSENT_TTL_MS / 1000)
 	});
 }
 
@@ -353,7 +353,7 @@ async function authorizePost(request: Request, env: McpEnv): Promise<Response> {
 	if (!raw) return bad('The consent form expired. Start again from the app.');
 	let st: ConsentState;
 	try {
-		st = JSON.parse(await decryptString(raw, env.SESSION_KEY)) as ConsentState;
+		st = JSON.parse(await decryptString(raw, env.SESSION_KEY, 'mcp-consent')) as ConsentState;
 	} catch {
 		return bad('The consent form is invalid. Start again from the app.');
 	}
@@ -385,7 +385,7 @@ async function authorizePost(request: Request, env: McpEnv): Promise<Response> {
 	gh.searchParams.set('allow_signup', 'false');
 	const headers = new Headers({ location: gh.toString(), 'cache-control': 'no-store' });
 	headers.append('set-cookie', clear);
-	headers.append('set-cookie', setCookie(request, 'mcp_gh', await encryptString(JSON.stringify(gs), env.SESSION_KEY), CONSENT_TTL_MS / 1000));
+	headers.append('set-cookie', setCookie(request, 'mcp_gh', await encryptString(JSON.stringify(gs), env.SESSION_KEY, 'mcp-github'), CONSENT_TTL_MS / 1000));
 	return new Response(null, { status: 302, headers });
 }
 
@@ -396,7 +396,7 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 	if (!raw) return bad('The connection expired. Start again from the app.');
 	let st: GitHubState;
 	try {
-		st = JSON.parse(await decryptString(raw, env.SESSION_KEY)) as GitHubState;
+		st = JSON.parse(await decryptString(raw, env.SESSION_KEY, 'mcp-github')) as GitHubState;
 	} catch {
 		return bad('The connection state is invalid. Start again from the app.');
 	}

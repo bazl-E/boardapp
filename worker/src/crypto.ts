@@ -48,21 +48,29 @@ function aesKey(sessionKeyB64: string): Promise<CryptoKey> {
 	return k;
 }
 
-/** AES-256-GCM. Output: base64(iv[12] || ciphertext+tag). */
-export async function encryptString(plain: string, sessionKeyB64: string): Promise<string> {
+/**
+ * AES-256-GCM. Output: base64(iv[12] || ciphertext+tag). `purpose` (optional) is bound as additional data, so a value
+ * made for one use (say the sign-in state cookie) cannot be replayed as another (the MCP consent cookie): decrypting
+ * with a different purpose fails. Stored tokens use no purpose (existing rows stay readable).
+ */
+export async function encryptString(plain: string, sessionKeyB64: string, purpose?: string): Promise<string> {
 	const iv = randomBytes(12);
-	const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(sessionKeyB64), enc.encode(plain)));
+	const ct = new Uint8Array(await crypto.subtle.encrypt(gcm(iv, purpose), await aesKey(sessionKeyB64), enc.encode(plain)));
 	const out = new Uint8Array(iv.length + ct.length);
 	out.set(iv);
 	out.set(ct, iv.length);
 	return b64encode(out);
 }
 
-export async function decryptString(cipherB64: string, sessionKeyB64: string): Promise<string> {
+function gcm(iv: Uint8Array, purpose?: string): { name: string; iv: Uint8Array; additionalData?: Uint8Array } {
+	return purpose ? { name: 'AES-GCM', iv, additionalData: enc.encode(`boardapp:${purpose}`) } : { name: 'AES-GCM', iv };
+}
+
+export async function decryptString(cipherB64: string, sessionKeyB64: string, purpose?: string): Promise<string> {
 	const data = b64decode(cipherB64);
 	const iv = data.slice(0, 12);
 	const ct = data.slice(12);
-	const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await aesKey(sessionKeyB64), ct);
+	const pt = await crypto.subtle.decrypt(gcm(iv, purpose), await aesKey(sessionKeyB64), ct);
 	return dec.decode(pt);
 }
 

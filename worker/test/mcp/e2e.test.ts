@@ -27,7 +27,7 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
 		for (const d of TOOLS) {
 			const t = tools.find((x) => x.name === d.name)!;
-			expect([t.annotations.readOnlyHint, t.annotations.destructiveHint], d.name).toEqual([d.scope === 'read', !!d.destructive]);
+			expect([t.annotations.readOnlyHint, t.annotations.destructiveHint], d.name).toEqual([d.scope === 'read', !!d.destructive || !!d.destructiveWhen]);
 		}
 	});
 

@@ -166,7 +166,7 @@ export function inputShape(d: ToolDef) {
 	if (d.query) shape.query = QueryObj.optional();
 	if (d.body) shape.body = BodyObj.optional().describe("Fields for the action, checked by the app's own rules.");
 	for (const a of d.args ?? []) shape[a] = Id.describe(a === 'did' ? 'Dashboard id (from dashboard_list).' : 'Rule id (from list_automation_rules).');
-	if (d.destructive) shape.confirm = z.boolean().optional().describe('Must be true to really do it. Without it the tool only describes what would happen.');
+	if (d.destructive || d.destructiveWhen) shape.confirm = z.boolean().optional().describe('Must be true to really do it. Without it the tool only describes what would happen.');
 	if (d.custom === 'upload') {
 		shape.name = z.string().min(1).max(200);
 		shape.contentType = z.string().max(100).regex(/^[\w.+-]+\/[\w.+-]+$/);
@@ -223,6 +223,11 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	if (!scopeAllows(granted, d.scope)) return fail('insufficient_scope', `This tool needs the "${d.scope}" scope, which this connection does not have.`);
 	const allowed = grant.spaces ? splitList(grant.spaces) : null;
 	const sid = typeof args.sid === 'string' ? args.sid : undefined;
+	// "Mark all read" would reach notifications of every space, also those this connection may not use.
+	if (allowed && d.name === 'mark_notifications_read' && (args.body as { all?: unknown } | undefined)?.all === true) {
+		await audit(env, grant, d.name, summarize(d, args), 'space_not_allowed');
+		return fail('space_not_allowed', 'Pass body.ids: a connection limited to chosen spaces cannot mark everything read.');
+	}
 	if (d.space === 'required' && allowed && (!sid || !allowed.includes(sid))) {
 		await audit(env, grant, d.name, summarize(d, args), 'space_not_allowed');
 		return fail('space_not_allowed', 'This connection may not use that space.');
@@ -239,15 +244,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	const summary = summarize(d, args);
 	// A merge dry run only reads (it returns the plan to show the person), so it needs no confirm.
 	const dryRun = d.name === 'merge_items' && (args.body as { dryRun?: unknown } | undefined)?.dryRun === true;
-	if (d.destructive && args.confirm !== true && !dryRun) {
-		await audit(env, grant, d.name, summary, 'preview');
-		return ok(`Nothing was changed. "${d.title}" would run with: ${summary || 'no arguments'}. Call again with confirm: true to do it, after the person agreed.`, {
-			preview: true,
-			tool: d.name,
-			wouldChange: summary
-		});
-	}
-
+	const bodyObj = (args.body && typeof args.body === 'object' ? args.body : {}) as Record<string, unknown>;
 	const session = await grantSession(env, grant);
 	if (!session) {
 		await audit(env, grant, d.name, summary, 'github_unauthorized');
@@ -261,6 +258,17 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 			await audit(env, grant, d.name, summary, 'space_not_allowed');
 			return fail('space_not_allowed', why);
 		}
+	}
+
+	// Only after the space check: a call outside the chosen spaces is refused, never previewed.
+	const destructive = !!d.destructive || !!d.destructiveWhen?.(bodyObj);
+	if (destructive && args.confirm !== true && !dryRun) {
+		await audit(env, grant, d.name, summary, 'preview');
+		return ok(`Nothing was changed. "${d.title}" would run with: ${summary || 'no arguments'}. Call again with confirm: true to do it, after the person agreed.`, {
+			preview: true,
+			tool: d.name,
+			wouldChange: summary
+		});
 	}
 
 	let result: CallToolResult;
@@ -308,16 +316,16 @@ export function namedItemIds(d: ToolDef, args: Record<string, unknown>): string[
 /** Null when everything the call names is inside space `sid`; otherwise the reason. */
 async function outsideSpace(cc: McpCallContext, d: ToolDef, args: Record<string, unknown>, session: Session, sid: string, allowed: string[]): Promise<string | null> {
 	const { env, ctx } = cc;
+	// A bulk move names its target space: it must be one this connection may use too.
+	const ops = (args.body as { ops?: unknown } | undefined)?.ops;
+	if (Array.isArray(ops) && ops.some((o) => { const to = (o as { toSid?: unknown } | null)?.toSid; return to !== undefined && (typeof to !== 'string' || !allowed.includes(to)); }))
+		return 'This connection may not move items to that space.';
 	if (d.custom === 'download') {
 		const full = `${String(args.owner)}/${String(args.repo)}`.toLowerCase();
 		const r = await env.DB.prepare('select 1 as ok from space_repos where space_id = ?1 and lower(repo_full_name) = ?2').bind(sid, full).first();
 		return r ? null : 'That file is not in a repository of this space.';
 	}
 	if (d.route.includes('/comments/') && typeof args.iid !== 'string') return 'Pass iid (the item the comment is on) for a connection limited to chosen spaces.';
-	// Bulk move: the target space of every transfer op must be allowed too.
-	const ops = (args.body as { ops?: unknown } | undefined)?.ops;
-	if (Array.isArray(ops) && ops.some((op) => !!op && typeof op === 'object' && 'toSid' in op && !allowed.includes(String((op as { toSid: unknown }).toSid))))
-		return 'That move goes to a space this connection may not use.';
 	if (d.custom === 'stars') {
 		const b = (args.body ?? {}) as { kind?: unknown; targetId?: unknown };
 		if (b.kind === 'space' && b.targetId !== sid) return 'A space star names the space itself (targetId = sid).';
@@ -826,9 +834,9 @@ export function buildServer(cc: McpCallContext): McpServer {
 			d.name,
 			{
 				title: d.title,
-				description: `${d.description} Needs the ${scopeText(d.scope)} scope.${d.destructive ? ' Destructive: pass confirm: true only after the person agreed.' : ''} ${UNTRUSTED_NOTE}`,
+				description: `${d.description} Needs the ${scopeText(d.scope)} scope.${d.destructive ? ' Destructive: pass confirm: true only after the person agreed.' : d.destructiveWhen ? ' Some changes are destructive (see above): those need confirm: true, only after the person agreed.' : ''} ${UNTRUSTED_NOTE}`,
 				inputSchema: inputShape(d),
-				annotations: { title: d.title, readOnlyHint: readOnly, destructiveHint: !!d.destructive, idempotentHint: readOnly, openWorldHint: false }
+				annotations: { title: d.title, readOnlyHint: readOnly, destructiveHint: !!d.destructive || !!d.destructiveWhen, idempotentHint: readOnly, openWorldHint: false }
 			},
 			async (args: unknown) => runTool(cc, d, args)
 		);

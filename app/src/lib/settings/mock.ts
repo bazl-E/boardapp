@@ -77,6 +77,11 @@ export function installSpaceMock(server: MockServer): void {
 		}
 		if (body.options) {
 			const cur = new Map((f.options ?? []).map((o) => [o.id, o]));
+			// Like the Worker: an existing option neither kept nor named in `deletes` is a conflict.
+			const kept = new Set(body.options.map((o: { id?: string }) => o.id).filter(Boolean));
+			const named = new Set<string>(body.deletes ?? []);
+			const unknown = (f.options ?? []).filter((o) => !kept.has(o.id) && !named.has(o.id));
+			if (unknown.length) throw new MockError(409, 'conflict', `Options changed on GitHub since you opened this page (${unknown.map((o) => o.name).join(', ')}); reload and try again`);
 			f.options = body.options.map((o: { id?: string; name: string; color?: string }) => ({ id: o.id && cur.has(o.id) ? o.id : oid(), name: o.name, color: o.color ?? cur.get(o.id ?? '')?.color ?? 'GRAY' }));
 		}
 		return structuredClone(f);

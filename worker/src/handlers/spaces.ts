@@ -402,6 +402,13 @@ export async function updateConfig(c: Context<AppEnv>, s: SpaceCtx, change: (cfg
 
 implement('PATCH /spaces/:sid/config', async (c, { params, body, session }) => {
 	const s = await loadSpace(c, session, params.sid);
+	// Pull request rules run as the consenting admin's GitHub account, and field kinds are admin settings (space-fields.ts):
+	// only a space admin may change them here (the Automation screen is admin only too).
+	const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+	const { actor: _actor, ...autoNow } = s.config.automation;
+	const autoPatch = body.patch.automation ? (({ actor: _a, ...rest }) => rest)(body.patch.automation) : undefined;
+	const adminOnly = (autoPatch !== undefined && !same(autoPatch, autoNow)) || (body.patch.fieldKinds !== undefined && !same(body.patch.fieldKinds, s.config.fieldKinds));
+	if (adminOnly && permissionOf(s.project, session) !== 'admin') throw new HttpError(403, 'forbidden', 'Only space admins can change automation rules and field kinds');
 	if (body.patch.key && body.patch.key.toUpperCase() !== s.row.key.toUpperCase()) await assertKeyFree(c, body.patch.key, s.row.id);
 	// `automation.actor` (webhook automation consent) only changes through /automation/actor, never here.
 	const config = await updateConfig(

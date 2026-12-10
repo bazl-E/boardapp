@@ -127,9 +127,15 @@ function placeholders(n: number, from = 1): string {
 	return Array.from({ length: n }, (_, i) => `?${i + from}`).join(', ');
 }
 
+/** RFC 8292 contact for push services: VAPID_SUBJECT, else the app's own https URL (never a personal address in the code). */
+export function vapidSubject(env: Env): string {
+	if (env.VAPID_SUBJECT) return env.VAPID_SUBJECT;
+	return /^https:\/\//.test(env.APP_URL ?? '') ? env.APP_URL.replace(/\/$/, '') : 'mailto:admin@example.com';
+}
+
 export function vapidKeys(env: Env): VapidKeys | null {
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
-	return { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT || 'mailto:support@pizazoo.com' };
+	return { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: vapidSubject(env) };
 }
 
 export interface NotifyResult {

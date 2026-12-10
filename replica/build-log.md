@@ -1,6 +1,6 @@
 # Build log
 
-## 2026-12-09 12:02, milestone 0 (scaffold), bazi@ worker
+## 2026-12-09 12:02, milestone 0 (scaffold), first worker
 
 Milestone 0 is done and committed on `main` as `35e94f9`. Every verification step passed, including the live check against `wrangler dev`.
 

@@ -44,9 +44,9 @@ Branch `wave5-d`. Rows from replica/live-recon-gap.md, section 1 and the batch D
 The Playwright lock folder is in the main checkout, which this session may not write to: `mkdir .../boardapp/.e2e-lock` was refused by the permission system. I did not run Playwright without the lock (the port is shared with other worktrees). The new specs parse (`playwright test --list` shows all 16), but neither they nor the existing list, backlog and bulk specs have been run against this branch. Someone needs to run them before merging:
 
 ```
-mkdir /Users/bazie/Downloads/Books/boardapp/.e2e-lock
+mkdir <main checkout>/.e2e-lock
 npx playwright test e2e/list-wave5.spec.ts e2e/backlog-wave5.spec.ts e2e/features.spec.ts e2e/list-round3.spec.ts e2e/list-round4.spec.ts e2e/backlog.spec.ts e2e/backlog-wave2.spec.ts e2e/toolbar.spec.ts e2e/item-round4.spec.ts --reporter=line
-rmdir /Users/bazie/Downloads/Books/boardapp/.e2e-lock
+rmdir <main checkout>/.e2e-lock
 ```
 
 ## Fixes after merge

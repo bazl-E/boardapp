@@ -218,7 +218,7 @@ Playwright 263 passed, 0 failed, 125 visual skipped.
 
 ## Wave 5: the live Jira recon (2026-12-10)
 
-Source: a second recon of Jira (198 features) in /Users/bazie/Downloads/Books/screen_shot/replica, checked row by row
+Source: a second recon of Jira (198 features) in a local screenshots folder (not in this repo), checked row by row
 against the code in replica/live-recon-gap.md. Before wave 5: 86 done. Built in wave 5: the 101 partly or not built rows
 plus the 5 the owner approved after discussion (item popup layout, work log and time tracking, bulk merge, onboarding
 cards); with field history for Project fields and a motion pass on top. Skipped: 6 (restrict to roles, Atlassian AI,

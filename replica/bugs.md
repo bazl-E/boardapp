@@ -139,7 +139,7 @@ Found by driving the sandbox space (bazl-E/boardapp-sandbox) against real GitHub
   cross-space search. The hits' Projects are read for them, only when the query names one. Fixed in 5641e96.
 - BUG-13 (S3, query language): `issue in updatedBy(...)` failed to parse; `issue` is now a name for `key`, as in
   Jira. Fixed in 5641e96.
-- BUG-14 (S2, media viewer, reported by Bazi): the video had no visible time bar. app.css resets Tailwind's palette
+- BUG-14 (S2, media viewer, reported by the owner): the video had no visible time bar. app.css resets Tailwind's palette
   and never defined white or black, so `bg-white/25`, `bg-white`, `bg-black/80` and `text-white` drew nothing
   (time bar, button hovers, hover-time label). Fixed in 15e58ce, with a guard test that every palette color used
   in the app is defined in the theme. Checked live: the bar shows, clicking at 75% jumps to 0:04 of 0:05.
@@ -173,11 +173,11 @@ Checked with a second private sandbox repo (bazl-E/boardapp-sandbox-2), linked t
 
 ### BUG-21 to BUG-26: found in use and while merging wave 5 (2026-12-10)
 
-- BUG-21 (S2, reported by Bazi): renaming a space kept the old name in the sidebar's Spaces list, which shows GitHub
+- BUG-21 (S2, reported by the owner): renaming a space kept the old name in the sidebar's Spaces list, which shows GitHub
   Project titles. Saving a new name now renames the Project too (de42ad8).
-- BUG-22 (S2, reported by Bazi): long multi-repo keys (SMK-boardapp-sandbox-3) wrapped over neighbouring backlog rows.
+- BUG-22 (S2, reported by the owner): long multi-repo keys (SMK-boardapp-sandbox-3) wrapped over neighbouring backlog rows.
   A shared ItemKey never wraps and shortens the repo part in tight spots (183cfa5).
-- BUG-23 (S2, reported by Bazi): the Summary tab scrolled the whole window and the sidebar with it; screen-reader-only
+- BUG-23 (S2, reported by the owner): the Summary tab scrolled the whole window and the sidebar with it; screen-reader-only
   tables stretched the page. Also on Reports, Backlog and Board settings. Fixed for all pages, with a spec over 15
   pages (7064c97).
 - BUG-24 (S2, batch D, found by running its specs after the merge): in the list, Enter in an inline editor also

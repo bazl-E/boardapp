@@ -56,7 +56,9 @@ describe('space settings on the mock', () => {
 		expect(f.options!.map((o) => o.name)).toEqual(['Low', 'High']);
 		await expect(api('POST /spaces/:sid/fields', { params: { sid }, body: { name: 'risk', dataType: 'TEXT' } })).rejects.toMatchObject({ status: 409 });
 		const low = f.options![0]!.id;
-		const g = await api('PATCH /spaces/:sid/fields/:fid', { params: { sid, fid: f.id }, body: { name: 'Danger', options: [{ id: low, name: 'Minor' }] } });
+		// Dropping High without naming it in deletes is a conflict (it may be new on GitHub); named, it goes.
+		await expect(api('PATCH /spaces/:sid/fields/:fid', { params: { sid, fid: f.id }, body: { options: [{ id: low, name: 'Minor' }] } })).rejects.toMatchObject({ status: 409 });
+		const g = await api('PATCH /spaces/:sid/fields/:fid', { params: { sid, fid: f.id }, body: { name: 'Danger', options: [{ id: low, name: 'Minor' }], deletes: [f.options![1]!.id] } });
 		expect(g).toMatchObject({ name: 'Danger', options: [{ id: low, name: 'Minor' }] });
 		await api('DELETE /spaces/:sid/fields/:fid', { params: { sid, fid: f.id } });
 		const { fields } = await api('GET /spaces/:sid/custom-fields', { params: { sid } });

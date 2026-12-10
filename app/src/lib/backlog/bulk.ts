@@ -1,3 +1,4 @@
+import { toCsv as sharedToCsv } from '@boardapp/shared/reports/csv';
 import type { BatchOp, Item, Repo, SpaceDetail, StatusOption } from '@boardapp/shared';
 import { byPosition } from '../board';
 import { mapStatus, mapType, moveOp } from '../item/moveSpace';
@@ -157,13 +158,12 @@ export function epicDrop(order: string[], dragged: string, target: string): { or
 	return { order: next, afterItemId: at === 0 ? null : next[at - 1]! };
 }
 
-/** CSV of rows (RFC 4180 quoting). */
+/**
+ * CSV of rows (RFC 4180 quoting). Text starting with = + - @ (or a tab or carriage return) gets a leading quote so a
+ * spreadsheet opening the export never runs an item title like `=HYPERLINK(...)` as a formula: the shared reports cell.
+ */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
-	const cell = (v: string | number | null | undefined) => {
-		const s = v == null ? '' : String(v);
-		return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-	};
-	return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+	return sharedToCsv(rows);
 }
 
 /* ---------- move to another space (transfer through /batch) ---------- */

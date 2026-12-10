@@ -498,8 +498,11 @@ implement('PATCH /items/:iid', async (c, { params, body, session }) => {
 	if (Object.keys(patch).length) await s.github.rest('PATCH', path, patch);
 	const item = await fetchItem(s, params.iid);
 	itemsHint(c, s.row.id, session, [params.iid]);
-	if (body.assignees !== undefined) notifyAssignees(c, session, s, params.iid, issue.assignees.nodes.map((a) => a.login), body.assignees);
-	if (body.body !== undefined) notifyDescription(c, session, s, params.iid, prevBody, body.body);
+	// Notices name the space and the item's key in it: only for an issue that is in this space.
+	if (projectItemOf(s, issue)) {
+		if (body.assignees !== undefined) notifyAssignees(c, session, s, params.iid, issue.assignees.nodes.map((a) => a.login), body.assignees);
+		if (body.body !== undefined) notifyDescription(c, session, s, params.iid, prevBody, body.body);
+	}
 	return item;
 });
 
@@ -660,8 +663,13 @@ implement('POST /items/:iid/comments', async (c, { params, body, session }) => {
 		DOCS.AddComment,
 		{ id: params.iid, body: body.body }
 	);
-	await commentsHint(c, body.sid, session, params.iid);
-	notifyComment(c, session, space, params.iid, body.body);
+	// The hint and the notices name the space: only when the caller can open it and the issue is in it. Otherwise a
+	// comment on any issue could put "mentioned you in <space>" notices in other people's inboxes.
+	const [inSpace] = await idsInSpace(c, session, body.sid, [params.iid]);
+	if (inSpace) {
+		hint(c, body.sid, { t: 'comments', itemId: inSpace, by: session.user.login, at: new Date().toISOString() });
+		notifyComment(c, session, space, params.iid, body.body);
+	}
 	return toComment(d.addComment.commentEdge.node);
 });
 
