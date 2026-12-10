@@ -9,6 +9,7 @@ import { installSprintAutoMock } from '../sprint/mock-sprint-auto';
 import { installBoardMock } from '../board/mock-board';
 import { installHistoryMock } from './mock-history';
 import { installMoveMock } from '../backlog/mock-move';
+import { installWorklogMock } from './mock-worklog';
 
 /**
  * Item view routes the MockServer does not have yet (mock mode only): comment reactions, transfer to another
@@ -99,6 +100,8 @@ export function installItemMock(server: MockServer): void {
 	installRulesMock(server);
 	installBoardMock(server);
 	installMergeMock(server);
+	// After the custom field mock (it adds the time fields to that list), before History (it records estimates).
+	installWorklogMock(server);
 
 	const relates = r['POST /items/:iid/relates'];
 	r['POST /items/:iid/relates'] = (i) => {

@@ -2,7 +2,8 @@
 // column reordering. Wave 5: label and date-bucket groups with "+" per group, CSV rows, paging, chart counts.
 import type { CustomField, Item, SpaceDetail } from '@boardapp/shared';
 import { displayLabels } from '@boardapp/shared';
-import { affectsOf, componentsOf, customText, resolutionOf, startField, type ColumnId } from './columns';
+import { affectsOf, componentsOf, customText, resolutionOf, startField, timeValue, type ColumnId } from './columns';
+import { durationText } from '#lib/item/worklog.js';
 
 type Sp = Pick<SpaceDetail, 'statuses' | 'priorities' | 'sprints'>;
 
@@ -206,6 +207,10 @@ export function cellText(it: Item, col: ColumnId, space: Sp, titles: Map<string,
 			return it.parentId ? (titles.get(it.parentId) ?? '') : '';
 		case 'fixVersion':
 			return it.milestone ?? '';
+		case 'estimate':
+		case 'spent':
+		case 'remaining':
+			return durationText(timeValue(it, col, fields));
 		default:
 			return customText(
 				it,

@@ -29,6 +29,7 @@ import type { AppEnv, Env, Session } from './env';
 import { settleStatus, writeField } from './handlers/items';
 import { loadSpace, priorities, projectItemOf, sprints, statuses, toItem, type SpaceCtx } from './space';
 import { transitionError } from './workflowGuard';
+import { boardFieldChange, recordFieldChanges } from './field-history';
 
 /** Issues one run may load (one GraphQL read for the space and these issues). */
 const MAX_ITEMS = 10;
@@ -131,7 +132,7 @@ export async function runRules(c: Context<AppEnv>, session: Session, spaceId: st
 					skipped.push(`${p.text} (too many automated changes at once)`);
 					continue;
 				}
-				const why = await act(s, item, p, rule);
+				const why = await act(s, item, p, rule, (ch) => recordFieldChanges(c.env, spaceId, item.id, session, [ch]));
 				if (why) {
 					skipped.push(`${p.text} (${why})`);
 					continue;
@@ -150,7 +151,7 @@ export async function runRules(c: Context<AppEnv>, session: Session, spaceId: st
 }
 
 /** Make one planned change. Returns why it was skipped, or null when done. Keeps `item` in step for later rules. */
-async function act(s: SpaceCtx, item: Item, p: PlannedAction, rule: AutomationRule): Promise<string | null> {
+async function act(s: SpaceCtx, item: Item, p: PlannedAction, rule: AutomationRule, record: (ch: ReturnType<typeof boardFieldChange>) => Promise<void>): Promise<string | null> {
 	const issue = s.issues[item.id]!;
 	const pi = projectItemOf(s, issue)!;
 	const repo = issue.repository.nameWithOwner;
@@ -162,7 +163,10 @@ async function act(s: SpaceCtx, item: Item, p: PlannedAction, rule: AutomationRu
 		return null;
 	}
 	if (p.kind === 'field') {
-		await writeField(s, issue, pi, { field: p.field, value: p.value } as FieldWrite);
+		const w = { field: p.field, value: p.value } as FieldWrite;
+		const ch = boardFieldChange(s, item, w);
+		await writeField(s, issue, pi, w);
+		await record(ch);
 		if (p.field === 'priority') item.priorityId = p.value as string | null;
 		else if (p.field === 'sprint') item.sprintId = p.value as string | null;
 		else if (p.field === 'points') item.points = p.value as number | null;

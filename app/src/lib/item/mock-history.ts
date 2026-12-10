@@ -1,12 +1,32 @@
 // History events in mock mode (row 90): like GitHub's issue timeline, the mock records assignee, label, title,
 // version, close / reopen and parent changes. Each write route is wrapped: the item is read before and after,
 // and the differences become events on the mock item (`events`, kept in the mock's session snapshot).
-import type { ItemHistoryEvent } from '@boardapp/shared';
+// Like the Worker's D1 log (batch G), Project field changes other than status (priority, points, sprint, due date,
+// start date, estimate, custom fields) become `field` events, with names as people read them.
+import type { CustomField, ItemHistoryEvent } from '@boardapp/shared';
+import { formatDuration, fromHours } from '@boardapp/shared';
 import type { MockServer } from '../mock/mockServer';
 import { ME, USERS } from '../mock/seed';
+import { MOCK_CUSTOM_FIELDS, START_FIELD } from './mock-custom';
+import { MOCK_TIME_FIELDS } from './mock-worklog';
 
 type Route = (i: { params: Record<string, string>; query: Record<string, string>; body: any }) => unknown;
-type Snap = { assignees: string[]; labels: string[]; title: string; milestone: string | null; state: string; stateReason: string | null; parentId: string | null };
+type Snap = {
+	assignees: string[];
+	labels: string[];
+	title: string;
+	milestone: string | null;
+	state: string;
+	stateReason: string | null;
+	parentId: string | null;
+	priorityId: string | null;
+	sprintId: string | null;
+	points: number | null;
+	dueDate: string | null;
+	custom: Record<string, string | number>;
+};
+/** Custom fields a mock space may have (Time spent and Remaining are not recorded, as in the Worker). */
+const FIELDS: CustomField[] = [...MOCK_CUSTOM_FIELDS, START_FIELD, MOCK_TIME_FIELDS[0]!];
 type WithEvents = { events?: ItemHistoryEvent[] };
 
 const installed = new WeakSet<MockServer>();
@@ -34,7 +54,20 @@ export function installHistoryMock(server: MockServer): void {
 		const f = find(iid);
 		if (!f) return null;
 		const it = f.it;
-		return { assignees: it.assignees.map((a) => a.login), labels: it.labels.map((l) => l.name), title: it.title, milestone: it.milestone, state: it.state, stateReason: it.stateReason, parentId: it.parentId };
+		return {
+			assignees: it.assignees.map((a) => a.login),
+			labels: it.labels.map((l) => l.name),
+			title: it.title,
+			milestone: it.milestone,
+			state: it.state,
+			stateReason: it.stateReason,
+			parentId: it.parentId,
+			priorityId: it.priorityId,
+			sprintId: it.sprintId,
+			points: it.points,
+			dueDate: it.dueDate,
+			custom: { ...(it.custom ?? {}) }
+		};
 	};
 	const keyOf = (id: string | null) => (id ? (find(id)?.it.key ?? id) : null);
 	const record = (iid: string | undefined, before: Snap | null) => {
@@ -44,7 +77,23 @@ export function installHistoryMock(server: MockServer): void {
 		const at = new Date().toISOString();
 		const actor = { login: ME.login, avatarUrl: ME.avatarUrl ?? null };
 		const out: ItemHistoryEvent[] = [];
-		const ev = (kind: ItemHistoryEvent['kind'], from: string | null, to: string | null) => out.push({ kind, at, actor, from, to });
+		const ev = (kind: ItemHistoryEvent['kind'], from: string | null, to: string | null, field?: string) => out.push({ kind, at, actor, from, to, ...(field ? { field } : {}) });
+		const fieldEv = (field: string, from: string | null, to: string | null) => from !== to && ev('field', from, to, field);
+		const prio = (id: string | null) => (id ? (f.s.priorities.find((p) => p.id === id)?.name ?? id) : null);
+		const sprint = (id: string | null) => (id ? (f.s.sprints.find((p) => p.id === id)?.title ?? id) : null);
+		fieldEv('Priority', prio(before.priorityId), prio(after.priorityId));
+		fieldEv('Story points', before.points === null ? null : String(before.points), after.points === null ? null : String(after.points));
+		fieldEv('Sprint', sprint(before.sprintId), sprint(after.sprintId));
+		fieldEv('Due date', before.dueDate, after.dueDate);
+		for (const cf of FIELDS) {
+			const text = (v: string | number | undefined) => {
+				if (v === undefined || v === '') return null;
+				if (cf.id === 'F_est') return formatDuration(fromHours(Number(v)));
+				if (cf.dataType === 'SINGLE_SELECT') return cf.options?.find((o) => o.id === v)?.name ?? String(v);
+				return String(v);
+			};
+			fieldEv(cf.name, text(before.custom[cf.id]), text(after.custom[cf.id]));
+		}
 		for (const a of after.assignees) if (!before.assignees.includes(a)) ev('assigned', null, a);
 		for (const a of before.assignees) if (!after.assignees.includes(a)) ev('unassigned', a, null);
 		for (const l of after.labels) if (!before.labels.includes(l)) ev('labeled', null, l);
@@ -81,6 +130,19 @@ export function installHistoryMock(server: MockServer): void {
 	wrap('POST /items/:iid/close', (i) => i.params.iid);
 	wrap('POST /items/:iid/children', (i) => i.body?.childId);
 	wrap('DELETE /items/:iid/children/:cid', (i) => i.params.cid);
+	wrap('PUT /items/:iid/start-date', (i) => i.params.iid);
+	wrap('PUT /items/:iid/custom/:fid', (i) => i.params.iid);
+	wrap('PUT /items/:iid/estimate', (i) => i.params.iid);
+	// Bulk changes: every item the ops name.
+	const batch = r['POST /batch'];
+	if (batch)
+		r['POST /batch'] = (i) => {
+			const ids = [...new Set(((i.body?.ops ?? []) as { itemId?: string }[]).map((o) => o.itemId).filter((x): x is string => !!x))];
+			const before = new Map(ids.map((id) => [id, snap(id)]));
+			const out = batch(i);
+			for (const id of ids) record(id, before.get(id) ?? null);
+			return out;
+		};
 
 	// Seed: APP-7 has some history from before this session.
 	const seed = find('I_7');

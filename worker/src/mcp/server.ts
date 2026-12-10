@@ -98,7 +98,7 @@ export async function callRoute(
 /* ---------------- output shaping ---------------- */
 
 /** Keys whose string values people write. Wrapped as `{ untrusted_text }` wherever they appear. */
-const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch', 'condition', 'filterName', 'from', 'to']);
+const USER_TEXT_KEYS = new Set(['title', 'body', 'bodyText', 'bodyHtml', 'html', 'description', 'name', 'text', 'goal', 'label', 'labels', 'fileName', 'filename', 'file', 'q', 'query', 'message', 'detail', 'event', 'summary', 'components', 'milestone', 'newName', 'headRefName', 'ref', 'branch', 'condition', 'filterName', 'from', 'to', 'note', 'field']);
 
 export function markUntrusted(v: unknown, key = ''): unknown {
 	if (typeof v === 'string') return USER_TEXT_KEYS.has(key) ? { untrusted_text: v } : v;

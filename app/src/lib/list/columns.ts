@@ -1,5 +1,6 @@
 import type { CustomField, Item, SpaceDetail } from '@boardapp/shared';
-import { AFFECTS_PREFIX } from '@boardapp/shared';
+import { AFFECTS_PREFIX, timeFieldKey } from '@boardapp/shared';
+import { itemTime, timeFieldIds } from '#lib/item/worklog.js';
 
 /** List view (S16) columns, sorting and the saved column choice. Pure logic, unit tested. */
 
@@ -24,7 +25,10 @@ export type BuiltinColumnId =
 	| 'components'
 	| 'affects'
 	| 'startDate'
-	| 'subtasks';
+	| 'subtasks'
+	| 'estimate'
+	| 'spent'
+	| 'remaining';
 /** Built-in columns, or `cf:<field id>` for a GitHub Project field the space does not manage (custom field). */
 export type ColumnId = BuiltinColumnId | `cf:${string}`;
 
@@ -55,18 +59,31 @@ export const COLUMNS: ColumnDef[] = [
 	{ id: 'parent', label: 'Parent' },
 	{ id: 'subtasks', label: 'Sub-task progress' },
 	{ id: 'fixVersion', label: 'Fix version' },
-	{ id: 'affects', label: 'Affects versions' }
+	{ id: 'affects', label: 'Affects versions' },
+	// Time tracking (row 189): the Project fields Original estimate, Time spent and Remaining, shown as durations.
+	{ id: 'estimate', label: 'Original estimate' },
+	{ id: 'spent', label: 'Time spent' },
+	{ id: 'remaining', label: 'Remaining' }
 ];
+
+/** The time tracking columns and the time field each reads. */
+export const TIME_COLUMNS = { estimate: 'estimate', spent: 'spent', remaining: 'remaining' } as const;
+export const isTimeColumn = (c: ColumnId): c is keyof typeof TIME_COLUMNS => c in TIME_COLUMNS;
+/** Minutes of a time column for an item, or null. */
+export const timeValue = (it: Item, col: keyof typeof TIME_COLUMNS, fields: CustomField[]) => itemTime(it, timeFieldIds(fields))[col];
 
 export const DEFAULT_COLUMNS: ColumnId[] = ['key', 'type', 'title', 'status', 'priority', 'assignee', 'points', 'sprint', 'updated'];
 
 const IDS = new Set<string>(COLUMNS.map((c) => c.id));
 const isColumnId = (x: unknown): x is ColumnId => typeof x === 'string' && (IDS.has(x) || /^cf:[\w-]{1,50}$/.test(x));
 
-/** Built-in and custom field columns. The start date column reads the Project date field named "Start date". */
+/**
+ * Built-in and custom field columns. The start date column reads the Project date field named "Start date", and the
+ * time columns the time tracking fields, so those fields do not show again as custom field columns.
+ */
 export function allColumns(fields: CustomField[] = []): ColumnDef[] {
 	const start = startField(fields);
-	return [...COLUMNS, ...fields.filter((f) => f.id !== start?.id).map((f) => ({ id: `cf:${f.id}` as ColumnId, label: f.name }))];
+	return [...COLUMNS, ...fields.filter((f) => f.id !== start?.id && !timeFieldKey(f)).map((f) => ({ id: `cf:${f.id}` as ColumnId, label: f.name }))];
 }
 
 export function columnLabel(id: ColumnId, fields: CustomField[] = []): string {
@@ -172,6 +189,10 @@ export function sortValue(item: Item, col: ColumnId, space: Sp, titles: Map<stri
 			return item.parentId ? (titles.get(item.parentId)?.toLowerCase() ?? null) : null;
 		case 'fixVersion':
 			return item.milestone?.toLowerCase() ?? null;
+		case 'estimate':
+		case 'spent':
+		case 'remaining':
+			return timeValue(item, col, fields);
 		default: {
 			const f = fieldOf(col, fields);
 			const v = f ? item.custom?.[f.id] : undefined;

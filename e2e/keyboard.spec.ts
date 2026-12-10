@@ -42,7 +42,7 @@ test.describe('Jira parity: shortcuts and item layout', () => {
 		await expect(crumbs).toContainText('APP-7');
 		const details = p.getByRole('complementary', { name: 'Details' });
 		const names = (await details.locator('.field-label').allInnerTexts()).map((t) => t.trim());
-		expect(names).toEqual(['Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions', 'Affects versions', 'Start date']);
+		expect(names).toEqual(['Assignee', 'Labels', 'Parent', 'Sprint', 'Story points', 'Reporter', 'Priority', 'Due date', 'Components', 'Fix versions', 'Affects versions', 'Start date', 'Time tracking']);
 		await details.getByRole('button', { name: 'Details' }).click();
 		await expect(details.locator('.field-label')).toHaveCount(0);
 		await details.getByRole('button', { name: 'Details' }).click();

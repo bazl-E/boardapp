@@ -487,16 +487,20 @@ export const StatusChange = z.object({
  * One History entry from the issue timeline other than a status change (those stay in `timeline`).
  * `from` and `to` are the old and new values as GitHub records them: a login, a label name, a title,
  * a milestone title, a close reason (COMPLETED, NOT_PLANNED, DUPLICATE) or the parent's key.
- * Project field changes other than status are not in the issue timeline, so they never appear here.
+ * Project field changes other than status are not in the issue timeline: the app records the ones it makes itself
+ * (priority, story points, sprint, due date, start date, estimate and custom fields) in D1 as `field` events, with
+ * the field's name in `field` and the old and new values as people read them. Changes made on github.com stay unseen.
  */
-export const HistoryKind = z.enum(['assigned', 'unassigned', 'labeled', 'unlabeled', 'renamed', 'milestoned', 'demilestoned', 'closed', 'reopened', 'parentAdded', 'parentRemoved']);
+export const HistoryKind = z.enum(['assigned', 'unassigned', 'labeled', 'unlabeled', 'renamed', 'milestoned', 'demilestoned', 'closed', 'reopened', 'parentAdded', 'parentRemoved', 'field']);
 export type HistoryKind = z.infer<typeof HistoryKind>;
 export const ItemHistoryEvent = z.object({
 	kind: HistoryKind,
 	at: IsoDateTime,
 	actor: User.nullable(),
 	from: z.string().nullable(),
-	to: z.string().nullable()
+	to: z.string().nullable(),
+	/** `field` events: the Project field's name (Priority, Sprint, a custom field...). */
+	field: z.string().max(100).optional()
 });
 export type ItemHistoryEvent = z.infer<typeof ItemHistoryEvent>;
 

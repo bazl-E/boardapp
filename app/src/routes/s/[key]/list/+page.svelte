@@ -26,7 +26,7 @@
 	import { ALL_PARTS, copyItem } from '#lib/item/itemOps.js';
 	import { setRel } from '#lib/item/itemRels.js';
 	import { allColumns, clampWidth, customText, encodeSort, makeComparator, nextSort, parseSort, rangeIds, resolutionOf, shiftColumn, startField, toggleColumn, componentsOf, affectsOf, type ColumnId, type Sort } from '#lib/list/columns.js';
-	import { CREATE_IN_GROUP, GROUP_BYS, PAGE_SIZE, canRank, groupCreateValues, groupRows, isDone, moveColumn, nestChildren, pageInfo, rankMove, rowsAsCsvRows, rowsAsText, type GroupBy } from '#lib/list/view.js';
+	import { CREATE_IN_GROUP, GROUP_BYS, PAGE_SIZE, canRank, cellText, groupCreateValues, groupRows, isDone, moveColumn, nestChildren, pageInfo, rankMove, rowsAsCsvRows, rowsAsText, type GroupBy } from '#lib/list/view.js';
 	import { applyViewParams, baseView, compactView, loadPersonal, normalizeView, sameView, savePersonal, urlHasView } from '#lib/list/listView.js';
 	import { colorClass, formatFor } from '#lib/list/formatRules.js';
 	import ListChart from '#lib/list/ListChart.svelte';
@@ -910,7 +910,7 @@
 											<button class="min-w-8 rounded-xs text-left" tabindex="-1" disabled={!ctx.canWrite} aria-label={`Change fix version of ${it.key}`} onclick={() => startEdit(it, 'fixVersion')}>{it.milestone ?? ''}{#if !it.milestone && ctx.canWrite}<span class="text-subtle">-</span>{/if}</button>
 										{/if}
 									{:else}
-										{customText(it, fields.find((f) => `cf:${f.id}` === c.id))}
+										{cellText(it, c.id, space, titles, fields)}
 									{/if}
 								</td>
 							{/each}

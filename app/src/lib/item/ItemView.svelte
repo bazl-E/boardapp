@@ -2,7 +2,7 @@
      links, activity. Right: status and transitions, the Details panel, dates. Used in the side panel and on the full page. -->
 <script lang="ts">
 	import StarButton from '#lib/shell/StarButton.svelte';
-	import { archiveItem, linkItems, setFlag, setItemLabels, setParentOf } from './quickActions';
+	import { archiveItem, deleteItem, linkItems, setFlag, setItemLabels, setParentOf } from './quickActions';
 	import { featureOn } from '#lib/settings/tabs.js';
 	import type { Comment, Item, ItemDetail, ItemRef } from '@boardapp/shared';
 	import { AFFECTS_PREFIX, isFieldLabel, isFlagged } from '@boardapp/shared';
@@ -49,6 +49,10 @@
 	import LabelPicker from '#lib/ui/LabelPicker.svelte';
 	import Menu from '#lib/ui/Menu.svelte';
 	import Activity from './Activity.svelte';
+	import TimeTracking from './TimeTracking.svelte';
+	import { TIME_FIELDS } from '@boardapp/shared';
+	import type { ActivityTab } from './history';
+	import { layout, setItemLayout } from './layout.svelte';
 	import CloneDialog from './CloneDialog.svelte';
 	import MoveSpaceDialog from './MoveSpaceDialog.svelte';
 	import DeleteItemDialog from './DeleteItemDialog.svelte';
@@ -56,7 +60,7 @@
 	import ItemPicker from '#lib/ui/ItemPicker.svelte';
 	import { componentAssignee } from '@boardapp/shared/componentLead';
 	import { EXPORT_TYPES, exportText, type ExportFormat } from './itemExport';
-	import { ChevronDown, ChevronRight, Copy, Download, Ellipsis, Paperclip, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, ListTree, Maximize2, Pin, PinOff, Plus, Printer, Trash2, Workflow, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Copy, Download, Ellipsis, Paperclip, MoveRight, GitPullRequest, GitBranch, ExternalLink, Eye, EyeOff, Flag, Link2, ListTree, Maximize2, PanelRight, Pin, PinOff, Plus, Printer, Trash2, Workflow, X } from '@lucide/svelte';
 
 	let { sid, iid, preview, mode = 'panel', onclose }: { sid: string; iid: string; preview?: Item; mode?: 'panel' | 'page'; onclose?: () => void } = $props();
 	const uid = $props.id();
@@ -363,17 +367,10 @@
 	let cloneOpen = $state(false);
 	let moveSpaceOpen = $state(false);
 	let deleteOpen = $state(false);
+	/** The typed confirmation (DeleteItemDialog) is done: delete through the board card menu's shared action. */
 	async function deleteIt() {
 		if (!it) return;
-		const target = it;
-		try {
-			await api('DELETE /items/:iid', { params: { iid: target.id }, query: { sid } });
-			qc.setQueryData<Item[]>(qk.items(sid), (old) => old?.filter((x) => x.id !== target.id));
-			toast(`${target.key} deleted`);
-			onclose?.();
-		} catch (e) {
-			toastError(e, 'Could not delete');
-		}
+		if (await deleteItem(qc, sid, it)) onclose?.();
 	}
 	/* Print and export (row 66). */
 	const nameOf = (list: { id: string; name?: string; title?: string }[]) => (id: string | null) => {
@@ -442,7 +439,7 @@
 	const FIELD_KEYS: Record<string, [string, string]> = { P: ['f-parent', 'Parent'], S: ['f-sprint', 'Sprint'], D: ['f-due', 'Due date'] };
 	function onKey(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !it) return;
-		if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+		if (document.querySelector('[role="dialog"][aria-modal="true"]:not([data-item-dialog])')) return;
 		// Watching needs read access only.
 		if (e.key === 'w' && d) {
 			e.preventDefault();
@@ -471,7 +468,7 @@
 			focusDetails(`#f-assignee-${CSS.escape(it.id)}`, 'Assignee');
 		} else if (e.key === 'm') {
 			e.preventDefault();
-			if (tab === 'history') tab = 'comments';
+			if (tab === 'history' || tab === 'worklog') tab = 'comments';
 			queueMicrotask(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="New comment"]')?.focus());
 		} else if (e.key === '.') {
 			e.preventDefault();
@@ -650,7 +647,7 @@
 		if (files.length) att?.upload(files);
 	}
 
-	let tab = $state<'all' | 'comments' | 'history'>('comments');
+	let tab = $state<ActivityTab>('comments');
 
 	const versionOptions = $derived.by(() => {
 		const open = (versionsQ.data?.versions ?? []).filter((v) => v.state === 'open').map((v) => v.title);
@@ -943,6 +940,19 @@
 			</Menu>
 		{/if}
 		{#if d?.url}<a class="icon-btn size-7" href={d.url} target="_blank" rel="noopener noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><ExternalLink size={16} /></a>{/if}
+		{#if mode === 'panel' && onclose}
+			<Menu label="Item layout" triggerClass="icon-btn size-7" align="right">
+				{#snippet trigger()}<PanelRight size={16} />{/snippet}
+				{#snippet children(close)}
+					<p class="px-3 pt-1 pb-1.5 text-xs text-muted">Open work items from the board, backlog and list in</p>
+					{#each [['panel', 'Side panel'], ['modal', 'Centered dialog']] as const as [v, label] (v)}
+						<button role="menuitemradio" aria-checked={layout.value === v} class="menu-item" onclick={() => { close(); setItemLayout(me, v); }}>
+							<span class="inline-block w-4" aria-hidden="true">{layout.value === v ? '✓' : ''}</span>{label}
+						</button>
+					{/each}
+				{/snippet}
+			</Menu>
+		{/if}
 		{#if mode === 'panel'}<a class="icon-btn size-7" href={fullHref} aria-label="Open full page" title="Open full page"><Maximize2 size={16} /></a>{/if}
 		{#if onclose}<button class="icon-btn size-7" aria-label="Close" onclick={onclose}><X size={18} /></button>{/if}
 	</div>
@@ -1136,10 +1146,11 @@
 							{#if shownFields.pinned.length && shownFields.rest.length}<hr class="col-span-2 border-line" aria-hidden="true" />{/if}
 							{#each shownFields.rest as f (f)}{@render detailField(f)}{/each}
 							{#if !shownFields.pinned.length && !shownFields.rest.length}<p class="col-span-2 text-sm text-muted">No fields match "{fieldQuery}".</p>{/if}
+							{#if !fieldQuery || 'time tracking estimate logged remaining'.includes(fieldQuery.trim().toLowerCase())}<TimeTracking {sid} item={it} {canEdit} />{/if}
 						</div>
 					{/if}
 				</aside>
-				<CustomFieldsPanel {sid} item={it} {canEdit} {members} hide={['start date']} />
+				<CustomFieldsPanel {sid} item={it} {canEdit} {members} hide={['start date', ...Object.values(TIME_FIELDS).map((n) => n.toLowerCase())]} />
 				<aside class="rounded-md border border-line" aria-label="Development">
 					<h2>
 						<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={devOpen} onclick={() => (devOpen = !devOpen)}>
