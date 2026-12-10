@@ -10,6 +10,9 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
+	import { fadeQuick, flipMs } from '#lib/ui/motion.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api.js';
@@ -41,7 +44,7 @@
 	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 	import Avatar from '#lib/ui/Avatar.svelte';
 	import LabelChip from '#lib/ui/LabelChip.svelte';
-	import { ArrowDown, ArrowUp, ChartColumn, Columns3, Copy, Download, Ellipsis, Flag, Paintbrush, Pencil, Plus } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, ChartColumn, ChevronRight, Columns3, Copy, Download, Ellipsis, Flag, Paintbrush, Pencil, Plus } from '@lucide/svelte';
 
 	const ctx = getSpaceCtx();
 	const qc = useQueryClient();
@@ -80,12 +83,14 @@
 	/* rows in pages of 50 (gap row 118) */
 	let limit = $state(PAGE_SIZE);
 	const paging = $derived(pageInfo(rows.length, limit));
+	/* Folded groups (this visit only): the group header stays, its rows fade out (motion.md row 10). */
+	const foldedGroups = new SvelteSet<string>();
 	const display = $derived.by(() => {
 		let offset = 0;
 		const out = [];
 		for (const g of groupRows(rows, groupBy, space)) {
 			const full = nest ? nestChildren(g.items) : g.items.map((item) => ({ item, depth: 0 }));
-			const list = full.slice(0, Math.max(0, limit - offset));
+			const list = groupBy !== 'none' && foldedGroups.has(g.key) ? [] : full.slice(0, Math.max(0, limit - offset));
 			out.push({ ...g, list, offset });
 			offset += list.length;
 			if (offset >= limit) break;
@@ -669,7 +674,7 @@
 										<span class="truncate">{c.label}</span>
 										{#if sort?.col === c.id}{#if sort.dir === 'asc'}<ArrowUp size={12} />{:else}<ArrowDown size={12} />{/if}{/if}
 									</button>
-									<Menu label={`${c.label} column options`} triggerClass="icon-btn size-6 opacity-0 group-hover/th:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100" width="w-48">
+									<Menu label={`${c.label} column options`} triggerClass="icon-btn reveal size-6 opacity-0 group-hover/th:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100" width="w-48">
 										{#snippet trigger()}<Ellipsis size={14} />{/snippet}
 										{#snippet children(close)}
 											<button role="menuitem" class="menu-item w-full" onclick={() => { close(); writeSort({ col: c.id, dir: 'asc' }); }}>Sort ascending</button>
@@ -706,7 +711,12 @@
 						<tr class="h-8 bg-sunken">
 							<th colspan={shown.length + 2} scope="rowgroup" class="px-2 text-left text-xs font-semibold text-muted">
 								<span class="flex items-center gap-2">
-									<span>{g.name} <span class="font-normal">({g.items.length})</span></span>
+									<button
+										class="-ml-1 flex items-center gap-1 rounded-xs px-1 hover:bg-hover"
+										aria-expanded={!foldedGroups.has(g.key)}
+										aria-label={`${foldedGroups.has(g.key) ? 'Expand' : 'Collapse'} ${g.name}`}
+										onclick={() => (foldedGroups.has(g.key) ? foldedGroups.delete(g.key) : foldedGroups.add(g.key))}
+									><ChevronRight size={14} class="chev" /><span>{g.name} <span class="font-normal">({g.items.length})</span></span></button>
 									{#if ctx.canWrite && CREATE_IN_GROUP.has(groupBy)}
 										<button class="icon-btn size-6" aria-label={`Create in ${g.name}`} title={`Create in ${g.name}`} onclick={() => { creatingIn = g.key; newTitle = ''; }}><Plus size={14} /></button>
 									{/if}
@@ -718,7 +728,7 @@
 								<td colspan={shown.length + 2} class="px-2 py-1">
 									<form onsubmit={(e) => { e.preventDefault(); inlineCreate(g.key); }}>
 										<!-- svelte-ignore a11y_autofocus -->
-										<input class="input" placeholder={`New item in ${g.name}. Press Enter to add`} aria-label={`New item in ${g.name}`} bind:value={newTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (creatingIn = null)} onblur={() => !newTitle && (creatingIn = null)} />
+										<input in:fadeQuick class="input" placeholder={`New item in ${g.name}. Press Enter to add`} aria-label={`New item in ${g.name}`} bind:value={newTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (creatingIn = null)} onblur={() => !newTitle && (creatingIn = null)} />
 									</form>
 								</td>
 							</tr>
@@ -730,7 +740,10 @@
 						{@const sel = selected.has(it.id)}
 						{@const fmt = formats.get(it.id)}
 						<tr
-							class="h-10 border-b border-line last:border-b-0 {rankable ? 'cursor-grab' : ''} {dropRow === r && dragRow !== r ? (dragRow != null && dragRow < r ? 'drop-below' : 'drop-above') : ''} {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : fmt?.row ? colorClass(fmt.row) : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
+							transition:fadeQuick|global
+							animate:flip={{ duration: flipMs(), easing: cubicOut }}
+							class="h-10 border-b border-line last:border-b-0
+ {rankable ? 'cursor-grab' : ''} {dropRow === r && dragRow !== r ? (dragRow != null && dragRow < r ? 'drop-below' : 'drop-above') : ''} {sel ? 'bg-selected' : panelItem?.id === it.id ? 'bg-hover' : fmt?.row ? colorClass(fmt.row) : isFlagged(it) ? 'bg-flagged-bg' : 'hover:bg-hover'} {ctx.flashes.get(it.id) ? 'live-flash' : ''}"
 							aria-selected={sel}
 							data-testid="list-row"
 							data-key={it.key}
@@ -784,7 +797,7 @@
 											<span class="group/title flex min-w-0 items-center gap-1" style:padding-left={row.depth ? `${row.depth * 20}px` : undefined} data-depth={row.depth}>
 												{#if isFlagged(it)}<Flag size={12} class="shrink-0 fill-current text-flagged-icon" aria-label="Flagged" />{/if}
 												<a href={`/s/${ctx.key}/item/${it.number}`} tabindex="-1" class="truncate hover:underline" onclick={(e) => openItem(it, e)}>{it.title}</a>
-												{#if ctx.canWrite}<button class="icon-btn size-6 shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden" tabindex="-1" aria-label={`Edit summary of ${it.key}`} onclick={() => startEdit(it, 'title')}><Pencil size={12} /></button>{/if}
+												{#if ctx.canWrite}<button class="icon-btn reveal size-6 shrink-0 opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 max-sm:hidden" tabindex="-1" aria-label={`Edit summary of ${it.key}`} onclick={() => startEdit(it, 'title')}><Pencil size={12} /></button>{/if}
 											</span>
 										{/if}
 									{:else if c.id === 'status'}
@@ -886,7 +899,7 @@
 									{:else if c.id === 'subtasks'}
 										{#if it.subIssues.total}
 											<span class="flex items-center gap-1.5" title={`${it.subIssues.completed} of ${it.subIssues.total} done`}>
-												<span class="h-1.5 w-12 overflow-hidden rounded-pill bg-btn-secondary"><span class="block h-full bg-success" style:width={`${(it.subIssues.completed / it.subIssues.total) * 100}%`}></span></span>
+												<span class="h-1.5 w-12 overflow-hidden rounded-pill bg-btn-secondary"><span class="meter block h-full bg-success" style:width={`${(it.subIssues.completed / it.subIssues.total) * 100}%`}></span></span>
 												<span class="text-xs text-muted tabular-nums">{it.subIssues.completed}/{it.subIssues.total}</span>
 											</span>
 										{/if}

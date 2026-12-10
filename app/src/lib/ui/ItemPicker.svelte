@@ -107,7 +107,7 @@
 		onkeydown={onKey}
 	/>
 	{#if open && !disabled}
-		<div class="z-dropdown absolute top-full right-0 left-0 mt-1 rounded-md border border-line bg-raised shadow-overlay">
+		<div class="motion-pop z-dropdown absolute top-full right-0 left-0 mt-1 rounded-md border border-line bg-raised shadow-overlay">
 			<ul id={listId} role="listbox" aria-label={label} class="max-h-64 overflow-auto py-1">
 				{#each rows as r, i (r.key)}
 					<!-- Keys are handled on the combobox input (aria-activedescendant), as the ARIA combobox pattern asks. -->

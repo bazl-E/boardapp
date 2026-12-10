@@ -135,7 +135,7 @@
 								<td class="py-1"><span class="flex items-center gap-2"><TypeIcon type={t.key === 'none' ? null : t.name} label={false} />{t.name}</span></td>
 								<td>
 									<span class="flex items-center gap-2">
-										<span class="h-2 flex-1 overflow-hidden rounded-pill bg-sunken" aria-hidden="true"><span class="block h-full rounded-pill bg-accent" style:width={percent(t.count, items.length)}></span></span>
+										<span class="h-2 flex-1 overflow-hidden rounded-pill bg-sunken" aria-hidden="true"><span class="meter block h-full rounded-pill bg-accent" style:width={percent(t.count, items.length)}></span></span>
 										<span class="w-16 text-right tabular-nums">{percent(t.count, items.length)} ({t.count})</span>
 									</span>
 								</td>
@@ -157,7 +157,7 @@
 								<td class="py-1">{nameOfUser(r.login)}</td>
 								<td>
 									<span class="flex items-center gap-2">
-										<span class="h-2 flex-1 overflow-hidden rounded-pill bg-sunken" aria-hidden="true"><span class="block h-full rounded-pill bg-accent" style:width={percent(r.total, items.length)}></span></span>
+										<span class="h-2 flex-1 overflow-hidden rounded-pill bg-sunken" aria-hidden="true"><span class="meter block h-full rounded-pill bg-accent" style:width={percent(r.total, items.length)}></span></span>
 										<span class="w-16 text-right tabular-nums">{percent(r.total, items.length)} ({r.total})</span>
 									</span>
 								</td>
@@ -187,7 +187,7 @@
 										aria-valuenow={e.done}
 										aria-valuetext={`${e.done} of ${e.total} done`}
 									>
-										<span class="block h-full rounded-pill bg-success" style:width={percent(e.done, e.total)}></span>
+										<span class="meter block h-full rounded-pill bg-success" style:width={percent(e.done, e.total)}></span>
 									</span>
 									<span class="w-24 text-right text-xs text-muted tabular-nums">{e.total ? `${e.done} of ${e.total} done` : 'No children'}</span>
 								</span>

@@ -39,8 +39,8 @@
 	<section aria-labelledby="ins-progress">
 		<h3 id="ins-progress" class="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">{sprint ? `Sprint progress: ${sprint.title}` : 'Progress'}</h3>
 		<div class="flex h-2 overflow-hidden rounded-pill bg-btn-secondary" role="img" aria-label={`${p.done} of ${p.total} ${unit} done`}>
-			<span class="bg-success" style:width={`${pct(p.done)}%`}></span>
-			<span class="bg-accent" style:width={`${pct(p.inprogress)}%`}></span>
+			<span class="meter bg-success" style:width={`${pct(p.done)}%`}></span>
+			<span class="meter bg-accent" style:width={`${pct(p.inprogress)}%`}></span>
 		</div>
 		<p class="mt-1 text-xs text-muted" data-testid="insights-progress">{p.done} done, {p.inprogress} in progress, {p.todo} to do ({unit})</p>
 	</section>

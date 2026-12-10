@@ -224,7 +224,7 @@
 		<div class="rounded-md border border-line p-4" data-testid="history-progress">
 			<p class="mb-2 text-sm">Reading the history of {total || 'the'} items from GitHub…</p>
 			<div class="h-2 w-full overflow-hidden rounded-pill bg-sunken" role="progressbar" aria-label="History loaded" aria-valuemin="0" aria-valuemax={total || undefined} aria-valuenow={loaded}>
-				<div class="h-full bg-accent transition-[width]" style="width:{total ? Math.min(100, (loaded / total) * 100) : 10}%"></div>
+				<div class="meter h-full bg-accent" style="width:{total ? Math.min(100, (loaded / total) * 100) : 10}%"></div>
 			</div>
 			<p class="mt-1 text-xs text-muted">{loaded} of {total || '?'} items</p>
 		</div>

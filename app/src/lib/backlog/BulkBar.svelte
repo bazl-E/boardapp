@@ -22,6 +22,7 @@
 	import MergeDialog from './MergeDialog.svelte';
 	import { scopeChangeWarning, sortOpenSprints } from '#lib/sprint/order.js';
 	import { ArrowDownToLine, ArrowUpToLine, Ellipsis, X } from '@lucide/svelte';
+	import { rise } from '#lib/ui/motion.js';
 
 	let {
 		sid,
@@ -228,7 +229,7 @@
 </script>
 
 {#if selected.size > 0}
-	<div class="z-sticky fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
+	<div transition:rise class="z-sticky fixed bottom-4 left-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-md bg-inverse-bg px-3 py-2 text-inverse-text shadow-overlay" role="toolbar" aria-label="Bulk actions">
 		<span class="text-sm font-semibold">{selected.size} selected</span>
 		<label class="flex items-center gap-1 text-sm" title={NOTIFY_HINT}>
 			<input type="checkbox" bind:checked={notify} aria-describedby="bulk-notify-hint" />Send notifications
@@ -236,7 +237,7 @@
 		<span id="bulk-notify-hint" class="sr-only">{NOTIFY_HINT}</span>
 		{#if progress}
 			<span class="flex items-center gap-2 text-sm" aria-live="polite">
-				<span class="h-1.5 w-32 overflow-hidden rounded-pill bg-inverse-muted/40"><span class="block h-full bg-accent" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></span></span>
+				<span class="h-1.5 w-32 overflow-hidden rounded-pill bg-inverse-muted/40"><span class="meter block h-full bg-accent" style="width:{(progress.done / Math.max(1, progress.total)) * 100}%"></span></span>
 				{progress.waiting ? `Slowing down, ${progress.waiting} s…` : `${progress.done} of ${progress.total}`}
 			</span>
 		{:else}
@@ -272,7 +273,7 @@
 			<span class="relative">
 				<button class="rounded-sm p-1 hover:bg-inverse-muted/30" aria-label="More bulk actions" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}><Ellipsis size={16} /></button>
 				{#if moreOpen}
-					<div role="menu" class="absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
+					<div role="menu" class="motion-pop absolute right-0 bottom-full mb-1 w-48 rounded-md border border-line bg-raised py-1 text-fg shadow-overlay">
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; each('watch'); }}>Watch</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; dueValue = ''; dueClear = false; dueOpen = true; }}>Set due date…</button>
 						<button role="menuitem" class="menu-item w-full" onclick={() => { moreOpen = false; openParent(); }}>Set parent…</button>

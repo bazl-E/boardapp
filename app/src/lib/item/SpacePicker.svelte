@@ -81,7 +81,7 @@
 		onkeydown={onKey}
 	/>
 	{#if open}
-		<div id="{id}-list" role="listbox" aria-label="Spaces" class="z-dropdown absolute top-full right-0 left-0 mt-1 max-h-72 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
+		<div id="{id}-list" role="listbox" aria-label="Spaces" class="motion-pop z-dropdown absolute top-full right-0 left-0 mt-1 max-h-72 overflow-auto rounded-md border border-line bg-raised py-1 shadow-overlay">
 			{#each groups as g (g.name)}
 				<div role="group" aria-label={g.name}>
 					<div class="px-3 pt-1.5 pb-0.5 text-xs font-semibold text-muted" aria-hidden="true">{g.name}</div>

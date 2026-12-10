@@ -15,8 +15,9 @@
 	import LabelChip from '#lib/ui/LabelChip.svelte';
 	import StatusLozenge from '#lib/ui/StatusLozenge.svelte';
 	import { getSpaceCtx } from '#lib/ui.svelte.js';
-	import { CalendarClock, ChevronDown, ChevronRight, CircleCheck, Ellipsis, Flag, ListChecks, Pencil } from '@lucide/svelte';
+	import { CalendarClock, ChevronRight, CircleCheck, Ellipsis, Flag, ListChecks, Pencil } from '@lucide/svelte';
 	import CardCover from './CardCover.svelte';
+	import { fold } from '#lib/ui/motion.js';
 	import { dotsFor } from './daysInColumn';
 	import type { CardField } from './view';
 
@@ -192,13 +193,13 @@
 							aria-expanded={open}
 							aria-label={`${open ? 'Hide' : 'Show'} sub-tasks of ${item.key}, ${item.subIssues.completed} of ${item.subIssues.total} done`}
 							onclick={() => (open = !open)}
-							>{#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}<ListChecks size={12} />{item.subIssues.completed}/{item.subIssues.total}</button
+							><ChevronRight size={12} class="chev" /><ListChecks size={12} />{item.subIssues.completed}/{item.subIssues.total}</button
 						>
 					{/if}
 				</span>
 			{/if}
 			{#if open}
-				<ul class="pointer-events-auto flex flex-col gap-0.5 rounded-xs bg-sunken p-1" aria-label={`Sub-tasks of ${item.key}`}>
+				<ul class="pointer-events-auto flex flex-col gap-0.5 rounded-xs bg-sunken p-1" transition:fold aria-label={`Sub-tasks of ${item.key}`}>
 					{#each children as c (c.id)}
 						<li>
 							<a href={`/s/${space.key}/item/${c.number}`} class="flex items-center gap-1.5 rounded-xs px-1 py-0.5 text-xs hover:bg-hover" onclick={(e) => onopenitem?.(c, e)}>
@@ -236,7 +237,7 @@
 			</span>
 		</div>
 		{#if onmenu}
-			<span class="card-actions absolute top-1 right-1 flex gap-0.5 rounded-sm bg-raised opacity-0 shadow-raised group-hover/card:opacity-100 group-focus-within/card:opacity-100">
+			<span class="card-actions reveal absolute top-1 right-1 flex gap-0.5 rounded-sm bg-raised opacity-0 shadow-raised group-hover/card:opacity-100 group-focus-within/card:opacity-100">
 				{#if onedit}<button type="button" class="icon-btn size-6" aria-label={`Edit summary of ${item.key}`} title="Edit summary" onclick={() => onedit()}><Pencil size={13} /></button>{/if}
 				<button type="button" class="icon-btn size-6" aria-label={`Actions for ${item.key}`} title="More actions" aria-haspopup="menu" onclick={(e) => onmenu(e.currentTarget)}><Ellipsis size={14} /></button>
 			</span>

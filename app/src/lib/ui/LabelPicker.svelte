@@ -55,7 +55,7 @@
 		{/if}
 	</div>
 	{#if open && (matches.length || (q.trim() && !exact && oncreate))}
-		<ul class="z-dropdown absolute top-full right-0 left-0 mt-1 rounded-md border border-line bg-raised py-1 shadow-overlay" role="listbox">
+		<ul class="motion-pop z-dropdown absolute top-full right-0 left-0 mt-1 rounded-md border border-line bg-raised py-1 shadow-overlay" role="listbox">
 			{#each matches as l (l.name)}
 				<li>
 					<button type="button" class="menu-item" onmousedown={(e) => e.preventDefault()} onclick={() => add(l.name)}><LabelChip label={l} /></button>

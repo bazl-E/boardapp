@@ -14,6 +14,7 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import { Archive, ChartColumn, ChevronsLeft, Gauge, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
 	import Menu from '#lib/ui/Menu.svelte';
+	import { fadeAlways, fadeQuick, fold, fromLeft, tabInk } from '#lib/ui/motion.js';
 	import { defaultTab, tabLabel, visibleTabs } from '#lib/settings/tabs.js';
 	import { isStarred, starsKey, fetchStars, toggleStar } from '#lib/shell/stars.js';
 	import { SPACE_COLORS, spaceTint } from '#lib/shell/spaceColor.js';
@@ -156,17 +157,18 @@
 </script>
 
 {#snippet sidebar(collapsed: boolean)}
-	<div class="flex items-center gap-2 p-3 {collapsed ? 'justify-center' : ''}">
+	<!-- Icons sit at the same x in both widths (centred in the 56px strip), so they stay put while the width animates. -->
+	<div class="flex items-center gap-2 p-3">
 		<span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-subtle font-mono text-xs font-semibold text-link" style:background-color={tint}>{key.slice(0, 3)}</span>
 		{#if !collapsed}
-			<span class="min-w-0">
+			<span class="min-w-0" transition:fadeQuick>
 				<span class="block truncate font-semibold">{space.data?.name ?? key}</span>
 				<span class="block truncate text-xs text-muted">{space.data?.config.boards[0]?.type === 'kanban' ? 'Kanban space' : 'Scrum space'}</span>
 			</span>
 		{/if}
 	</div>
 	<nav aria-label="Spaces">
-		{#if !collapsed}<div class="px-4 pb-1 text-xs font-semibold text-muted uppercase">Spaces</div>{/if}
+		{#if !collapsed}<div class="px-4 pb-1 text-xs font-semibold whitespace-nowrap text-muted uppercase" transition:fold>Spaces</div>{/if}
 		<ul class="flex flex-col gap-0.5 px-2">
 			{#each spaces.data?.spaces ?? [] as sp (sp.id)}
 				{@const here = sp.key.toUpperCase() === key.toUpperCase()}
@@ -175,10 +177,10 @@
 						href={`/s/${sp.key}`}
 						aria-current={here ? 'true' : undefined}
 						title={collapsed ? sp.name : undefined}
-						class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'} {collapsed ? 'justify-center' : ''}"
+						class="flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm {here ? 'bg-selected text-link' : 'hover:bg-hover'}"
 					>
 						<span class="flex size-5 shrink-0 items-center justify-center rounded-xs bg-accent-subtle font-mono text-[10px] font-semibold text-link">{sp.key.slice(0, 2)}</span>
-						{#if !collapsed}<span class="truncate">{sp.name}</span>{/if}
+						{#if !collapsed}<span class="truncate whitespace-nowrap" transition:fadeQuick>{sp.name}</span>{/if}
 					</a>
 				</li>
 			{/each}
@@ -186,7 +188,7 @@
 	</nav>
 	{#if !collapsed}
 		<!-- Starred personal filters: search ones everywhere, board ones in their own space. -->
-		<div class="mt-4 px-2">
+		<div class="mt-4 px-2 whitespace-nowrap" transition:fadeQuick>
 			<div class="flex items-center px-2 pb-1 text-xs font-semibold text-muted uppercase">
 				<span>Starred filters</span>
 				<a class="ml-auto font-normal normal-case text-link hover:underline" href="/filters">All</a>
@@ -206,7 +208,7 @@
 	{/if}
 {/snippet}
 
-<aside class="z-sidebar flex shrink-0 flex-col border-r border-line bg-surface max-md:hidden {ui.sidebarCollapsed ? 'w-sidebar-collapsed' : 'w-sidebar'}">
+<aside class="sidebar-motion z-sidebar flex shrink-0 flex-col overflow-x-hidden border-r border-line bg-surface max-md:hidden {ui.sidebarCollapsed ? 'w-sidebar-collapsed' : 'w-sidebar'}" data-testid="space-sidebar">
 	{@render sidebar(ui.sidebarCollapsed)}
 	<button
 		class="icon-btn m-2 mt-auto self-end"
@@ -218,8 +220,8 @@
 </aside>
 
 {#if ui.drawerOpen}
-	<div class="bg-overlay z-overlay fixed inset-0 md:hidden" aria-hidden="true" onclick={() => (ui.drawerOpen = false)}></div>
-	<aside class="z-modal fixed inset-y-0 left-0 flex w-72 flex-col bg-surface shadow-overlay md:hidden" aria-label="Space menu">
+	<div class="bg-overlay z-overlay fixed inset-0 md:hidden" aria-hidden="true" onclick={() => (ui.drawerOpen = false)} transition:fadeAlways></div>
+	<aside class="z-modal fixed inset-y-0 left-0 flex w-72 flex-col bg-surface shadow-overlay md:hidden" aria-label="Space menu" transition:fromLeft>
 		<button class="icon-btn self-end m-2" aria-label="Close menu" onclick={() => (ui.drawerOpen = false)}><X size={18} /></button>
 		{@render sidebar(false)}
 	</aside>
@@ -296,7 +298,8 @@
 						{/snippet}
 					</Menu>
 				</div>
-				<nav aria-label="Space" class="-mb-px overflow-x-auto">
+				<nav aria-label="Space" class="-mb-px overflow-x-auto" use:tabInk>
+
 					<ul class="flex gap-1 whitespace-nowrap">
 						{#each tabs as t (t.href)}
 							{@const cur = isCurrent(t.href)}

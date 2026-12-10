@@ -257,7 +257,7 @@
 					{#if canWrite}
 						<button
 							type="button"
-							class="icon-btn absolute -top-2 -right-2 size-6 rounded-full border border-line bg-raised opacity-0 shadow-overlay group-hover:opacity-100 focus-visible:opacity-100"
+							class="icon-btn absolute -top-2 -right-2 size-6 rounded-full border border-line bg-raised opacity-0 shadow-overlay reveal group-hover:opacity-100 focus-visible:opacity-100"
 							aria-label="Delete {a.name}"
 							disabled={deleting === a.id}
 							onclick={() => remove(a)}
@@ -267,7 +267,7 @@
 						{#if oninsert}
 							<button
 								type="button"
-								class="icon-btn absolute -bottom-2 -right-2 size-6 rounded-full border border-line bg-raised opacity-0 shadow-overlay group-hover:opacity-100 focus-visible:opacity-100"
+								class="icon-btn absolute -bottom-2 -right-2 size-6 rounded-full border border-line bg-raised opacity-0 shadow-overlay reveal group-hover:opacity-100 focus-visible:opacity-100"
 								aria-label="Insert {a.name} into the description"
 								onclick={() => oninsert?.(a)}
 							>
@@ -281,7 +281,7 @@
 				<li class="flex h-12 w-48 flex-col justify-center gap-1 rounded-md border border-dashed border-line px-3 text-sm" aria-live="polite">
 					<span class="truncate text-fg">Uploading {p.name}...</span>
 					<span class="h-1 w-full overflow-hidden rounded-full bg-hover" role="progressbar" aria-label="Uploading {p.name}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.fraction * 100)}>
-						<span class="block h-full bg-accent transition-[width]" style="width: {Math.round(p.fraction * 100)}%"></span>
+						<span class="meter block h-full bg-accent" style="width: {Math.round(p.fraction * 100)}%"></span>
 					</span>
 				</li>
 			{/each}

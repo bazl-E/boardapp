@@ -64,10 +64,10 @@
 					onfocus={(e) => show(e, `${r.label} · ${s.name}: ${fmt(v)}${unit}`)}
 					onmouseleave={() => (tip = null)}
 					onblur={() => (tip = null)}
-					class="outline-none focus-visible:stroke-[var(--ba-focus)] focus-visible:stroke-2"
+					class="chart-bar outline-none focus-visible:stroke-[var(--ba-focus)] focus-visible:stroke-2"
 				/>
 			{/each}
-			<text x={LABEL_W + (totals[i]! / max) * plotW + 6} y={y + ROW / 2} dominant-baseline="middle" font-size={fs} fill="var(--ba-text)" class="tabular-nums">{fmt(totals[i]!)}{unit}</text>
+			<text x={LABEL_W + 6} y={y + ROW / 2} style:transform={`translateX(${(totals[i]! / max) * plotW}px)`} dominant-baseline="middle" font-size={fs} fill="var(--ba-text)" class="chart-total tabular-nums">{fmt(totals[i]!)}{unit}</text>
 		{/each}
 	</svg>
 	{#if tip}

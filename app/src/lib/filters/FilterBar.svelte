@@ -99,11 +99,11 @@
 		<div class="flex items-center -space-x-1 hover:space-x-0.5" role="group" aria-label="Filter by assignee">
 			{#each fx.people.slice(0, 6) as u (u.login)}
 				{@const on = f.assignees?.includes(u.login) ?? false}
-				<button class="rounded-pill transition-all motion-fast hover:-translate-y-0.5" aria-pressed={on} title={u.name ?? u.login} onclick={() => patch({ assignees: toggleIn(f.assignees, u.login) })}>
+				<button class="rounded-pill transition-transform motion-fast hover:-translate-y-0.5" aria-pressed={on} title={u.name ?? u.login} onclick={() => patch({ assignees: toggleIn(f.assignees, u.login) })}>
 					<Avatar user={u} size={26} ring={on} />
 				</button>
 			{/each}
-			<button class="rounded-pill transition-all motion-fast hover:-translate-y-0.5" aria-pressed={f.assignees?.includes('unassigned') ?? false} title="Unassigned" onclick={() => patch({ assignees: toggleIn(f.assignees, 'unassigned') })}>
+			<button class="rounded-pill transition-transform motion-fast hover:-translate-y-0.5" aria-pressed={f.assignees?.includes('unassigned') ?? false} title="Unassigned" onclick={() => patch({ assignees: toggleIn(f.assignees, 'unassigned') })}>
 				<Avatar user={null} size={26} ring={f.assignees?.includes('unassigned') ?? false} />
 			</button>
 		</div>

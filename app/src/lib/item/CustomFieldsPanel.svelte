@@ -7,6 +7,7 @@
 	import { evalFormula, formulaInputs, joinCascade, parseFormula, splitCascade, splitList } from '@boardapp/shared/fieldKinds';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ChevronDown, ExternalLink, X } from '@lucide/svelte';
+	import { fold } from '#lib/ui/motion.js';
 	import { api } from '#lib/api.js';
 	import { qk, replaceItem } from '#lib/queries.js';
 	import { toastError } from '#lib/toast.svelte.js';
@@ -52,11 +53,11 @@
 	<aside class="rounded-md border border-line" aria-label="More fields">
 		<h2>
 			<button class="flex w-full items-center gap-1 px-3 py-2 text-left text-sm font-semibold" aria-expanded={open} onclick={() => (open = !open)}>
-				More fields <span class="flex-1"></span><ChevronDown size={16} class={open ? '' : '-rotate-90'} />
+				More fields <span class="flex-1"></span><ChevronDown size={16} class="transition-transform motion-fast {open ? '' : '-rotate-90'}" />
 			</button>
 		</h2>
 		{#if open}
-			<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 border-t border-line p-3">
+			<div class="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 border-t border-line p-3" transition:fold>
 				{#each fields as f (f.id)}
 					{@const id = `cf-${item.id}-${f.id}`}
 					{@const v = valueOf(f)}

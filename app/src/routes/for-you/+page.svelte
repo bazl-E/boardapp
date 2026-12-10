@@ -1,6 +1,7 @@
 <!-- For you: tabs for work you touched lately, items you opened, your open work, starred things and items you watch.
      The tab lives in ?tab= (the top bar's Recent and Starred menus link to their tabs). -->
 <script lang="ts">
+	import { tabInk } from '#lib/ui/motion.js';
 	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import type { Item } from '@boardapp/shared';
 	type SearchResult = { spaceId: string; spaceKey: string; item: Item };
@@ -106,7 +107,7 @@
 	<h1 class="mb-1 text-xl">For you</h1>
 	<p class="mb-4 text-muted">{firstName ? `Hi ${firstName}, here` : 'Here'} is your work across every space.</p>
 
-	<div role="tablist" aria-label="For you" class="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+	<div role="tablist" aria-label="For you" class="mb-4 flex gap-1 overflow-x-auto border-b border-line" use:tabInk>
 		{#each FOR_YOU_TABS as t, i (t.id)}
 			<button
 				id={`fy-tab-${t.id}`}

@@ -54,7 +54,7 @@
 					<li class="group flex items-center gap-2 rounded-sm px-2 py-1 hover:bg-hover">
 						<ExternalLink size={14} class="shrink-0 text-muted" />
 						<a href={l.url} target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate text-sm text-link hover:underline">{l.title || l.url}</a>
-						{#if canEdit}<button class="icon-btn size-6 opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={`Remove web link ${l.title || l.url}`} disabled={busy} onclick={() => save(links.filter((_, j) => j !== i))}><X size={14} /></button>{/if}
+						{#if canEdit}<button class="icon-btn reveal size-6 opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={`Remove web link ${l.title || l.url}`} disabled={busy} onclick={() => save(links.filter((_, j) => j !== i))}><X size={14} /></button>{/if}
 					</li>
 				{/each}
 			</ul>

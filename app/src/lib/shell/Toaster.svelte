@@ -1,11 +1,17 @@
 <script lang="ts">
 	import { dismiss, toasts } from '#lib/toast.svelte.js';
 	import { CircleAlert, CircleCheck, Info, X } from '@lucide/svelte';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
+	import { motionMs, MOTION_MS, rise } from '#lib/ui/motion.js';
 </script>
 
 <div class="z-toast pointer-events-none fixed bottom-4 left-4 flex w-[min(380px,calc(100vw-32px))] flex-col gap-2" aria-live="polite">
 	{#each toasts as t (t.id)}
+		<!-- Rises in from the bottom edge and sinks out the same way; the rest of the stack slides to its new place. -->
 		<div
+			transition:rise
+			animate:flip={{ duration: motionMs(MOTION_MS.base, false), easing: cubicOut }}
 			class="pointer-events-auto flex items-start gap-2 rounded-md bg-inverse-bg px-3 py-2.5 text-base text-inverse-text shadow-overlay"
 			role={t.kind === 'error' ? 'alert' : 'status'}
 		>

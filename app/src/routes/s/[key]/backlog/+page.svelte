@@ -7,6 +7,7 @@
 	import { dndzone, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import { DragHold, indexAtY } from '#lib/board/dragHold.js';
 	import { flip } from 'svelte/animate';
+	import { fadeQuick, fold, MOTION_MS } from '#lib/ui/motion.js';
 	import { cubicOut } from 'svelte/easing';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { DRAG_MS, PIN_MS, addPin, applyPins, hitContainer, prefersReducedMotion, trackPointer, type Pin } from '#lib/board/drag.js';
@@ -768,15 +769,15 @@
 	</div>
 
 	{#if view.insights}
-		<section class="mb-3 grid gap-3 rounded-md border border-line p-3 sm:grid-cols-2" aria-label="Insights">
+		<section class="mb-3 grid gap-3 rounded-md border border-line p-3 sm:grid-cols-2" aria-label="Insights" transition:fold>
 			<div>
 				<h2 class="mb-1 text-sm font-semibold">Sprint progress{focusSprint ? `: ${focusSprint.title}` : ''}</h2>
 				{#if focusSprint}
 					{@const t = totals(focusSprint.id)}
 					{@const sum = t.byCat.todo + t.byCat.inprogress + t.byCat.done}
 					<div class="flex h-2 overflow-hidden rounded-pill bg-btn-secondary" role="img" aria-label={`${t.byCat.done} of ${sum} ${byCount ? 'items' : 'points'} done`}>
-						<span class="bg-success" style="width:{sum ? (t.byCat.done / sum) * 100 : 0}%"></span>
-						<span class="bg-accent" style="width:{sum ? (t.byCat.inprogress / sum) * 100 : 0}%"></span>
+						<span class="meter bg-success" style="width:{sum ? (t.byCat.done / sum) * 100 : 0}%"></span>
+						<span class="meter bg-accent" style="width:{sum ? (t.byCat.inprogress / sum) * 100 : 0}%"></span>
 					</div>
 					<p class="mt-1 text-xs text-muted">{t.byCat.done} done, {t.byCat.inprogress} in progress, {t.byCat.todo} to do ({byCount ? 'items' : 'story points'})</p>
 				{:else}<p class="text-sm text-muted">No open sprint.</p>{/if}
@@ -825,9 +826,9 @@
 		<div class="flex gap-3 max-md:flex-col">
 		{#if view.epicPanel || view.versionPanel}
 			<!-- Sticky, so the epic panel stays in view (and a drop target) while rows further down are dragged. -->
-			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full md:sticky md:top-0 md:self-start" aria-label="Backlog panels">
+			<aside class="flex w-56 shrink-0 flex-col gap-3 max-md:w-full md:sticky md:top-0 md:self-start" aria-label="Backlog panels" transition:fold={{ axis: 'auto', duration: MOTION_MS.slow }}>
 				{#if view.epicPanel}
-					<section class="rounded-md border border-line p-2" aria-label="Epics">
+					<section class="rounded-md border border-line p-2" aria-label="Epics" transition:fold>
 						<h2 class="px-1 pb-1 text-sm font-semibold">Epics</h2>
 						<button class="menu-item w-full {!filter.parents?.length ? 'text-link' : ''}" onclick={() => setFilter({ parents: undefined })}>All work</button>
 						{#each epicList as e (e.id)}
@@ -862,7 +863,7 @@
 								onclick={() => setFilter({ parents: filter.parents?.includes(e.id) ? undefined : [e.id] })}
 							>
 								<span class="w-full truncate text-left">{e.title}</span>
-								<span class="h-1 w-full overflow-hidden rounded-pill bg-btn-secondary"><span class="block h-full bg-success" style="width:{kids.length ? (done / kids.length) * 100 : 0}%"></span></span>
+								<span class="h-1 w-full overflow-hidden rounded-pill bg-btn-secondary"><span class="meter block h-full bg-success" style="width:{kids.length ? (done / kids.length) * 100 : 0}%"></span></span>
 								<span class="text-xs text-muted">{e.key} · {done} of {kids.length} done</span>
 							</button>
 						{/each}
@@ -875,7 +876,7 @@
 					</section>
 				{/if}
 				{#if view.versionPanel}
-					<section class="rounded-md border border-line p-2" aria-label="Versions">
+					<section class="rounded-md border border-line p-2" aria-label="Versions" transition:fold>
 						<h2 class="px-1 pb-1 text-sm font-semibold">Versions</h2>
 						<button class="menu-item w-full {!filter.versions?.length ? 'text-link' : ''}" onclick={() => setFilter({ versions: undefined })}>All versions</button>
 						{#each versions as v (v)}
@@ -913,7 +914,7 @@
 					<header class="flex flex-wrap items-center gap-2 px-1 pb-2">
 						<input type="checkbox" class="ml-1" aria-label={`Select all in ${c.sprint ? c.sprint.title : 'Backlog'}`} checked={allOn} indeterminate={!allOn && ids.some((x) => selected.has(x.id))} disabled={!ids.length} onchange={() => selectAll(c.id, !allOn)} />
 						<button class="icon-btn size-6" aria-expanded={open} aria-label={open ? 'Collapse' : 'Expand'} onclick={() => (open ? collapsed.add(c.id) : collapsed.delete(c.id))}>
-							{#if open}<ChevronDown size={16} />{:else}<ChevronRight size={16} />{/if}
+							<ChevronRight size={16} class="chev" />
 						</button>
 						<h2 id={`h-${c.id}`} class="font-semibold">{c.sprint ? c.sprint.title : 'Backlog'}</h2>
 						{#if c.sprint}
@@ -969,8 +970,10 @@
 							{/if}
 						</span>
 					</header>
-					{#if c.sprint?.goal && open}<p class="px-2 pb-2 text-sm text-muted">Goal: {c.sprint.goal}</p>{/if}
 					{#if open}
+					<!-- The fold (motion.md row 4): the whole body folds as one block, so it reverses smoothly mid-way. -->
+					<div data-section-body transition:fold>
+					{#if c.sprint?.goal}<p class="px-2 pb-2 text-sm text-muted">Goal: {c.sprint.goal}</p>{/if}
 						<div
 							class="drop-box flex min-h-10 flex-col overflow-hidden rounded-sm border border-line {dragging && hoverBox === c.id ? 'row-over' : ''}"
 							data-drop-key={c.id}
@@ -1025,7 +1028,7 @@
 							{/if}
 						{#if ctx.canWrite}
 							{#if creatingIn === c.id}
-								<form class="mt-1" onsubmit={(e) => { e.preventDefault(); inlineCreate(c.id); }}>
+								<form class="mt-1" in:fadeQuick onsubmit={(e) => { e.preventDefault(); inlineCreate(c.id); }}>
 									<!-- svelte-ignore a11y_autofocus -->
 									<input class="input" placeholder="What needs doing? Press Enter to add" aria-label="New item title" bind:value={newTitle} autofocus onkeydown={(e) => e.key === 'Escape' && (creatingIn = null)} onblur={() => !newTitle && (creatingIn = null)} />
 								</form>
@@ -1033,6 +1036,7 @@
 								<button class="btn btn-subtle btn-sm mt-1 text-muted" onclick={() => { creatingIn = c.id; newTitle = ''; }}><Plus size={14} /> Create</button>
 							{/if}
 						{/if}
+					</div>
 					{/if}
 				</section>
 			{/each}
@@ -1040,11 +1044,12 @@
 				<section class="rounded-md border border-line p-2" aria-labelledby="h-completed">
 					<h2 id="h-completed" class="px-1">
 						<button class="flex items-center gap-1 font-semibold" aria-expanded={showCompleted} onclick={() => (showCompleted = !showCompleted)}>
-							{#if showCompleted}<ChevronDown size={16} />{:else}<ChevronRight size={16} />{/if}Completed sprints <span class="text-sm font-normal text-muted">({completed.length})</span>
+							<ChevronRight size={16} class="chev" />Completed sprints <span class="text-sm font-normal text-muted">({completed.length})</span>
 						</button>
 					</h2>
 					{#if showCompleted}
-						<ul class="mt-2 flex flex-col gap-1">
+						<ul class="mt-2 flex flex-col gap-1" transition:fold>
+
 							{#each completed as cs (cs.id)}
 								<li class="flex items-center gap-2 rounded-sm bg-surface px-2 py-1 text-sm">
 									<span class="font-semibold">{cs.title}</span>
