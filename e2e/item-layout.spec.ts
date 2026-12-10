@@ -56,6 +56,21 @@ test.describe('item layout', () => {
 		await waitLoaded(dialog(page, 'APP-7'));
 	});
 
+	test('W5G-L3 at 375 px the dialog fills the screen without a sideways scroll', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 740 });
+		await page.goto('/s/APP/board?item=7');
+		const p = panel(page, 'APP-7');
+		await waitLoaded(p);
+		await chooseLayout(page, p, 'Centered dialog');
+		const d = dialog(page, 'APP-7');
+		await waitLoaded(d);
+		// Poll: the dialog scales in with the modal motion.
+		await expect.poll(async () => Math.round((await d.boundingBox())!.width)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+		expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+		await d.getByRole('button', { name: 'Close', exact: true }).click();
+		await expect(d).toBeHidden();
+	});
+
 	test('W5G-L2 backlog and list follow the choice; back to the side panel', async ({ page }) => {
 		await gotoBacklog(page);
 		await row(page, 'APP-19').click();
