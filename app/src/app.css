@@ -182,6 +182,8 @@
   .prose-body :where(a) { color: var(--ba-accent-text); text-decoration: underline; }
   .prose-body :where(code) { background: var(--ba-code-bg); padding: 0 3px; border-radius: 3px; font-family: var(--ba-font-mono); font-size: 0.85em; }
   .prose-body :where(h3, h4, h5) { font-weight: 600; }
+  /* Quotes, such as the short quote of the parent at the top of a comment reply. */
+  .prose-body :where(blockquote) { border-left: 3px solid var(--ba-border); padding-left: 0.5rem; color: var(--ba-text-muted); }
   /* Smart links (item view): bare links to issues, pull requests and our items render as chips. */
   .smart-link { display: inline-flex; align-items: baseline; gap: 0.25rem; padding: 0 0.375rem; border: 1px solid var(--ba-border); border-radius: 4px; text-decoration: none; color: var(--ba-text); }
   .smart-link .smart-key { font-family: var(--ba-font-mono); font-size: 0.85em; color: var(--ba-accent-text); }
@@ -192,3 +194,13 @@
 @keyframes live-flash { from { background-color: var(--ba-live-flash); } to { background-color: var(--ba-surface-raised); } }
 .live-flash { animation: live-flash 1200ms var(--ba-ease) 1; }
 @media (prefers-reduced-motion: reduce) { .live-flash { animation: none; } }
+
+/* Print a work item (item view, Print): only the item's content, full length, without the app around it. */
+@media print {
+  html[data-print='item'] body * { visibility: hidden; }
+  html[data-print='item'] [data-print-root],
+  html[data-print='item'] [data-print-root] * { visibility: visible; }
+  html[data-print='item'] [data-print-root] { position: absolute; inset: 0 auto auto 0; width: 100%; height: auto; overflow: visible; }
+  /* Controls go; the title and description are buttons without .btn, so they stay. */
+  html[data-print='item'] [data-print-root] :is(.btn, .icon-btn, input, select, textarea, [role='toolbar'], [data-testid='comment-helpers'], [data-testid='person-picker'], [data-testid='item-picker']) { display: none; }
+}

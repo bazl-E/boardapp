@@ -396,7 +396,7 @@
 		</div>
 	</section>
 
-	<section class="mb-8 max-w-2xl">
+	<section class="mb-8 max-w-2xl scroll-mt-16" id="statuses">
 		<h2 class="mb-1 text-md">Statuses</h2>
 		<p class="mb-3 text-sm text-muted">Statuses are the options of the GitHub Project's Status field. Changes here apply at once.</p>
 		<ul class="mb-3 divide-y divide-line rounded-md border border-line">
