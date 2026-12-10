@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Privacy and security in boardapp</title>
+<meta name="description" content="What boardapp stores and where, how tokens are encrypted, how permissions follow GitHub, what the hosted copy can see, how your data is kept safe and how to report a vulnerability." />
+<!-- The hosted boardapp that "Try it free" and "Sign in with GitHub" open. Self-hosters: set your own address. -->
+<meta name="boardapp-app-url" content="http://127.0.0.1:8787" />
+<link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../assets/site.css" />
+<link rel="stylesheet" href="../assets/docs.css" />
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="boardapp home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3b5bdb"/><g class="bars" fill="#fff"><rect x="7" y="8" width="5" height="16" rx="1.5"/><rect x="14" y="8" width="5" height="11" rx="1.5"/><rect x="21" y="8" width="5" height="7" rx="1.5"/></g></svg>
+      boardapp
+    </a>
+    <nav aria-label="Main">
+      <a href="../#how">How it works</a>
+      <a href="../#features">Features</a>
+      <a href="../compare.html">Compare</a>
+      <a href="../#pros-cons">Pros and cons</a>
+      <a href="./">Help</a>
+    </nav>
+    <div class="cta">
+      <a class="btn btn-quiet btn-sm" data-app="signin" href="../#start"><svg aria-hidden="true"><use href="#i-gh"/></svg>Sign in</a>
+      <a class="btn btn-primary btn-sm" data-app="try" href="../#start">Try it free</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="doc-hero"><div class="wrap"><p class="crumbs"><a href="../">boardapp</a><span aria-hidden="true">/</span><a href="./">Help desk</a><span aria-hidden="true">/</span>Privacy and security</p><h1>Privacy and security</h1><p class="lead">The short version: your work stays on GitHub, every GitHub call is made with your own access, and your GitHub token never leaves the server. Here is the longer version, in plain words.</p></div></div>
+  <div class="wrap doc">
+    <aside class="toc" aria-label="On this page">
+      <details open><summary>On this page</summary><div>
+        <h2>On this page</h2>
+        <ol><li><a href="#where">What is stored where</a></li><li><a href="#encryption">Encryption and sign-in</a></li><li><a href="#permissions">Permissions follow GitHub</a></li><li><a href="#hosted">What the hosted copy can and cannot see</a></li><li><a href="#data-safety">Keeping your data safe</a></li><li><a href="#limits">What to keep in mind</a></li><li><a href="#report">Report a vulnerability</a></li></ol>
+        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html" aria-current="page">Privacy and security</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li></ul></div>
+      </div></details>
+    </aside>
+    <article class="doc-body">
+<section id="where">
+  <h2>What is stored where</h2>
+  <h3>On GitHub: your work</h3>
+  <p>Issues, comments, labels, milestones, sub-issues and dependencies live in your repositories. Board fields (status, priority, sprint, story points, dates, custom fields) live in a GitHub Project. Space settings (workflow, boards, sprint goals, rules) live in a clearly marked block in that Project's README. Attachments are files in a <code>boardapp-attachments</code> branch of the item's repository.</p>
+  <h3>In the app's database: only what GitHub cannot hold</h3>
+  <ul>
+    <li>Your sign-in sessions, each with your GitHub token encrypted;</li>
+    <li>notifications, notification settings and browser push subscriptions;</li>
+    <li>if you turn on email: the address you typed and confirmed, and a record of each email sent (subject and outcome, not the body);</li>
+    <li>saved filters, stars, private dashboards and space templates;</li>
+    <li>connected AI assistants (with their own encrypted GitHub token) and their call records;</li>
+    <li>a few records that make the app work: which repositories belong to which space, webhook delivery ids, automation consent and logs, and the history of field changes made in the app.</li>
+  </ul>
+  <p>Old rows are cleaned up on their own: expired sessions daily, notifications after 90 days, assistant call records after 90 days, email records and automation logs after 30 days, webhook delivery ids after 7 days.</p>
+</section>
+
+<section id="encryption">
+  <h2>Encryption and sign-in</h2>
+  <ul>
+    <li>GitHub tokens are encrypted with AES-256-GCM using a key only the server has, with a fresh random value for every write.</li>
+    <li>Your browser never receives a GitHub token. The session cookie is a random value that scripts cannot read (HttpOnly, Secure, SameSite=Lax); the database keeps only a hash of it, so a copy of the database cannot be used to sign in as you.</li>
+    <li>Sign-in uses GitHub's OAuth flow with PKCE and a state check. Sessions end after 7 days without use and after 30 days at most. Signing out ends the session on the server at once.</li>
+    <li>All traffic is https. Pages carry a strict Content Security Policy, cannot be framed by other sites, and every change request needs a header other sites cannot send.</li>
+  </ul>
+</section>
+
+<section id="permissions">
+  <h2>Permissions follow GitHub</h2>
+  <p>boardapp has no permission system of its own to get wrong. Every read and every write goes to GitHub with the signed-in person's token, so:</p>
+  <ul>
+    <li>nobody sees an issue in boardapp that they cannot open on GitHub;</li>
+    <li>read access on GitHub is read-only in boardapp, write access lets people edit, and admin access unlocks space settings;</li>
+    <li>live updates on a board carry only ids; each browser fetches the details with its own access;</li>
+    <li>someone who loses access on GitHub loses it in boardapp on their next request.</li>
+  </ul>
+  <p>The one exception is optional automation from GitHub events (moving a card when a pull request is merged, for example). It is off until a space admin turns it on, it then acts only in that admin's name, only where they can write, and every automated move leaves a visible comment.</p>
+</section>
+
+<section id="hosted">
+  <h2>What the hosted copy can and cannot see</h2>
+  <p>If you use the copy we host instead of your own, the same code runs, so the same rules apply.</p>
+  <ul>
+    <li><strong>It can</strong> reach on GitHub what your token reaches, but only while you (or an assistant you connected) ask it to. It does not crawl your repositories in the background.</li>
+    <li><strong>It keeps</strong> only the database rows listed above. Your issues, comments and files are read from GitHub when you open them and are not stored.</li>
+    <li><strong>It cannot</strong> read your token from the database without the server's key, and the people who run it never ask for your token or password.</li>
+    <li><strong>You can leave</strong> at any time: sign out, revoke boardapp on GitHub, or delete your account (see <a href="getting-started.html#sign-out">Getting started</a>). Your work is already on GitHub, so there is nothing to export.</li>
+  </ul>
+  <p>The hosted copy's privacy notice is <a href="privacy.html">here</a>. If you would rather not trust anyone, <a href="self-hosting.html">host your own</a>.</p>
+</section>
+
+<section id="data-safety">
+  <h2>Keeping your data safe</h2>
+  <ul>
+    <li><strong>Confirmations:</strong> deleting items, comments, labels, sprints, fields, statuses or a whole space asks first, and says what will happen. AI assistants have to confirm too.</li>
+    <li><strong>No silent deletes:</strong> removing a status first moves its items to another status. Removing a priority or a custom field option must name the option, because GitHub clears it from every item.</li>
+    <li><strong>Reversible where possible:</strong> archived items can be restored; merged duplicates are closed, not deleted, and can be reopened.</li>
+    <li><strong>The settings block:</strong> boardapp keeps its settings inside a marked block in the Project README. Before every write it reads the README again, keeps all of your own text outside the block, and checks the result afterwards.</li>
+    <li><strong>Safe retries:</strong> creating an item carries a request id, so a retried create finds the first one instead of making a duplicate.</li>
+    <li><strong>Exports:</strong> CSV exports neutralise spreadsheet formulas, so a hostile ticket title cannot run in a teammate's spreadsheet.</li>
+    <li><strong>Attachments:</strong> size-limited, with generated file names; executables, scripts and HTML or SVG documents are refused whatever their name says, and files are served so they cannot run as a page.</li>
+  </ul>
+</section>
+
+<section id="limits">
+  <h2>What to keep in mind</h2>
+  <ul>
+    <li>Anyone who can read a repository can read its issues. GitHub has no private issues inside a repository; use a private repository for private work.</li>
+    <li>The settings block in the README can be edited on github.com by anyone with write access to the Project. The app treats its rules as guidance; access itself always comes from GitHub.</li>
+    <li>Rotating the server's encryption key signs everyone out by design.</li>
+  </ul>
+  <p>More about what GitHub cannot hold is on the <a href="./#limits">help desk</a>.</p>
+</section>
+
+<section id="report">
+  <h2>Report a vulnerability</h2>
+  <p>Please report security problems privately, not in a public issue:</p>
+  <ol>
+    <li>Open the repository's <a href="https://github.com/bazl-E/boardapp/security">Security tab</a> on GitHub.</li>
+    <li>Choose <strong>Report a vulnerability</strong> (GitHub's private vulnerability reporting).</li>
+    <li>Describe what you found, how to reproduce it and what it lets someone do.</li>
+  </ol>
+  <p>Only the maintainers see the report. Please give us a reasonable time to fix it before you talk about it publicly. The full policy is in <a href="https://github.com/bazl-E/boardapp/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+</section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="mcp.html"><small>Previous</small><b>AI assistants (MCP)</b></a><a class="next" href="privacy.html"><small>Next</small><b>Privacy notice (draft)</b></a></nav>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="legal">
+      <a class="brand" href="../" aria-label="boardapp home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3b5bdb"/><g fill="#fff"><rect x="7" y="8" width="5" height="16" rx="1.5"/><rect x="14" y="8" width="5" height="11" rx="1.5"/><rect x="21" y="8" width="5" height="7" rx="1.5"/></g></svg>boardapp</a>
+      <p>boardapp is independent and not affiliated with GitHub or with any other tracker's maker. Product names belong to their owners.</p>
+    </div>
+    <div><h4>Product</h4><ul><li><a href="../#how">How it works</a></li><li><a href="../#features">Features</a></li><li><a href="../compare.html">Compare</a></li><li><a href="../#pros-cons">Pros and cons</a></li></ul></div>
+    <div><h4>Help</h4><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
+    <div><h4>Project</h4><ul><li><a href="https://github.com/bazl-E/boardapp">Source code</a></li><li><a href="https://github.com/bazl-E/boardapp/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/bazl-E/boardapp/blob/main/SECURITY.md">Security policy</a></li><li><a href="https://github.com/bazl-E/boardapp/issues">Issues</a></li></ul></div>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+<script src="../assets/docs.js"></script>
+</body>
+</html>

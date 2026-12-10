@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Self-hosting boardapp</title>
+<meta name="description" content="Run your own copy of boardapp on Cloudflare's free plan: GitHub OAuth app, D1, KV, Durable Object, secrets, deploy, updates, backups and troubleshooting." />
+<!-- The hosted boardapp that "Try it free" and "Sign in with GitHub" open. Self-hosters: set your own address. -->
+<meta name="boardapp-app-url" content="http://127.0.0.1:8787" />
+<link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../assets/site.css" />
+<link rel="stylesheet" href="../assets/docs.css" />
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="boardapp home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3b5bdb"/><g class="bars" fill="#fff"><rect x="7" y="8" width="5" height="16" rx="1.5"/><rect x="14" y="8" width="5" height="11" rx="1.5"/><rect x="21" y="8" width="5" height="7" rx="1.5"/></g></svg>
+      boardapp
+    </a>
+    <nav aria-label="Main">
+      <a href="../#how">How it works</a>
+      <a href="../#features">Features</a>
+      <a href="../compare.html">Compare</a>
+      <a href="../#pros-cons">Pros and cons</a>
+      <a href="./">Help</a>
+    </nav>
+    <div class="cta">
+      <a class="btn btn-quiet btn-sm" data-app="signin" href="../#start"><svg aria-hidden="true"><use href="#i-gh"/></svg>Sign in</a>
+      <a class="btn btn-primary btn-sm" data-app="try" href="../#start">Try it free</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="doc-hero"><div class="wrap"><p class="crumbs"><a href="../">boardapp</a><span aria-hidden="true">/</span><a href="./">Help desk</a><span aria-hidden="true">/</span>Self-hosting guide</p><h1>Host your own copy</h1><p class="lead">boardapp is one Cloudflare Worker with a D1 database, a KV namespace and a Durable Object. It fits Cloudflare's free plan. Plan on about twenty minutes the first time.</p></div></div>
+  <div class="wrap doc">
+    <aside class="toc" aria-label="On this page">
+      <details open><summary>On this page</summary><div>
+        <h2>On this page</h2>
+        <ol><li><a href="#overview">What you will set up</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#code">Fork or clone the code</a></li><li><a href="#cloudflare">Sign in to Cloudflare</a></li><li><a href="#d1">D1 database and migrations</a></li><li><a href="#kv">KV namespace</a></li><li><a href="#durable-object">Durable Object</a></li><li><a href="#oauth-app">GitHub OAuth app</a></li><li><a href="#secrets">Secrets and variables</a></li><li><a href="#push">Web push keys</a></li><li><a href="#email">Email (optional)</a></li><li><a href="#deploy">Deploy</a></li><li><a href="#webhooks">Webhooks or polling</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#custom-domain">Custom domain</a></li><li><a href="#site">The website's app address</a></li><li><a href="#updating">Updating to a new version</a></li><li><a href="#backups">Backups</a></li><li><a href="#troubleshooting">Troubleshooting</a></li></ol>
+        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html" aria-current="page">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li></ul></div>
+      </div></details>
+    </aside>
+    <article class="doc-body">
+<section id="overview">
+  <h2>What you will set up</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Piece</th><th>What it is for</th></tr></thead>
+    <tbody>
+      <tr><td>Worker <code>boardapp</code></td><td class="wrap-ok">Serves the app (static files) and the API under <code>/api</code>, the MCP server at <code>/mcp</code> and its OAuth endpoints.</td></tr>
+      <tr><td>D1 database <code>boardapp</code></td><td class="wrap-ok">Sessions with encrypted GitHub tokens, notifications, saved filters, stars, dashboards, MCP grants and their audit rows. Not your issues: those stay on GitHub.</td></tr>
+      <tr><td>KV namespace <code>OAUTH_KV</code></td><td class="wrap-ok">Storage for the MCP OAuth server (hashed tokens, client registrations).</td></tr>
+      <tr><td>Durable Object <code>SpaceRoom</code></td><td class="wrap-ok">One room per board for live updates over a WebSocket. Created by the deploy; nothing to set up by hand.</td></tr>
+      <tr><td>Cron triggers</td><td class="wrap-ok">Hourly (digests, filter emails, sprint auto start and complete) and daily at 03:00 UTC (cleanup). Set in <code>wrangler.jsonc</code>.</td></tr>
+      <tr><td>GitHub OAuth app</td><td class="wrap-ok">Sign-in, and the GitHub access of each connected AI assistant.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The step-by-step runbook in the repository, <code>replica/deploy.md</code>, follows the same order. When this page and the code disagree, the code (<code>wrangler.jsonc</code>, <code>scripts/deploy.sh</code>, <code>worker/src/env.ts</code>) is right; please open an issue.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>A GitHub account (it will own the OAuth app).</li>
+    <li>A Cloudflare account. The free plan is enough to start.</li>
+    <li>Git, a current Node.js LTS release, and pnpm 10 (the repository pins <code>pnpm@10.11.0</code>; <code>corepack enable</code> picks it up).</li>
+    <li>A terminal on macOS, Linux or Windows with WSL. <code>scripts/deploy.sh</code> is a bash script.</li>
+  </ul>
+  <div class="callout warn"><b>Turn on two-factor sign-in first</b><p>Use two-factor authentication on the GitHub account that owns the OAuth app and on the Cloudflare account that holds the database. Whoever controls them controls every signed-in person's access.</p></div>
+</section>
+
+<section id="code">
+  <h2>Fork or clone the code</h2>
+  <p>Fork <a href="https://github.com/bazl-E/boardapp">bazl-E/boardapp</a> on GitHub if you want to keep your own changes, or clone it directly:</p>
+  <div class="code"><pre><code>git clone https://github.com/bazl-E/boardapp.git
+cd boardapp
+pnpm install</code></pre></div>
+  <p>Run every command below from the repository root. Wrangler (Cloudflare's command line tool) is installed as a project dependency, so use <code>npx wrangler</code>.</p>
+</section>
+
+<section id="cloudflare">
+  <h2>Sign in to Cloudflare</h2>
+  <div class="code"><pre><code>npx wrangler login</code></pre></div>
+  <p>A browser window opens; sign in and allow access. Then find your <code>workers.dev</code> subdomain in the Cloudflare dashboard under <strong>Workers &amp; Pages</strong> (a new account asks you to choose one on the first visit). Your app address will be:</p>
+  <div class="code"><pre><code>https://boardapp.&lt;your-subdomain&gt;.workers.dev</code></pre></div>
+</section>
+
+<section id="d1">
+  <h2>D1 database and migrations</h2>
+  <div class="code"><pre><code>npx wrangler d1 create boardapp</code></pre></div>
+  <p>It prints a <code>database_id</code>. Open <code>wrangler.jsonc</code> and, under <code>env.production</code>:</p>
+  <ul>
+    <li>replace <code>REPLACE-WITH-PRODUCTION-D1-ID</code> with that id;</li>
+    <li>replace <code>REPLACE-SUBDOMAIN</code> in <code>APP_URL</code> with your subdomain (no trailing slash).</li>
+  </ul>
+  <p>Leave the all-zero ids at the top level alone: they are for local development. The migrations in <code>worker/migrations/</code> are applied by the deploy script (step 7 of it). To check them by hand:</p>
+  <div class="code"><pre><code>npx wrangler d1 migrations list boardapp --remote --env production</code></pre></div>
+</section>
+
+<section id="kv">
+  <h2>KV namespace</h2>
+  <div class="code"><pre><code>npx wrangler kv namespace create OAUTH_KV</code></pre></div>
+  <p>Put the printed <code>id</code> in place of <code>REPLACE-WITH-PRODUCTION-KV-ID</code> under <code>env.production.kv_namespaces</code>. The deploy script refuses to run while any <code>REPLACE-</code> value or an all-zero id is left in <code>env.production</code>, and prints each one with its line number.</p>
+</section>
+
+<section id="durable-object">
+  <h2>Durable Object</h2>
+  <p>Nothing to create. <code>wrangler.jsonc</code> declares the <code>SPACE_ROOM</code> binding and its SQLite-backed class <code>SpaceRoom</code>, and the first deploy creates it. It uses the WebSocket Hibernation API, so idle boards cost nothing.</p>
+</section>
+
+<section id="oauth-app">
+  <h2>GitHub OAuth app</h2>
+  <p>On GitHub: <strong>Settings</strong>, <strong>Developer settings</strong>, <strong>OAuth Apps</strong>, <strong>New OAuth App</strong>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Application name</td><td class="wrap-ok"><code>boardapp</code> (or your own name; people see it when they sign in)</td></tr>
+      <tr><td>Homepage URL</td><td class="wrap-ok"><code>https://boardapp.&lt;your-subdomain&gt;.workers.dev</code></td></tr>
+      <tr><td>Authorization callback URL</td><td class="wrap-ok"><code>https://boardapp.&lt;your-subdomain&gt;.workers.dev/api/auth/callback</code></td></tr>
+      <tr><td>Enable Device Flow</td><td class="wrap-ok">Off</td></tr>
+    </tbody>
+  </table></div>
+  <p>Register it, copy the <strong>Client ID</strong>, then <strong>Generate a new client secret</strong> and keep that page open for the next step.</p>
+  <div class="callout"><b>One callback for everything</b><p>Connected AI assistants reuse the same callback: their GitHub authorization comes back to <code>/api/auth/callback</code> with a state that starts with <code>mcp.</code>, and the Worker tells the two apart. Do not register a second callback. Use a separate OAuth app for local development, with <code>http://localhost:8787/api/auth/callback</code>.</p></div>
+</section>
+
+<section id="secrets">
+  <h2>Secrets and variables</h2>
+  <p>Secrets are stored with <code>wrangler secret put</code>, which prompts for the value so it never lands in your shell history or in the repository. The first one asks whether to create the <code>boardapp</code> Worker: answer yes.</p>
+  <div class="code"><pre><code>npx wrangler secret put GITHUB_CLIENT_ID --env production
+npx wrangler secret put GITHUB_CLIENT_SECRET --env production</code></pre></div>
+  <p>Generate the keys with the script in the repository and pipe them straight in, so they never show on screen:</p>
+  <div class="code"><pre><code>node scripts/gen-keys.mjs session | npx wrangler secret put SESSION_KEY --env production
+node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env production</code></pre></div>
+  <h3>Every secret and variable</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Name</th><th>Kind</th><th>What it is for</th></tr></thead>
+    <tbody>
+      <tr><td><code>GITHUB_CLIENT_ID</code></td><td>secret</td><td class="wrap-ok">The OAuth app's client ID.</td></tr>
+      <tr><td><code>GITHUB_CLIENT_SECRET</code></td><td>secret</td><td class="wrap-ok">The OAuth app's client secret: token exchange and refresh, and withdrawing access when someone deletes their account.</td></tr>
+      <tr><td><code>SESSION_KEY</code></td><td>secret</td><td class="wrap-ok">32 random bytes, base64. The AES-256-GCM key that encrypts stored GitHub tokens and the short-lived sign-in cookies. Keep it stable: changing it signs everyone out.</td></tr>
+      <tr><td><code>WEBHOOK_SECRET</code></td><td>secret</td><td class="wrap-ok">32 random bytes, hex. Checks the signature of GitHub webhook deliveries.</td></tr>
+      <tr><td><code>VAPID_PUBLIC_KEY</code></td><td>secret</td><td class="wrap-ok">Web Push public key (base64url, uncompressed P-256 point).</td></tr>
+      <tr><td><code>VAPID_PRIVATE_KEY</code></td><td>secret</td><td class="wrap-ok">Web Push private key. Push is off without the pair.</td></tr>
+      <tr><td><code>VAPID_SUBJECT</code></td><td>secret</td><td class="wrap-ok">A <code>mailto:</code> or <code>https:</code> contact the push services can reach. Falls back to the app address.</td></tr>
+      <tr><td><code>RESEND_API_KEY</code></td><td>secret, optional</td><td class="wrap-ok">Email through Resend. Without it email is off.</td></tr>
+      <tr><td><code>MAIL_FROM</code></td><td>variable or secret, optional</td><td class="wrap-ok">The sender, for example <code>boardapp &lt;notifications@example.com&gt;</code>, on a domain verified at Resend.</td></tr>
+      <tr><td><code>APP_URL</code></td><td>variable</td><td class="wrap-ok">Your public address, no trailing slash. Used for links in notifications and emails and for the MCP origin check.</td></tr>
+      <tr><td><code>MAIL_PROVIDER</code></td><td>variable</td><td class="wrap-ok"><code>resend</code> in production; <code>log</code> keeps mail in D1 for local development; unset turns email off.</td></tr>
+      <tr><td><code>DEV_MODE</code></td><td>local only</td><td class="wrap-ok"><code>1</code> in <code>.dev.vars</code> for local development. Never set it in production: the deploy script refuses to run if it finds it.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Bindings in <code>wrangler.jsonc</code>: <code>DB</code> (D1), <code>OAUTH_KV</code> (KV), <code>SPACE_ROOM</code> (Durable Object), <code>ASSETS</code> (the built app). Optional: <code>RATE_LIMIT_SESSION</code>, <code>RATE_LIMIT_IP</code> and <code>RATE_LIMIT_SIGNIN</code> (see <a href="#rate-limits">rate limits</a>).</p>
+  <p>Check the names (values are never shown):</p>
+  <div class="code"><pre><code>npx wrangler secret list --env production</code></pre></div>
+</section>
+
+<section id="push">
+  <h2>Web push keys</h2>
+  <p>Browser notifications need a matching key pair. Generate it once into a private temporary file and pipe each line in:</p>
+  <div class="code"><pre><code>V=$(mktemp) &amp;&amp; node scripts/gen-keys.mjs vapid &gt; "$V" \
+  &amp;&amp; sed -n 1p "$V" | npx wrangler secret put VAPID_PUBLIC_KEY --env production \
+  &amp;&amp; sed -n 2p "$V" | npx wrangler secret put VAPID_PRIVATE_KEY --env production; rm -f "$V"</code></pre></div>
+  <div class="code"><pre><code>npx wrangler secret put VAPID_SUBJECT --env production</code></pre></div>
+  <p>Type <code>mailto:</code> followed by an address you read, or your site's <code>https:</code> address. The deploy script expects all three VAPID secrets.</p>
+</section>
+
+<section id="email">
+  <h2>Email (optional)</h2>
+  <p>Without email, people still get the in-app inbox and browser push. To send email (notifications people opt into, daily digests and saved-filter subscriptions):</p>
+  <ol>
+    <li>Create a Resend account and verify a sending domain there.</li>
+    <li><code>npx wrangler secret put RESEND_API_KEY --env production</code></li>
+    <li>Set <code>MAIL_FROM</code>, either under <code>env.production.vars</code> in <code>wrangler.jsonc</code> or as a secret.</li>
+  </ol>
+  <p><code>MAIL_PROVIDER</code> is already <code>resend</code> in <code>env.production</code>. If the key or the sender is missing, the app says email is off and keeps working.</p>
+</section>
+
+<section id="deploy">
+  <h2>Deploy</h2>
+  <div class="code"><pre><code>scripts/deploy.sh</code></pre></div>
+  <p>It stops at the first failure and never prints a secret value. In order it checks:</p>
+  <ol>
+    <li>no placeholders left in <code>env.production</code> and no <code>DEV_MODE</code>;</li>
+    <li>you are signed in to Cloudflare;</li>
+    <li>the seven required secrets exist (names only);</li>
+    <li>typecheck (<code>pnpm -r typecheck</code>);</li>
+    <li>unit tests (<code>pnpm -r test</code>);</li>
+    <li>the production build, with its security headers file and page CSP;</li>
+    <li>remote D1 migrations (answer <code>y</code> to apply new ones);</li>
+    <li><code>wrangler deploy --env production</code>, then a health check of <code>/api/health</code> and the home page headers.</li>
+  </ol>
+  <p>Open your address and sign in. To connect an AI assistant, see <a href="mcp.html">AI assistants</a>.</p>
+</section>
+
+<section id="webhooks">
+  <h2>Webhooks or polling</h2>
+  <p>Every space starts in <strong>polling</strong> mode: while a board is open, the browser asks for changes every 60 seconds, so edits made on github.com appear within a minute. Changes made in boardapp itself are live for everyone at once either way.</p>
+  <p>For instant updates from github.com, pull request automation from GitHub events and smart commits, add a repository webhook on GitHub (repository <strong>Settings</strong>, <strong>Webhooks</strong>, <strong>Add webhook</strong>):</p>
+  <div class="tbl"><table>
+    <tbody>
+      <tr><td>Payload URL</td><td class="wrap-ok"><code>https://&lt;your-address&gt;/api/webhooks/github</code></td></tr>
+      <tr><td>Content type</td><td class="wrap-ok"><code>application/json</code></td></tr>
+      <tr><td>Secret</td><td class="wrap-ok">the same value as <code>WEBHOOK_SECRET</code></td></tr>
+      <tr><td>Events</td><td class="wrap-ok">Issues, Issue comments, Sub-issues, Issue dependencies, Labels, Milestones, Pull requests, Pushes</td></tr>
+    </tbody>
+  </table></div>
+  <p>Deliveries are routed by repository name to every space that links it. Unsigned or wrongly signed deliveries are refused. GitHub sends no webhook for Project field changes on personal accounts, so those still arrive by polling. Without webhooks, pull request rules still run while someone with write access has the board open.</p>
+</section>
+
+<section id="rate-limits">
+  <h2>Rate limits</h2>
+  <p>The Worker limits requests to 120 a minute per session, 60 a minute per address without a session and 20 a minute per address on sign-in. Without extra setup these are counted in each Worker instance's memory. For counts shared across Cloudflare locations, add Cloudflare's free rate limiting bindings to <code>wrangler.jsonc</code>, at the top level and under <code>env.production</code>:</p>
+  <div class="code"><pre><code>"ratelimits": [
+  { "name": "RATE_LIMIT_SESSION", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+  { "name": "RATE_LIMIT_IP", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+  { "name": "RATE_LIMIT_SIGNIN", "namespace_id": "1003", "simple": { "limit": 20, "period": 60 } }
+]</code></pre></div>
+</section>
+
+<section id="custom-domain">
+  <h2>Custom domain</h2>
+  <ol>
+    <li>Add the domain to Cloudflare (it must use Cloudflare DNS).</li>
+    <li>In <code>wrangler.jsonc</code> under <code>env.production</code>, add <code>"routes": [{ "pattern": "board.example.com", "custom_domain": true }]</code> and set <code>APP_URL</code> to <code>https://board.example.com</code>. Cloudflare creates the DNS record and certificate.</li>
+    <li>Change the OAuth app's homepage and callback URL to the new host (<code>https://board.example.com/api/auth/callback</code>). An OAuth app has one callback host, so the <code>workers.dev</code> address stops working for sign-in; set <code>"workers_dev": false</code> once the domain works.</li>
+    <li>Run <code>scripts/deploy.sh</code> again. Sessions are per host, so everyone signs in once more.</li>
+  </ol>
+</section>
+
+<section id="site">
+  <h2>The website's app address</h2>
+  <p>The public website in <code>site/</code> is plain static HTML. Its <strong>Try it free</strong> and <strong>Sign in with GitHub</strong> buttons open the address in this tag, found near the top of every page (<code>site/*.html</code> and <code>site/help/*.html</code>):</p>
+  <div class="code"><pre><code>&lt;meta name="boardapp-app-url" content="https://boardapp.&lt;your-subdomain&gt;.workers.dev" /&gt;</code></pre></div>
+  <p>Set it to your own address, no trailing slash, and host the <code>site/</code> folder on any static host. The website is optional: the app itself lives at your Worker's address.</p>
+</section>
+
+<section id="updating">
+  <h2>Updating to a new version</h2>
+  <div class="code"><pre><code>git pull
+pnpm install
+scripts/deploy.sh</code></pre></div>
+  <p>If you forked, sync your fork with the upstream repository first. Read the changes before you deploy: anything new in <code>worker/migrations/</code> is applied to your database by the script, and migrations only add. Your <code>wrangler.jsonc</code> ids are your own; keep them when you merge.</p>
+  <p>To undo a bad deploy:</p>
+  <div class="code"><pre><code>npx wrangler deployments list --env production
+npx wrangler rollback --env production</code></pre></div>
+  <p>A rollback restores code and configuration, not the database.</p>
+</section>
+
+<section id="backups">
+  <h2>Backups</h2>
+  <p>The work itself (issues, comments, fields, sprints and the settings block) lives on GitHub. The D1 database holds people's sessions and personal settings. Two ways to keep it safe:</p>
+  <ul>
+    <li><strong>D1 Time Travel</strong> restores the database to any minute in the recent past (7 days on the free plan):
+      <div class="code"><pre><code>npx wrangler d1 time-travel restore boardapp --env production --timestamp=2026-12-09T12:00:00Z</code></pre></div></li>
+    <li><strong>An export</strong> you keep somewhere safe (it contains encrypted tokens: treat it as secret):
+      <div class="code"><pre><code>npx wrangler d1 export boardapp --remote --env production --output boardapp-backup.sql</code></pre></div></li>
+  </ul>
+  <p>Keep <code>SESSION_KEY</code> in a password manager as well: without it the stored tokens cannot be read, and everyone has to sign in again.</p>
+</section>
+
+<section id="troubleshooting">
+  <h2>Troubleshooting</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td class="wrap-ok"><code>STOP: wrangler.jsonc env.production still has the placeholders</code></td><td class="wrap-ok">Fill in the D1 id, KV id and subdomain listed above the message.</td></tr>
+      <tr><td class="wrap-ok"><code>STOP: missing secrets: ...</code></td><td class="wrap-ok">Set each named secret with <code>wrangler secret put ... --env production</code>.</td></tr>
+      <tr><td class="wrap-ok">GitHub says the <code>redirect_uri</code> is not associated with this application</td><td class="wrap-ok">The OAuth app's callback URL must be exactly your address plus <code>/api/auth/callback</code>, on the same host you open.</td></tr>
+      <tr><td class="wrap-ok">A D1 error "no such table"</td><td class="wrap-ok">Migrations did not run. Run <code>npx wrangler d1 migrations apply boardapp --remote --env production</code>.</td></tr>
+      <tr><td class="wrap-ok">Signed out on every request, or everyone signed out at once</td><td class="wrap-ok"><code>SESSION_KEY</code> changed or is missing. Set it once and keep it.</td></tr>
+      <tr><td class="wrap-ok">Locally, signed in on one address but not the other</td><td class="wrap-ok">Cookies are per host. Use the same host and port you signed in on (<code>localhost:8787</code> or <code>127.0.0.1:8787</code>, not both).</td></tr>
+      <tr><td class="wrap-ok">An organization shows as blocked</td><td class="wrap-ok">The organization restricts OAuth apps. An owner approves boardapp under the organization's <strong>Third-party access</strong> settings.</td></tr>
+      <tr><td class="wrap-ok">No browser notifications</td><td class="wrap-ok">Check the three VAPID secrets, then allow notifications for the site in the browser.</td></tr>
+      <tr><td class="wrap-ok">Changes made on github.com show up late</td><td class="wrap-ok">The space is polling (about a minute). Add a <a href="#webhooks">webhook</a> for instant updates.</td></tr>
+      <tr><td class="wrap-ok"><code>too_many_requests</code> (HTTP 429)</td><td class="wrap-ok">A rate limit was hit; the app waits and retries. GitHub's own limits also apply to each person.</td></tr>
+      <tr><td class="wrap-ok">Requests fail for everyone until midnight UTC</td><td class="wrap-ok">The free plan's daily request limit is used up. See <a href="./#limits">limits</a>; Workers Paid ($5 a month) lifts it.</td></tr>
+      <tr><td class="wrap-ok">An assistant cannot connect to <code>localhost</code></td><td class="wrap-ok">Hosted assistants need a public https address. Claude Code on your own machine can use <code>http://localhost:8787/mcp</code>.</td></tr>
+      <tr><td class="wrap-ok"><code>health reports dev:true</code></td><td class="wrap-ok">Remove <code>DEV_MODE</code> from production and roll back or redeploy.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Live logs while you look: <code>npx wrangler tail --env production</code>. Still stuck? <a href="https://github.com/bazl-E/boardapp/issues/new?template=bug_report.yml">Open an issue</a> with the error text (never paste secrets).</p>
+</section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="getting-started.html"><small>Previous</small><b>Getting started</b></a><a class="next" href="mcp.html"><small>Next</small><b>AI assistants (MCP)</b></a></nav>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="legal">
+      <a class="brand" href="../" aria-label="boardapp home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3b5bdb"/><g fill="#fff"><rect x="7" y="8" width="5" height="16" rx="1.5"/><rect x="14" y="8" width="5" height="11" rx="1.5"/><rect x="21" y="8" width="5" height="7" rx="1.5"/></g></svg>boardapp</a>
+      <p>boardapp is independent and not affiliated with GitHub or with any other tracker's maker. Product names belong to their owners.</p>
+    </div>
+    <div><h4>Product</h4><ul><li><a href="../#how">How it works</a></li><li><a href="../#features">Features</a></li><li><a href="../compare.html">Compare</a></li><li><a href="../#pros-cons">Pros and cons</a></li></ul></div>
+    <div><h4>Help</h4><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
+    <div><h4>Project</h4><ul><li><a href="https://github.com/bazl-E/boardapp">Source code</a></li><li><a href="https://github.com/bazl-E/boardapp/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/bazl-E/boardapp/blob/main/SECURITY.md">Security policy</a></li><li><a href="https://github.com/bazl-E/boardapp/issues">Issues</a></li></ul></div>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+<script src="../assets/docs.js"></script>
+</body>
+</html>

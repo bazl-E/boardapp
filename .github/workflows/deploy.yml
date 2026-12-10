@@ -1,0 +1,51 @@
+# Production deploy. Only from main of bazl-E/boardapp: on push to main, or started by hand from main.
+# The `production` environment holds the Cloudflare secrets and has a required reviewer (docs/github-setup.md),
+# so nothing deploys until the owner approves the run. Forks never deploy.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a running deploy is never cancelled (a later one waits).
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    if: github.repository == 'bazl-E/boardapp' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: checks
+    if: github.repository == 'bazl-E/boardapp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      # deploy.sh checks the config placeholders, the Cloudflare sign-in and the secret names, runs typecheck,
+      # unit tests and the build again, applies new D1 migrations, deploys and checks /api/health.
+      - name: Deploy
+        run: scripts/deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CI: "true"

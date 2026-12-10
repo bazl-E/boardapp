@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an idea or an improvement for boardapp.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Telling us about the problem first helps us find the best solution together.
+        Some things are not possible because boardapp keeps everything in GitHub; the help desk's limits section lists them.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Who runs into it, and when?
+      placeholder: Our team plans across two repositories and we cannot see both backlogs at once.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+      description: Describe the change as you imagine it. Sketches and screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried or considered?
+      description: Workarounds you use today, or other ways to solve it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I would like to work on this myself (a maintainer will help you get started).
