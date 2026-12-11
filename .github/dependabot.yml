@@ -8,6 +8,15 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The Worker's tests run on @cloudflare/vitest-pool-workers, which supports vitest 4 only (0.23.0, December
+      # 2026); the rest of the workspace is on vitest 5. Remove this when the pool supports vitest 5.
+      - dependency-name: vitest
+        update-types: [version-update:semver-major]
+      # svelte-check (the app's typecheck) supports TypeScript 5 and 6 only (4.7.9, December 2026). Remove this when
+      # it supports TypeScript 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     labels: [dependencies]
 
   - package-ecosystem: github-actions
@@ -15,6 +24,7 @@ updates:
     schedule:
       interval: weekly
     groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      # Every Actions update in one pull request, so steps of one action (CodeQL's init and analyze) move together.
+      actions:
+        patterns: ['*']
     labels: [dependencies]
