@@ -153,7 +153,10 @@ export const FUNCTIONS: FunctionDef[] = [
 	{ name: 'standardWorkTypes', kinds: ['eq'], fields: ['type'], args: 0, description: 'Work types that are not subtasks' },
 	{ name: 'subtaskWorkTypes', kinds: ['eq'], fields: ['type'], args: 0, description: 'Subtask work types' },
 	{ name: 'componentsLeadByUser', kinds: ['eq'], fields: ['component'], args: 1, description: 'Components led by you (or by the login given)' },
-	{ name: 'updatedBy', kinds: ['eq'], fields: ['key'], args: 3, description: 'Items a person created or changed, optionally between two dates' }
+	{ name: 'updatedBy', kinds: ['eq'], fields: ['key'], args: 3, description: 'Items a person created or changed, optionally between two dates' },
+	{ name: 'watchedWorkItems', kinds: ['eq'], fields: ['key'], args: 0, description: 'Items you watch' },
+	{ name: 'linkedWorkItems', kinds: ['eq'], fields: ['key'], args: 1, description: 'Items linked to the given item' },
+	{ name: 'parentEpic', kinds: ['eq'], fields: ['key'], args: 1, description: 'Items under the given epic' }
 ];
 
 /** Whether `fn` can be used as a value of field `f` (kind `kind`). */
