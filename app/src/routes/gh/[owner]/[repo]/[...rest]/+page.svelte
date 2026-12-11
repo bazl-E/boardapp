@@ -2,11 +2,13 @@
 	Repository board: any GitHub repository's issues as a board (shared/src/repoBoard.ts). The website forwards
 	boardapp.example.com/owner/repo here, so swapping github.com for the website's address opens a repository's board.
 	Signed out it is read-only (public repositories); signed in, moves, comments and new issues go to GitHub.
+	Open and closed issues load a page at a time with GitHub's real totals; search, label and assignee filters run on
+	GitHub, so they reach every issue, not only the loaded ones.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { createInfiniteQuery, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api, ApiRequestError } from '#lib/api.js';
 	import { isTyping, ui } from '#lib/ui.svelte.js';
 	import { errorText, toast, toastError } from '#lib/toast.svelte.js';
@@ -14,19 +16,39 @@
 	import Avatar from '#lib/ui/Avatar.svelte';
 	import RepoCard from '#lib/repo/RepoCard.svelte';
 	import RepoIssuePanel from '#lib/repo/RepoIssuePanel.svelte';
-	import { boardKey, canMove, columns, filterIssues, issueFromRest, issueKey, NO_FILTER, repoSignIn, type RepoFilter } from '#lib/repo/board.js';
 	import {
-		REPO_BOARD_MAX_OPEN,
+		boardKey,
+		canMove,
+		columns,
+		filterIssues,
+		issueFromRest,
+		issueKey,
+		listCounts,
+		listKey,
+		mergePages,
+		NO_FILTER,
+		patchIssues,
+		repoSignIn,
+		restoreLists,
+		snapshotLists,
+		type IssuePages,
+		type ListCount,
+		type RepoFilter
+	} from '#lib/repo/board.js';
+	import {
 		REPO_COLUMNS,
+		REPO_SEARCH_MAX,
 		applyRepoWrite,
 		closedNotPlanned,
 		repoColumn,
 		repoMove,
 		repoMoveText,
-		type RepoBoard,
 		type RepoColumn,
 		type RepoIssue,
 		type RepoIssueDetail,
+		type RepoIssueFilter,
+		type RepoIssuePage,
+		type RepoIssueState,
 		type RepoIssueWrite
 	} from '@boardapp/shared/repoBoard';
 	import { ExternalLink, Info, Lock, LogIn, Plus, Search } from '@lucide/svelte';
@@ -48,13 +70,68 @@
 	const fullName = $derived(b?.repo.fullName ?? `${owner}/${repo}`);
 
 	let filter = $state<RepoFilter>({ ...NO_FILTER });
-	const shown = $derived(b ? filterIssues(b.issues, filter) : []);
+	/** Search text goes to GitHub a moment after typing stops (or on Enter). */
+	let searchText = $state('');
+	$effect(() => {
+		const v = filter.q.trim();
+		const t = setTimeout(() => (searchText = v), 350);
+		return () => clearTimeout(t);
+	});
+	const serverFilter = $derived<RepoIssueFilter>({
+		...(searchText ? { q: searchText } : {}),
+		...(filter.label ? { label: filter.label } : {}),
+		...(filter.assignee ? { assignee: filter.assignee } : {})
+	});
+	const filtered = $derived(Object.keys(serverFilter).length > 0);
+
+	/** One state's issues, a page at a time. While a new filter loads, the cards of the last one stay (same repository only). */
+	const listOf = (state: RepoIssueState) =>
+		createInfiniteQuery<RepoIssuePage, Error, IssuePages, ReturnType<typeof listKey>, number>(() => ({
+			queryKey: listKey(owner, repo, state, serverFilter),
+			queryFn: ({ pageParam }) => api('GET /gh/:owner/:repo/issues', { params: { owner, repo }, query: { state, page: pageParam, ...serverFilter } }),
+			initialPageParam: 1,
+			getNextPageParam: (last) => last.nextPage ?? undefined,
+			staleTime: 60_000,
+			placeholderData: (prev, prevQuery) =>
+				prevQuery?.queryKey[1] === owner.toLowerCase() && prevQuery.queryKey[2] === repo.toLowerCase() ? prev : undefined
+		}));
+	const openList = listOf('open');
+	const closedList = listOf('closed');
+	const issues = $derived(mergePages(openList.data, closedList.data));
+	const count = $derived(listCounts(openList.data, closedList.data));
+	const listsPending = $derived(openList.isPending || closedList.isPending);
+	const listError = $derived(!openList.data ? openList.error : !closedList.data ? closedList.error : null);
+	const searching = $derived((openList.isPlaceholderData || closedList.isPlaceholderData) && (openList.isFetching || closedList.isFetching));
+	const capped = $derived([openList.data, closedList.data].some((d) => d?.pages.at(-1)?.capped));
+
+	// Search text is matched on GitHub (titles, bodies and comments); labels and assignees also here, so a change made
+	// on this page (unassigning someone) takes the card out of a filtered view at once.
+	const shown = $derived(filterIssues(issues, { ...filter, q: '' }));
 	const cols = $derived(columns(shown));
-	const labels = $derived([...new Set((b?.issues ?? []).flatMap((i) => i.labels.map((l) => l.name)))].sort((x, y) => x.localeCompare(y)));
-	const people = $derived([...new Set((b?.issues ?? []).flatMap((i) => i.assignees.map((a) => a.login)))].sort((x, y) => x.localeCompare(y)));
-	const hiddenNotPlanned = $derived(filter.notPlanned ? 0 : (b?.issues ?? []).filter(closedNotPlanned).length);
-	const filtered = $derived(!!(filter.q || filter.label || filter.assignee));
-	const summary = $derived(openN == null ? undefined : b?.issues.find((i) => i.number === openN));
+	const byName = (x: string, y: string) => x.localeCompare(y);
+	const labels = $derived([...new Set([...(b?.labels ?? []), ...issues.flatMap((i) => i.labels.map((l) => l.name)), ...(filter.label ? [filter.label] : [])])].sort(byName));
+	const people = $derived(
+		[...new Set([...issues.flatMap((i) => i.assignees.map((a) => a.login)), ...(viewer?.login ? [viewer.login] : []), ...(filter.assignee && filter.assignee !== '-' ? [filter.assignee] : [])])].sort(byName)
+	);
+	const hiddenNotPlanned = $derived(filter.notPlanned ? 0 : issues.filter(closedNotPlanned).length);
+	const summary = $derived(openN == null ? undefined : issues.find((i) => i.number === openN));
+
+	const fmt = (n: number) => n.toLocaleString('en-US');
+	const part = (c: ListCount, word: string) => (c.total == null ? `${fmt(c.loaded)} ${word}` : `${fmt(c.loaded)} of ${fmt(c.total)} ${word}`);
+	const countText = $derived(
+		searching ? 'Searching GitHub…' : `Showing ${part(count.open, 'open')} and ${part(count.closed, 'closed')} issues${filtered ? ' that match' : ''}`
+	);
+
+	/** Done cards come from the closed list; To do and In progress from the open one. */
+	const listFor = (c: RepoColumn) => (c === 'done' ? closedList : openList);
+	const stateFor = (c: RepoColumn): RepoIssueState => (c === 'done' ? 'closed' : 'open');
+	async function loadMore(c: RepoColumn) {
+		const r = await listFor(c).fetchNextPage();
+		if (r.isError) toastError(r.error, `More ${stateFor(c)} issues did not load`);
+	}
+	function searchNow(e: KeyboardEvent) {
+		if (e.key === 'Enter') searchText = filter.q.trim();
+	}
 
 	function openIssue(n: number, e?: MouseEvent) {
 		if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return;
@@ -76,9 +153,8 @@
 	async function write(i: RepoIssue, w: RepoIssueWrite, to: RepoColumn | null) {
 		const me = ui.me?.user;
 		if (!me) return signInPrompt('change issues');
-		const key = boardKey(owner, repo);
-		const before = qc.getQueryData<RepoBoard>(key);
-		const swap = (next: RepoIssue) => qc.setQueryData<RepoBoard>(key, (old) => (old ? { ...old, issues: old.issues.map((x) => (x.number === i.number ? next : x)) } : old));
+		const before = snapshotLists(qc, owner, repo);
+		const swap = (next: RepoIssue) => patchIssues(qc, owner, repo, (x) => (x.number === i.number ? next : x));
 		swap(applyRepoWrite(i, w, me));
 		try {
 			const saved = await api('PATCH /gh/:owner/:repo/issues/:n', { params: { owner, repo, n: i.number }, body: w });
@@ -86,7 +162,7 @@
 			qc.setQueryData<RepoIssueDetail>(issueKey(owner, repo, i.number), (old) => (old ? { ...old, ...saved } : old));
 			toast(to ? repoMoveText(i, w, to) : `#${i.number} ${w.assignees?.includes(me.login) ? 'assigned to you' : 'updated'}.`, 'success');
 		} catch (e) {
-			if (before) qc.setQueryData(key, before);
+			restoreLists(qc, before);
 			toastError(e, `#${i.number} was not changed`);
 		}
 	}
@@ -114,7 +190,7 @@
 		overCol = null;
 	}
 	function drop(to: RepoColumn) {
-		const i = b?.issues.find((x) => x.number === dragN);
+		const i = issues.find((x) => x.number === dragN);
 		const me = viewer?.login;
 		dragEnd();
 		if (!i || !me) return;
@@ -134,7 +210,10 @@
 		creating = true;
 		try {
 			const i = await api('POST /gh/:owner/:repo/issues', { params: { owner, repo }, body: { title: newTitle.trim(), ...(newBody.trim() ? { body: newBody } : {}) } });
-			qc.setQueryData<RepoBoard>(boardKey(owner, repo), (old) => (old ? { ...old, issues: [i, ...old.issues] } : old));
+			// First in the unfiltered open list, which counts one more.
+			qc.setQueryData<IssuePages>(listKey(owner, repo, 'open', {}), (d) =>
+				d ? { ...d, pages: d.pages.map((p, k) => (k ? p : { ...p, issues: [i, ...p.issues], total: p.total == null ? null : p.total + 1 })) } : d
+			);
 			createOpen = false;
 			newTitle = newBody = '';
 			toast(`Opened #${i.number} on GitHub.`, 'success');
@@ -232,7 +311,7 @@
 						<label class="relative max-sm:w-full">
 							<span class="sr-only">Search issues</span>
 							<Search size={14} class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
-							<input class="input h-8 w-56 pl-7 max-sm:w-full" type="search" placeholder="Search title or #number" bind:value={filter.q} />
+							<input class="input h-8 w-56 pl-7 max-sm:w-full" type="search" placeholder="Search all issues or #number" bind:value={filter.q} onkeydown={searchNow} />
 						</label>
 						{#if labels.length}
 							<select class="select h-8" aria-label="Label" bind:value={filter.label}>
@@ -248,8 +327,10 @@
 						{#if hiddenNotPlanned || filter.notPlanned}
 							<label class="flex items-center gap-1.5 text-sm"><input type="checkbox" bind:checked={filter.notPlanned} /> Show not planned</label>
 						{/if}
-						{#if filtered}<button class="btn btn-subtle btn-sm" onclick={() => (filter = { ...NO_FILTER, notPlanned: filter.notPlanned })}>Clear filters</button>{/if}
-						<span class="ml-auto text-xs text-muted" aria-live="polite">{shown.length} of {b.issues.length} issues{b.truncated ? ` (the ${REPO_BOARD_MAX_OPEN} most recently updated open issues)` : ''}</span>
+						{#if filtered || filter.q}<button class="btn btn-subtle btn-sm" onclick={() => ((filter = { ...NO_FILTER, notPlanned: filter.notPlanned }), (searchText = ''))}>Clear filters</button>{/if}
+						<span class="ml-auto text-xs text-muted" aria-live="polite" data-testid="repo-count">
+							{#if !listsPending}{countText}{#if capped && !searching}. GitHub's search shows the first {fmt(REPO_SEARCH_MAX)}: add words to narrow it.{/if}{/if}
+						</span>
 					</div>
 				{/if}
 			</header>
@@ -259,8 +340,18 @@
 					<h2 class="text-lg font-semibold">Issues are turned off for this repository</h2>
 					<p class="mt-2 text-muted">Its owner can turn them on in the repository's settings on GitHub.</p>
 				</div>
+			{:else if listsPending}
+				<div class="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4" aria-busy="true">
+					{#each REPO_COLUMNS as c (c.id)}<div class="w-column flex flex-col gap-2 rounded-md bg-sunken p-2">{#each [1, 2, 3] as i (i)}<div class="skeleton h-16 bg-hover"></div>{/each}</div>{/each}
+				</div>
+			{:else if listError}
+				<div class="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
+					<h2 class="text-lg font-semibold">The issues did not load</h2>
+					<p class="text-muted">{errorText(listError)}</p>
+					<button class="btn btn-primary" onclick={() => (openList.refetch(), closedList.refetch())}>Try again</button>
+				</div>
 			{:else}
-				<div class="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4" data-testid="repo-board">
+				<div class="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 transition-opacity {searching ? 'opacity-60' : ''}" data-testid="repo-board">
 					{#each REPO_COLUMNS as c (c.id)}
 						<section
 							class="w-column flex min-h-0 flex-col rounded-md bg-sunken {overCol === c.id && dragN != null ? 'col-hover' : ''}"
@@ -299,6 +390,13 @@
 								{:else}
 									<li class="px-1 py-2 text-sm text-muted">{filtered ? 'No issues match.' : emptyText[c.id]}</li>
 								{/each}
+								{#if listFor(c.id).hasNextPage}
+									<li class="pt-1">
+										<button class="btn btn-subtle btn-sm w-full" onclick={() => loadMore(c.id)} disabled={listFor(c.id).isFetchingNextPage}>
+											{listFor(c.id).isFetchingNextPage ? 'Loading…' : `Load more ${stateFor(c.id)} issues`}
+										</button>
+									</li>
+								{/if}
 							</ul>
 						</section>
 					{/each}

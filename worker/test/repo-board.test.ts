@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyRepoWrite, repoColumn, repoMove, type RepoBoard, type RepoIssue, type RepoIssueDetail } from '@boardapp/shared/repoBoard';
+import { applyRepoWrite, repoColumn, repoMove, type RepoBoard, type RepoIssue, type RepoIssueDetail, type RepoIssuePage } from '@boardapp/shared/repoBoard';
+import { searchQuery, searchText } from '../src/handlers/repo-board';
 import { call, json, mockGitHub, signIn, type RestCall } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -36,48 +37,53 @@ const gi = (number: number, extra: Record<string, unknown> = {}) => ({
 	...extra
 });
 
-function board(name: string, open: unknown[], closed: unknown[] = [], repo = repoJson(name)) {
-	return mockGitHub()
-		.on('GET', `/repos/acme/${name}`, repo)
-		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=open`), open)
-		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=closed`), closed);
+/** The repository and its labels. */
+function repoOnly(name: string, repo = repoJson(name), labels: unknown[] = [{ name: 'bug' }, { name: 'docs' }]) {
+	return mockGitHub().on('GET', `/repos/acme/${name}`, repo).on('GET', new RegExp(`^/repos/acme/${name}/labels`), labels);
 }
+/** The issue list for one state, and GitHub's search for the totals. */
+function lists(name: string, open: unknown[], closed: unknown[] = [], totals: Record<string, number> = {}) {
+	return mockGitHub()
+		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=open`), open)
+		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=closed`), closed)
+		.on('GET', /^\/search\/issues\?/, (c) => ({ total_count: totals[/is%3A(open|closed)/.exec((c as RestCall).path)?.[1] ?? ''] ?? 0, items: [] }));
+}
+const page = async (path: string, cookie?: string) => {
+	const res = await call(path, cookie ? { cookie } : {});
+	expect(res.status, path).toBe(200);
+	return (await res.json()) as RepoIssuePage;
+};
 
-describe('repository boards: reading', () => {
-	it('signed out: a public repository as a board, read with the app credentials, without pull requests', async () => {
+describe('repository boards: the repository', () => {
+	it('signed out: a public repository with its labels, read with the app credentials', async () => {
 		const name = uniq();
-		const gh = board(name, [gi(1), gi(2, { assignees: [{ login: 'bob', avatar_url: null }] }), gi(3, { pull_request: {} })], [gi(4, { state: 'closed', state_reason: 'completed' })]);
+		const gh = repoOnly(name);
 		const res = await call(`/api/gh/acme/${name}`);
 		expect(res.status).toBe(200);
 		const b = (await res.json()) as RepoBoard;
 		expect(b.repo).toMatchObject({ fullName: `acme/${name}`, description: 'The web app', private: false, hasIssues: true });
-		expect(b.issues.map((i) => i.number).sort()).toEqual([1, 2, 4]);
-		expect(b.issues.map((i) => repoColumn(i))).toEqual(['todo', 'inprogress', 'done']);
+		expect(b.labels).toEqual(['bug', 'docs']);
 		expect(b.viewer).toEqual({ signedIn: false, login: null, permission: 'none', space: null });
-		expect(b.truncated).toBe(false);
-		// The repository, then its closed issues and both pages of open ones at once.
-		const paths = (gh.calls as RestCall[]).map((c) => c.path);
-		expect(paths[0]).toBe(`/repos/acme/${name}`);
-		expect(paths.slice(1).map((p) => /state=(\w+)(?:.*[?&]page=(\d))?/.exec(p)!.slice(1).join(':')).sort()).toEqual(['closed:', 'open:1', 'open:2']);
+		expect((gh.calls as RestCall[]).map((c) => c.path).sort()).toEqual([`/repos/acme/${name}`, `/repos/acme/${name}/labels?per_page=100`]);
 	});
 
 	it('signed out: the answer is cached, so a second visitor costs GitHub nothing', async () => {
 		const name = uniq();
-		const gh = board(name, [gi(1)]);
+		const gh = repoOnly(name);
 		await call(`/api/gh/acme/${name}`);
-		const again = await call(`/api/gh/acme/${name}`);
-		expect(again.status).toBe(200);
-		expect(gh.calls).toHaveLength(4);
+		expect((await call(`/api/gh/acme/${name}`)).status).toBe(200);
+		expect(gh.calls).toHaveLength(2);
 	});
 
 	it('signed out: a private or missing repository is a 404 that says to sign in, and is remembered briefly', async () => {
 		const name = uniq();
-		const gh = mockGitHub().on('GET', `/repos/acme/${name}`, new Response('{"message":"Not Found"}', { status: 404 }));
+		const missing = () => new Response('{"message":"Not Found"}', { status: 404 });
+		const gh = mockGitHub().on('GET', `/repos/acme/${name}`, missing).on('GET', new RegExp(`^/repos/acme/${name}/labels`), missing);
 		const res = await call(`/api/gh/acme/${name}`);
 		expect(res.status).toBe(404);
 		expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(/private\. Sign in with GitHub/);
 		expect((await call(`/api/gh/acme/${name}`)).status).toBe(404);
-		expect(gh.calls).toHaveLength(1);
+		expect(gh.calls).toHaveLength(2);
 	});
 
 	it('signed in: the person token reads (no shared cache), with their permission and the space that holds the repository', async () => {
@@ -85,47 +91,32 @@ describe('repository boards: reading', () => {
 		const { cookie, userId } = await signIn('alice');
 		await env.DB.prepare("insert into spaces (id, project_node_id, owner_login, owner_type, project_number, key, created_by) values ('sp_rb', 'PVT_rb', 'acme', 'Organization', 7001, 'WEB', ?1)").bind(userId).run();
 		await env.DB.prepare("insert into space_repos (space_id, repo_node_id, repo_full_name) values ('sp_rb', 'R_rb', ?1)").bind(`acme/${name}`).run();
-		const gh = board(name, [gi(1)], [], repoJson(name, { private: true, permissions: { admin: false, maintain: false, push: true, triage: true, pull: true } }));
-		const res = await call(`/api/gh/acme/${name}`, { cookie });
-		const b = (await res.json()) as RepoBoard;
+		const gh = repoOnly(name, repoJson(name, { private: true, permissions: { admin: false, maintain: false, push: true, triage: true, pull: true } }));
+		const b = (await (await call(`/api/gh/acme/${name}`, { cookie })).json()) as RepoBoard;
 		expect(b.viewer).toEqual({ signedIn: true, login: 'alice', permission: 'write', space: { key: 'WEB' } });
 		expect(b.repo.private).toBe(true);
 		await call(`/api/gh/acme/${name}`, { cookie });
-		expect(gh.calls).toHaveLength(8);
+		expect(gh.calls).toHaveLength(4);
 	});
 
-	it('a repository with issues turned off has no issues and asks GitHub once', async () => {
+	it('a repository with issues turned off says so, with no labels', async () => {
 		const name = uniq();
-		const gh = mockGitHub().on('GET', `/repos/acme/${name}`, repoJson(name, { has_issues: false }));
+		repoOnly(name, repoJson(name, { has_issues: false }));
 		const b = (await (await call(`/api/gh/acme/${name}`)).json()) as RepoBoard;
 		expect(b.repo.hasIssues).toBe(false);
-		expect(b.issues).toEqual([]);
-		expect(gh.calls).toHaveLength(1);
-	});
-
-	it('reads at most two pages of open issues and says when there are more', async () => {
-		const name = uniq();
-		let page = 0;
-		const gh = mockGitHub()
-			.on('GET', `/repos/acme/${name}`, repoJson(name))
-			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=open`), () => Array.from({ length: 100 }, (_, i) => gi(++page * 1000 + i)))
-			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=closed`), []);
-		const b = (await (await call(`/api/gh/acme/${name}`)).json()) as RepoBoard;
-		expect(b.issues).toHaveLength(200);
-		expect(b.truncated).toBe(true);
-		expect(gh.calls.filter((c) => (c as RestCall).path.includes('state=open'))).toHaveLength(2);
+		expect(b.labels).toEqual([]);
 	});
 
 	it('GitHub rate limits come through as 429 with a wait', async () => {
 		const name = uniq();
-		mockGitHub().on('GET', `/repos/acme/${name}`, new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 30) } }));
-		const res = await call(`/api/gh/acme/${name}`);
-		expect(res.status).toBe(429);
+		const limited = () => new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 30) } });
+		mockGitHub().on('GET', `/repos/acme/${name}`, limited).on('GET', new RegExp(`^/repos/acme/${name}/labels`), limited);
+		expect((await call(`/api/gh/acme/${name}`)).status).toBe(429);
 	});
 
 	it('bad owner or repository names are refused before GitHub is asked', async () => {
 		const gh = mockGitHub();
-		for (const p of ['/api/gh/-acme/web', '/api/gh/acme/a%2Fb', '/api/gh/ac_me/web', `/api/gh/${'a'.repeat(40)}/web`]) expect((await call(p)).status, p).toBe(400);
+		for (const p of ['/api/gh/-acme/web', '/api/gh/acme/a%2Fb', '/api/gh/ac_me/web', `/api/gh/${'a'.repeat(40)}/web`, '/api/gh/-acme/web/issues?state=open&page=1']) expect((await call(p)).status, p).toBe(400);
 		// `..` is resolved by the URL itself: it never names a repository.
 		expect((await call('/api/gh/acme/..')).status).toBe(404);
 		expect(gh.calls).toHaveLength(0);
@@ -142,6 +133,106 @@ describe('repository boards: reading', () => {
 		const d = (await res.json()) as RepoIssueDetail;
 		expect(d).toMatchObject({ number: 5, bodyHTML: '<p>Hello</p>', isPullRequest: false, moreComments: true });
 		expect(d.commentList.map((c) => c.bodyHTML)).toEqual(['<p>One</p>']);
+	});
+});
+
+describe('repository boards: pages of issues', () => {
+	it('a first page: issues without pull requests, newest update first, and the real total from GitHub search', async () => {
+		const name = uniq();
+		const gh = lists(name, [gi(1), gi(2, { assignees: [{ login: 'bob', avatar_url: null }] }), gi(3, { pull_request: {} })], [gi(4, { state: 'closed', state_reason: 'completed' })], { open: 18593, closed: 242374 });
+		const open = await page(`/api/gh/acme/${name}/issues?state=open&page=1`);
+		expect(open).toEqual({ issues: expect.any(Array), total: 18593, nextPage: null, capped: false });
+		expect(open.issues.map((i) => [i.number, repoColumn(i)])).toEqual([[1, 'todo'], [2, 'inprogress']]);
+		const closed = await page(`/api/gh/acme/${name}/issues?state=closed&page=1`);
+		expect(closed.total).toBe(242374);
+		expect(closed.issues.map((i) => repoColumn(i))).toEqual(['done']);
+		const paths = (gh.calls as RestCall[]).map((c) => c.path);
+		expect(paths).toContain(`/repos/acme/${name}/issues?state=open&sort=updated&direction=desc&per_page=100&page=1`);
+		const search = decodeURIComponent(paths.find((p) => p.startsWith('/search/issues') && p.includes('open'))!);
+		expect(search).toContain(`q=repo:acme/${name} is:issue is:open&sort=updated&order=desc&per_page=1&page=1`);
+	});
+
+	it('a full page offers the next one; later pages read the list only (the total came with the first)', async () => {
+		const name = uniq();
+		const gh = lists(name, Array.from({ length: 100 }, (_, i) => gi(i + 1)), [], { open: 250 });
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).nextPage).toBe(2);
+		const p3 = await page(`/api/gh/acme/${name}/issues?state=open&page=3`);
+		expect(p3).toMatchObject({ total: null, nextPage: 4 });
+		expect((gh.calls as RestCall[]).filter((c) => c.path.includes('page=3')).map((c) => c.path)).toEqual([expect.stringMatching(/^\/repos\/acme\/.*state=open.*&page=3$/)]);
+		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(1);
+	});
+
+	it('a busy GitHub search leaves the total out instead of failing the page', async () => {
+		const name = uniq();
+		mockGitHub()
+			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?`), [gi(1)])
+			.on('GET', /^\/search\/issues/, () => new Response('{"message":"You have exceeded a secondary rate limit"}', { status: 403, headers: { 'retry-after': '60' } }));
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).toMatchObject({ total: null, issues: [expect.objectContaining({ number: 1 })] });
+	});
+
+	it('label and assignee filters are a GitHub search too: issues only, with the total in the same answer', async () => {
+		const name = uniq();
+		const gh = mockGitHub().on('GET', /^\/search\/issues/, { total_count: 42, items: [gi(7, { repository_url: `https://api.github.com/repos/acme/${name}` })] });
+		const p = await page(`/api/gh/acme/${name}/issues?state=open&page=1&label=good%20first%20issue&assignee=-`);
+		expect(p).toMatchObject({ total: 42, nextPage: null, issues: [expect.objectContaining({ number: 7 })] });
+		expect(gh.calls).toHaveLength(1);
+		expect(decodeURIComponent((gh.calls[0] as RestCall).path)).toContain(`q=repo:acme/${name} is:issue is:open label:"good first issue" no:assignee&sort=updated&order=desc&per_page=100&page=1`);
+	});
+
+	it('search text goes to GitHub search: results and total in one answer, only this repository, at most 1,000', async () => {
+		const name = uniq();
+		const item = (n: number, repoName = name, extra = {}) => gi(n, { repository_url: `https://api.github.com/repos/acme/${repoName}`, ...extra });
+		const gh = mockGitHub().on('GET', /^\/search\/issues/, {
+			total_count: 4321,
+			items: [...Array.from({ length: 98 }, (_, i) => item(i + 1)), item(500, 'other'), item(501, name, { pull_request: {} })]
+		});
+		const p1 = await page(`/api/gh/acme/${name}/issues?state=open&page=1&q=${encodeURIComponent('crash on start repo:evil/x')}`);
+		expect(p1).toMatchObject({ total: 4321, nextPage: 2, capped: false });
+		expect(p1.issues).toHaveLength(98);
+		expect(decodeURIComponent((gh.calls[0] as RestCall).path)).toContain(`q=repo:acme/${name} is:issue is:open crash on start&sort=updated&order=desc&per_page=100&page=1`);
+		// Page 10 is the last one GitHub's search gives.
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=10&q=crash`)).toMatchObject({ nextPage: null, capped: true });
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=11&q=crash`)).toEqual({ issues: [], total: null, nextPage: null, capped: true });
+		expect(gh.calls).toHaveLength(2);
+	});
+
+	it('#12 reads that issue in the list of its state; a pull request or a missing number is nothing', async () => {
+		const name = uniq();
+		mockGitHub()
+			.on('GET', `/repos/acme/${name}/issues/12`, gi(12, { state: 'closed', state_reason: 'completed' }))
+			.on('GET', `/repos/acme/${name}/issues/13`, gi(13, { pull_request: {} }))
+			.on('GET', `/repos/acme/${name}/issues/14`, () => new Response('{"message":"Not Found"}', { status: 404 }));
+		expect(await page(`/api/gh/acme/${name}/issues?state=closed&page=1&q=%2312`)).toMatchObject({ total: 1, issues: [expect.objectContaining({ number: 12 })] });
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1&q=12`)).toMatchObject({ total: 0, issues: [] });
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1&q=13`)).issues).toEqual([]);
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1&q=%2314`)).issues).toEqual([]);
+	});
+
+	it('a search GitHub refuses (422) is a 400 with a plain message; bad queries never reach GitHub', async () => {
+		const name = uniq();
+		const gh = mockGitHub().on('GET', /^\/search\/issues/, () => new Response('{"message":"Validation Failed"}', { status: 422 }));
+		const res = await call(`/api/gh/acme/${name}/issues?state=open&page=1&q=foo`);
+		expect(res.status).toBe(400);
+		expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(/did not accept this search/);
+		for (const q of ['state=shut&page=1', 'state=open&page=0', 'state=open', `state=open&page=1&q=${'x'.repeat(201)}`, 'state=open&page=1&assignee=bad_name'])
+			expect((await call(`/api/gh/acme/${name}/issues?${q}`)).status, q).toBe(400);
+		expect(gh.calls).toHaveLength(1);
+	});
+
+	it('signed out, pages are cached; signed in, each read uses the person token', async () => {
+		const name = uniq();
+		const gh = lists(name, [gi(1)], [], { open: 1 });
+		await page(`/api/gh/acme/${name}/issues?state=open&page=1`);
+		await page(`/api/gh/acme/${name}/issues?state=open&page=1`);
+		expect(gh.calls).toHaveLength(2);
+		const { cookie } = await signIn('hal');
+		await page(`/api/gh/acme/${name}/issues?state=open&page=1`, cookie);
+		expect(gh.calls).toHaveLength(4);
+	});
+
+	it('search text keeps its own qualifiers but never reaches another repository', () => {
+		expect(searchText('crash  author:ann repo:evil/x -org:foo user:bar')).toBe('crash author:ann');
+		expect(searchQuery('acme', 'web', { state: 'closed', page: 1, label: 'say "hi"', assignee: 'ann', q: 'x' })).toBe('repo:acme/web is:issue is:closed label:"say hi" assignee:ann x');
 	});
 });
 
@@ -186,15 +277,14 @@ describe('repository boards: changes', () => {
 		const name = uniq();
 		let title = 'Before';
 		const gh = mockGitHub()
-			.on('GET', `/repos/acme/${name}`, repoJson(name))
 			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=open`), () => [gi(1, { title })])
-			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=closed`), [])
+			.on('GET', /^\/search\/issues/, { total_count: 1, items: [] })
 			.on('PATCH', `/repos/acme/${name}/issues/1`, () => ((title = 'After'), gi(1, { title })));
-		expect(((await (await call(`/api/gh/acme/${name}`)).json()) as RepoBoard).issues[0]!.title).toBe('Before');
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).issues[0]!.title).toBe('Before');
 		const { cookie } = await signIn('gus');
 		await call(`/api/gh/acme/${name}/issues/1`, { method: 'PATCH', cookie, body: json({ assignees: ['gus'] }) });
-		expect(((await (await call(`/api/gh/acme/${name}`)).json()) as RepoBoard).issues[0]!.title).toBe('After');
-		expect(gh.calls.length).toBeGreaterThan(4);
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).issues[0]!.title).toBe('After');
+		expect(gh.calls.length).toBeGreaterThan(3);
 	});
 });
 

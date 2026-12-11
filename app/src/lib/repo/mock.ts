@@ -1,4 +1,4 @@
-import type { RepoBoard, RepoComment, RepoInfo, RepoIssue, RepoIssueDetail, RepoPermission } from '@boardapp/shared/repoBoard';
+import { issueNumberQuery, REPO_PAGE_SIZE, type RepoBoard, type RepoComment, type RepoInfo, type RepoIssue, type RepoIssueDetail, type RepoIssuePage, type RepoPermission } from '@boardapp/shared/repoBoard';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { renderMarkdown } from '../mock/markdown';
 import { ME, USERS } from '../mock/seed';
@@ -11,6 +11,7 @@ type Route = (i: { params: Record<string, string>; query: Record<string, string>
  * - octo/hello: public; signed in you can only read (open issues and comment, not move cards).
  * - acme/web: private: signed out it is "not found or private".
  * - acme/quiet: public with issues turned off.
+ * - acme/big: public, 230 open and 120 closed issues, for loading more pages; signed in you can write.
  * Anything else is not found. Changes survive a reload within the tab, like the rest of the mock.
  */
 interface MockRepo {
@@ -99,7 +100,26 @@ function seed(): Record<string, MockRepo> {
 			issues: [issue('acme/web', 4, 'New hero image')],
 			comments: {}
 		},
-		'acme/quiet': { info: info('acme', 'quiet', { hasIssues: false }), space: null, permission: 'admin', issues: [], comments: {} }
+		'acme/quiet': { info: info('acme', 'quiet', { hasIssues: false }), space: null, permission: 'admin', issues: [], comments: {} },
+		'acme/big': {
+			info: info('acme', 'big', { description: 'A busy repository with hundreds of issues.' }),
+			space: null,
+			permission: 'write',
+			// #1 to #230 open, #231 to #350 closed; a higher number was updated more recently.
+			issues: Array.from({ length: 350 }, (_, k) => {
+				const n = k + 1;
+				const when = new Date(Date.UTC(2026, 9, 1) + n * 3_600_000).toISOString();
+				const closed = n > 230;
+				return issue('acme/big', n, n === 7 ? 'Crash when opening a huge file' : `Generated issue ${n}`, {
+					createdAt: when,
+					updatedAt: when,
+					labels: [...(n % 5 === 0 ? [bug] : []), ...(n % 7 === 0 ? [L('good first issue', '7057ff')] : [])],
+					assignees: n % 4 === 0 ? [U('sam-ortiz')] : [],
+					...(closed ? { state: 'CLOSED' as const, stateReason: 'COMPLETED' as const, closedAt: when } : {})
+				});
+			}),
+			comments: {}
+		}
 	};
 }
 
@@ -108,7 +128,8 @@ export function installRepoBoardMock(server: MockServer): void {
 	let repos: Record<string, MockRepo> = seed();
 	try {
 		const saved = sessionStorage.getItem(STORE);
-		if (saved) repos = JSON.parse(saved);
+		// Repositories added to the seed later appear next to a saved tab's changes.
+		if (saved) repos = { ...repos, ...JSON.parse(saved) };
 	} catch {
 		/* storage blocked: start from the seed */
 	}
@@ -145,11 +166,30 @@ export function installRepoBoardMock(server: MockServer): void {
 		const m = find(params.owner!, params.repo!);
 		return {
 			repo: structuredClone(m.info),
-			issues: m.info.hasIssues ? m.issues.map(strip) : [],
-			truncated: false,
+			labels: m.info.hasIssues ? [...new Set(m.issues.flatMap((i) => i.labels.map((l) => l.name)))].sort() : [],
 			viewer: server.signedIn ? { signedIn: true, login: ME.login, permission: m.permission, space: m.space ? { key: m.space } : null } : { signedIn: false, login: null, permission: 'none', space: null },
 			fetchedAt: new Date().toISOString()
 		};
+	};
+	// GitHub's issue list and search, as the Worker uses them: one state, newest update first, pages of 100.
+	r['GET /gh/:owner/:repo/issues'] = ({ params, query }): RepoIssuePage => {
+		const m = find(params.owner!, params.repo!);
+		if (!m.info.hasIssues) throw new MockError(404, 'not_found', 'Issues are turned off for this repository.');
+		const state = query.state === 'closed' ? 'CLOSED' : 'OPEN';
+		const page = Math.max(1, Number(query.page) || 1);
+		let list = m.issues.filter((i) => i.state === state);
+		const n = issueNumberQuery(query.q);
+		if (n != null) {
+			const one = page === 1 ? list.filter((i) => i.number === n) : [];
+			return { issues: one.map(strip), total: one.length, nextPage: null, capped: false };
+		}
+		const q = query.q?.trim().toLowerCase();
+		if (q) list = list.filter((i) => `${i.title}\n${i.body}`.toLowerCase().includes(q));
+		if (query.label) list = list.filter((i) => i.labels.some((l) => l.name === query.label));
+		if (query.assignee) list = list.filter((i) => (query.assignee === '-' ? !i.assignees.length : i.assignees.some((a) => a.login === query.assignee)));
+		list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const end = page * REPO_PAGE_SIZE;
+		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false };
 	};
 	r['GET /gh/:owner/:repo/issues/:n'] = ({ params }): RepoIssueDetail => {
 		const m = find(params.owner!, params.repo!);

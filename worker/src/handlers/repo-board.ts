@@ -5,16 +5,25 @@
 // Cloudflare cache of that location, so a busy repository costs GitHub a few requests, not one per visitor. Signed in,
 // the person's own token reads (private repositories they can open work too) and nothing is shared between people.
 //
+// Issues come a page at a time (GET /gh/:owner/:repo/issues), so a repository of any size works: one request reads at
+// most one page (about 600 KB). The unfiltered board reads GitHub's issue list, which has no depth limit, plus one
+// search for the real total on a first page. Any filter (search text, label, assignee) is a GitHub search: it leaves
+// pull requests out (the issue list mixes them in, so its pages can be half pull requests) and gives the total in the
+// same answer, but stops at 1,000 results.
+//
 // Writing (move a card, open an issue, comment) needs a session; GitHub decides what the token may change.
 import {
-	REPO_BOARD_MAX_CLOSED,
-	REPO_BOARD_MAX_OPEN,
+	issueNumberQuery,
 	REPO_ISSUE_MAX_COMMENTS,
+	REPO_PAGE_SIZE,
+	REPO_SEARCH_MAX,
 	type RepoBoard,
 	type RepoComment,
 	type RepoInfo,
 	type RepoIssue,
 	type RepoIssueDetail,
+	type RepoIssuePage,
+	type RepoIssueQuery,
 	type RepoPermission
 } from '@boardapp/shared/repoBoard';
 import type { Context } from 'hono';
@@ -55,6 +64,12 @@ interface GhIssue {
 	html_url: string;
 	pull_request?: unknown;
 	body_html?: string | null;
+	/** Search results only. */
+	repository_url?: string;
+}
+interface GhSearch {
+	total_count: number;
+	items: GhIssue[];
 }
 interface GhComment {
 	id: number;
@@ -174,12 +189,16 @@ async function cachedPublic<T>(c: Context<AppEnv>, key: Request, load: () => Pro
 /** After a change, signed-out visitors here see it at once instead of after the cache time. */
 function forgetPublic(c: Context<AppEnv>, owner: string, repo: string, n?: number): void {
 	if (typeof caches === 'undefined') return;
-	const keys = [cacheKey('board', owner, repo), ...(n ? [cacheKey('issue', owner, repo, n)] : [])];
+	const keys = [cacheKey('list', owner, repo, 'open', 1, '', '', ''), cacheKey('list', owner, repo, 'closed', 1, '', '', ''), ...(n ? [cacheKey('issue', owner, repo, n)] : [])];
 	later(c, Promise.all(keys.map((k) => caches.default.delete(k))));
 }
 
 async function readBoard(env: Env, session: Session | null, owner: string, repo: string): Promise<{ board: Omit<RepoBoard, 'viewer'>; permission: RepoPermission }> {
-	const r = await ghGet<GhRepo>(env, session, `/repos/${owner}/${repo}`);
+	// The labels page fails along with a missing repository; the repository's own answer says why.
+	const [r, labels] = await Promise.all([
+		ghGet<GhRepo>(env, session, `/repos/${owner}/${repo}`),
+		ghGet<{ name: string }[]>(env, session, `/repos/${owner}/${repo}/labels?per_page=100`).catch(() => [])
+	]);
 	const info: RepoInfo = {
 		owner: r.owner.login,
 		name: r.name,
@@ -190,23 +209,80 @@ async function readBoard(env: Env, session: Session | null, owner: string, repo:
 		ownerAvatarUrl: r.owner.avatar_url ?? null,
 		hasIssues: r.has_issues
 	};
-	let issues: RepoIssue[] = [];
-	let truncated = false;
-	if (r.has_issues) {
-		const base = `/repos/${r.full_name}/issues?sort=updated&direction=desc`;
-		// All pages at once (GitHub takes a second or two per page); a page after a short one is empty and ignored.
-		const pages = Array.from({ length: Math.ceil(REPO_BOARD_MAX_OPEN / 100) }, (_, i) => ghGet<GhIssue[]>(env, session, `${base}&state=open&per_page=100&page=${i + 1}`));
-		const [closed, ...open] = await Promise.all([ghGet<GhIssue[]>(env, session, `${base}&state=closed&per_page=${REPO_BOARD_MAX_CLOSED}`), ...pages]);
-		const read: GhIssue[] = [];
-		for (const page of open) {
-			read.push(...page);
-			if (page.length < 100) break;
-		}
-		truncated = open.at(-1)!.length === 100;
-		// The issues list has pull requests too: the board shows issues only.
-		issues = [...read, ...closed].filter((i) => !i.pull_request).map(toRepoIssue);
+	const names = r.has_issues ? labels.map((l) => l.name).filter(Boolean) : [];
+	return { board: { repo: info, labels: names, fetchedAt: new Date().toISOString() }, permission: session ? permissionOf(r.permissions) : 'none' };
+}
+
+/** Qualifiers that would reach outside this repository are dropped from search text; the rest (author:, milestone:...) work. */
+export function searchText(q: string): string {
+	return q
+		.replace(/(^|\s)-?(?:repo|org|user|owner):\S*/gi, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
+/** GitHub search for this repository's issues in one state, with the filters. */
+export function searchQuery(owner: string, repo: string, f: RepoIssueQuery): string {
+	const parts = [`repo:${owner}/${repo}`, 'is:issue', `is:${f.state}`];
+	if (f.label) parts.push(`label:"${f.label.replace(/"/g, '')}"`);
+	if (f.assignee) parts.push(f.assignee === '-' ? 'no:assignee' : `assignee:${f.assignee}`);
+	const text = f.q ? searchText(f.q) : '';
+	if (text) parts.push(text);
+	return parts.join(' ');
+}
+
+const searchPath = (q: string, perPage: number, page: number) => `/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`;
+
+/** GitHub's search refuses a search it cannot run (a repository it cannot see, a broken qualifier) with 422. */
+async function ghSearch(env: Env, session: Session | null, path: string): Promise<GhSearch> {
+	try {
+		return await ghGet<GhSearch>(env, session, path);
+	} catch (e) {
+		if (e instanceof GitHubError && e.status === 422) throw new HttpError(400, 'invalid', "GitHub's search did not accept this search. Try other words.");
+		throw e;
 	}
-	return { board: { repo: info, issues, truncated, fetchedAt: new Date().toISOString() }, permission: session ? permissionOf(r.permissions) : 'none' };
+}
+
+/** One page of open or closed issues (newest update first) with the filters, and the real total on the first page. */
+async function readList(env: Env, session: Session | null, owner: string, repo: string, f: RepoIssueQuery): Promise<RepoIssuePage> {
+	const issue = (i: GhIssue) => !i.pull_request;
+	// Search results name their repository: anything else is dropped (the issue list follows a renamed repository).
+	const here = (i: GhIssue) => issue(i) && !!i.repository_url?.toLowerCase().endsWith(`/repos/${owner}/${repo}`.toLowerCase());
+
+	// `#12`: that one issue, in whichever list matches its state.
+	const n = issueNumberQuery(f.q);
+	if (n != null) {
+		if (f.page > 1) return { issues: [], total: null, nextPage: null, capped: false };
+		const one = await ghGet<GhIssue>(env, session, `/repos/${owner}/${repo}/issues/${n}`).catch((e) => {
+			if (e instanceof HttpError && e.status === 404) return null;
+			throw e;
+		});
+		const issues = one && issue(one) && one.state === f.state ? [toRepoIssue(one)] : [];
+		return { issues, total: issues.length, nextPage: null, capped: false };
+	}
+
+	// A filter: GitHub's search (issues only, results and total in one answer; it stops at 1,000 results).
+	if ((f.q && searchText(f.q)) || f.label || f.assignee) {
+		const lastPage = REPO_SEARCH_MAX / REPO_PAGE_SIZE;
+		if (f.page > lastPage) return { issues: [], total: null, nextPage: null, capped: true };
+		const res = await ghSearch(env, session, searchPath(searchQuery(owner, repo, f), REPO_PAGE_SIZE, f.page));
+		const reach = Math.min(res.total_count, REPO_SEARCH_MAX);
+		const nextPage = f.page * REPO_PAGE_SIZE < reach && res.items.length === REPO_PAGE_SIZE ? f.page + 1 : null;
+		return { issues: res.items.filter(here).map(toRepoIssue), total: res.total_count, nextPage, capped: nextPage == null && res.total_count > REPO_SEARCH_MAX };
+	}
+
+	// No filter: the issue list (no depth limit), with the total from a one-result search on the first page.
+	const qs = new URLSearchParams({ state: f.state, sort: 'updated', direction: 'desc', per_page: String(REPO_PAGE_SIZE), page: String(f.page) });
+	const total =
+		f.page === 1
+			? ghSearch(env, session, searchPath(searchQuery(owner, repo, { state: f.state, page: 1 }), 1, 1)).then(
+					(r) => r.total_count,
+					() => null // the total is extra: a busy search (30 a minute) must not stop the board
+				)
+			: Promise.resolve(null);
+	const [raw, count] = await Promise.all([ghGet<GhIssue[]>(env, session, `/repos/${owner}/${repo}/issues?${qs}`), total]);
+	// The issue list has pull requests too: the board shows issues only.
+	return { issues: raw.filter(issue).map(toRepoIssue), total: count, nextPage: raw.length === REPO_PAGE_SIZE ? f.page + 1 : null, capped: false };
 }
 
 /** A space of this app that holds the repository (shown to signed-in people as "Open the space"). */
@@ -216,6 +292,13 @@ async function spaceFor(env: Env, fullName: string): Promise<{ key: string } | n
 		.first<{ key: string }>();
 	return row ? { key: row.key } : null;
 }
+
+implement('GET /gh/:owner/:repo/issues', async (c, { params, query, session }) => {
+	const s = session ?? null;
+	if (s) return readList(c.env, s, params.owner, params.repo, query);
+	const key = cacheKey('list', params.owner, params.repo, query.state, query.page, query.q ?? '', query.label ?? '', query.assignee ?? '');
+	return cachedPublic(c, key, () => readList(c.env, null, params.owner, params.repo, query));
+});
 
 implement('GET /gh/:owner/:repo', async (c, { params, session }) => {
 	const s = session ?? null;

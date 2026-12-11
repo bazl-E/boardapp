@@ -86,7 +86,8 @@ goes far beyond that. Details: [the help desk](https://boardapp.alcovetasks.com/
 
 **Just looking?** Change `github.com` to `boardapp.alcovetasks.com` in any repository's address and its issues open as
 a board, with no setup: try [boardapp.alcovetasks.com/microsoft/vscode](https://boardapp.alcovetasks.com/microsoft/vscode).
-Public repositories open without signing in; sign in with GitHub to move cards, comment and open issues.
+Public repositories open without signing in; sign in with GitHub to move cards, comment and open issues. Any size
+works: issues load 100 at a time with the real totals, and search and filters run on GitHub, so they reach every issue.
 
 More help: [help desk](https://boardapp.alcovetasks.com/help/), [AI assistants (MCP)](https://boardapp.alcovetasks.com/help/mcp),
 [privacy and security](https://boardapp.alcovetasks.com/help/security).

@@ -1,6 +1,7 @@
 // Repository boards (/gh/owner/repo): any GitHub repository's issues as a board. The website forwards
 // boardapp.example.com/owner/repo here. Mock repositories (app/src/lib/repo/mock.ts): acme/app (public, in the APP
-// space, you are admin), octo/hello (public, read-only for you), acme/web (private), acme/quiet (issues off).
+// space, you are admin), octo/hello (public, read-only for you), acme/web (private), acme/quiet (issues off),
+// acme/big (230 open and 120 closed issues, pages of 100).
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 
@@ -107,7 +108,7 @@ test('RB-6 read access: comment and open issues, but no moving', async ({ page }
 
 test('RB-7 search, label and assignee filters; a repository with issues off says so', async ({ page }) => {
 	await page.goto('/gh/acme/app');
-	await page.getByPlaceholder('Search title or #number').fill('#14');
+	await page.getByPlaceholder('Search all issues or #number').fill('#14');
 	await expect(page.locator('[data-issue]')).toHaveCount(1);
 	await page.getByRole('button', { name: 'Clear filters' }).click();
 	await page.getByLabel('Label').selectOption('documentation');
@@ -118,4 +119,41 @@ test('RB-7 search, label and assignee filters; a repository with issues off says
 
 	await page.goto('/gh/acme/quiet');
 	await expect(page.getByRole('heading', { name: 'Issues are turned off for this repository' })).toBeVisible();
+});
+
+test('RB-8 a big repository: real totals, Load more page by page, and search and filters reach unloaded issues', async ({ page }) => {
+	await page.goto('/gh/acme/big');
+	const count = page.getByTestId('repo-count');
+	const open = page.locator('[data-col="todo"] [data-issue], [data-col="inprogress"] [data-issue]');
+	await expect(count).toHaveText('Showing 100 of 230 open and 100 of 120 closed issues');
+	await expect(open).toHaveCount(100);
+	// #7 is old: not on the first page, but GitHub's search finds it.
+	await expect(card(page, 7)).toHaveCount(0);
+	await page.getByPlaceholder('Search all issues or #number').fill('huge file');
+	await expect(count).toHaveText('Showing 1 of 1 open and 0 of 0 closed issues that match');
+	await expect(card(page, 7)).toBeVisible();
+	await page.getByRole('button', { name: 'Clear filters' }).click();
+	await expect(count).toHaveText('Showing 100 of 230 open and 100 of 120 closed issues');
+
+	// A label filter asks GitHub for every match, not only the loaded ones.
+	await page.getByLabel('Label').selectOption('good first issue');
+	await expect(count).toHaveText('Showing 32 of 32 open and 18 of 18 closed issues that match');
+	await expect(page.getByRole('button', { name: /^Load more/ })).toHaveCount(0);
+	await page.getByLabel('Label').selectOption('');
+
+	// Load more: one page at a time, in To do and In progress (open) and Done (closed).
+	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
+	await expect(count).toHaveText('Showing 200 of 230 open and 100 of 120 closed issues');
+	await column(page, 'In progress').getByRole('button', { name: 'Load more open issues' }).click();
+	await expect(count).toHaveText('Showing 230 of 230 open and 100 of 120 closed issues');
+	await expect(page.getByRole('button', { name: 'Load more open issues' })).toHaveCount(0);
+	await expect(card(page, 7)).toBeVisible();
+	await column(page, 'Done').getByRole('button', { name: 'Load more closed issues' }).click();
+	await expect(count).toHaveText('Showing 230 of 230 open and 120 of 120 closed issues');
+	await expect(page.getByRole('button', { name: /^Load more/ })).toHaveCount(0);
+
+	// Closing a card moves one from the open total to the closed total.
+	await card(page, 1).dragTo(column(page, 'Done'));
+	await expect(page.getByText('#1 moved to Done: closed.')).toBeVisible();
+	await expect(count).toHaveText('Showing 229 of 229 open and 121 of 121 closed issues');
 });

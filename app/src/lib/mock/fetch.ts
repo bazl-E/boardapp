@@ -11,7 +11,7 @@ const compiled = Object.keys(routes).map((key) => {
 });
 
 /** Routes that answer signed out, as on the Worker (routes.ts PUBLIC_ROUTES): repository boards. */
-const PUBLIC = new Set(['GET /gh/:owner/:repo', 'GET /gh/:owner/:repo/issues/:n']);
+const PUBLIC = new Set(['GET /gh/:owner/:repo', 'GET /gh/:owner/:repo/issues', 'GET /gh/:owner/:repo/issues/:n']);
 
 const json = (status: number, data: unknown) =>
 	new Response(data === null ? null : JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });

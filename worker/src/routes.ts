@@ -49,6 +49,7 @@ export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
 	'POST /email/unsubscribe',
 	// Repository boards read public repositories signed out (handlers/repo-board.ts); signed in, the session is used.
 	'GET /gh/:owner/:repo',
+	'GET /gh/:owner/:repo/issues',
 	'GET /gh/:owner/:repo/issues/:n'
 ]);
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */

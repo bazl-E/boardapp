@@ -242,6 +242,7 @@ export const NOT_TOOLS: Partial<Record<RouteKey, string>> = {
 	'DELETE /dev/mail': 'Development mailbox, local only.',
 	// Repository boards (/gh/owner/repo): a browser view of any repository's issues, outside spaces.
 	'GET /gh/:owner/:repo': "Browser view of any repository's issues outside a space; assistants work in spaces, and plain issues are GitHub's own tools' job.",
+	'GET /gh/:owner/:repo/issues': "Pages of any repository's issues for the repository board view; inside a space, search_items and list_items read issues.",
 	'GET /gh/:owner/:repo/issues/:n': 'Reads one issue for the repository board view; inside a space, get_item reads issues.',
 	'POST /gh/:owner/:repo/issues': 'Opens an issue from the repository board view; inside a space, create_item does this.',
 	'PATCH /gh/:owner/:repo/issues/:n': 'Card moves on the repository board view (close, reopen, assign); inside a space, the item tools do this.',

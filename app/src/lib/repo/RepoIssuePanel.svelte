@@ -16,14 +16,13 @@
 		closedNotPlanned,
 		repoColumn,
 		repoMove,
-		type RepoBoard,
 		type RepoColumn,
 		type RepoIssue,
 		type RepoIssueDetail,
 		type RepoIssueWrite,
 		type RepoViewer
 	} from '@boardapp/shared/repoBoard';
-	import { boardKey, canMove, issueKey, repoSignIn, shortDate } from './board';
+	import { canMove, issueKey, patchIssues, repoSignIn, shortDate } from './board';
 	import { CircleCheck, CircleDot, CircleSlash, ExternalLink, GitPullRequest, LogIn, X } from '@lucide/svelte';
 
 	let {
@@ -85,7 +84,7 @@
 			const c = await api('POST /gh/:owner/:repo/issues/:n/comments', { params: { owner, repo, n }, body: { body } });
 			qc.setQueryData<RepoIssueDetail>(issueKey(owner, repo, n), (old) => (old ? { ...old, comments: old.comments + 1, commentList: [...old.commentList, c] } : old));
 			// The card's comment count too.
-			qc.setQueryData<RepoBoard>(boardKey(owner, repo), (old) => (old ? { ...old, issues: old.issues.map((i) => (i.number === n ? { ...i, comments: i.comments + 1 } : i)) } : old));
+			patchIssues(qc, owner, repo, (i) => (i.number === n ? { ...i, comments: i.comments + 1 } : i));
 			comment = '';
 		} catch (err) {
 			toastError(err, 'Comment not sent');

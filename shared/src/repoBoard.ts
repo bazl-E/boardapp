@@ -13,6 +13,10 @@ import { Label, User } from './domain';
  *   change follows their permission on the repository: write access moves cards (close, reopen, assign); anyone
  *   signed in can open issues and comment, as on github.com.
  *
+ * Issues load a page at a time (open and closed separately, newest update first) with GitHub's real totals, so a
+ * repository of any size works: a request never reads more than one page. Search, label and assignee filters run on
+ * GitHub, so they find matches among all the issues, not only the loaded ones.
+ *
  * A plain repository has no status field, so the column comes from the issue itself:
  * - Done: closed. Closed as not planned or as a duplicate is hidden unless "Show not planned" is on.
  * - In progress: open and assigned, or with a progress label (in progress, doing, wip, in review...).
@@ -27,13 +31,12 @@ export function validRepoPath(owner: string, repo: string): boolean {
 }
 
 /**
- * At most this many open issues and pull requests are read for a board (GitHub pages of 100, newest updates first).
- * A page of GitHub's issue list is about 600 KB of JSON; two pages keep a board well inside the free plan's 10 ms of
- * CPU per request.
+ * Issues per page (GitHub's largest page). A page of GitHub's issue list is about 600 KB of JSON: one page per request
+ * keeps a board well inside the free plan's 10 ms of CPU and 50 GitHub requests per request.
  */
-export const REPO_BOARD_MAX_OPEN = 200;
-/** Recently closed issues read for the Done column. */
-export const REPO_BOARD_MAX_CLOSED = 50;
+export const REPO_PAGE_SIZE = 100;
+/** GitHub's search returns at most this many results for one search (the total is still exact). */
+export const REPO_SEARCH_MAX = 1000;
 /** Comments shown on an issue (the rest are a link to GitHub). */
 export const REPO_ISSUE_MAX_COMMENTS = 50;
 
@@ -108,13 +111,46 @@ export type RepoViewer = z.infer<typeof RepoViewer>;
 
 export const RepoBoard = z.object({
 	repo: RepoInfo,
-	issues: z.array(RepoIssue),
-	/** More open issues than the board reads: the most recently updated are shown. */
-	truncated: z.boolean(),
+	/** The repository's label names (its first 100), for the Label filter. */
+	labels: z.array(z.string()),
 	viewer: RepoViewer,
 	fetchedAt: z.string()
 });
 export type RepoBoard = z.infer<typeof RepoBoard>;
+
+export const RepoIssueState = z.enum(['open', 'closed']);
+export type RepoIssueState = z.infer<typeof RepoIssueState>;
+
+/** Filters that run on GitHub. `q` is GitHub search text, or `#12` for one issue; `assignee` is a login or '-' for nobody. */
+export const RepoIssueFilter = z.object({
+	q: z.string().trim().min(1).max(200).optional(),
+	label: z.string().min(1).max(50).optional(),
+	assignee: z.union([z.literal('-'), z.string().regex(OWNER_RE)]).optional()
+});
+export type RepoIssueFilter = z.infer<typeof RepoIssueFilter>;
+
+export const RepoIssueQuery = RepoIssueFilter.extend({
+	state: RepoIssueState,
+	page: z.coerce.number().int().min(1).max(100_000)
+});
+export type RepoIssueQuery = z.infer<typeof RepoIssueQuery>;
+
+/** One page of a repository's open or closed issues. */
+export const RepoIssuePage = z.object({
+	issues: z.array(RepoIssue),
+	/** Every issue in this state that matches, on GitHub (first page only; null when GitHub's search did not answer). */
+	total: z.number().int().nullable(),
+	nextPage: z.number().int().nullable(),
+	/** GitHub's search stopped at REPO_SEARCH_MAX results: the rest need a narrower search. */
+	capped: z.boolean()
+});
+export type RepoIssuePage = z.infer<typeof RepoIssuePage>;
+
+/** `#12` or `12`: one issue by its number. */
+export function issueNumberQuery(q: string | undefined): number | null {
+	const m = /^#?(\d{1,8})$/.exec((q ?? '').trim());
+	return m ? Number(m[1]) : null;
+}
 
 /** A change to one issue: only the parts sent change (assignees and labels replace the whole set). */
 export const RepoIssueWrite = z
@@ -201,8 +237,10 @@ const OwnerRepo = z.object({ owner: z.string().regex(OWNER_RE), repo: z.string()
 const OwnerRepoN = OwnerRepo.extend({ n: z.coerce.number().int().positive().max(10_000_000) });
 
 export const repoBoardRouteShapes = {
-	/** Public: a repository's issues as a board (signed out: public repositories only). */
+	/** Public: a repository for its board: details, labels and what the viewer may do (signed out: public only). */
 	'GET /gh/:owner/:repo': r({ params: OwnerRepo, response: RepoBoard }),
+	/** Public: one page of open or closed issues, newest update first, filtered on GitHub. */
+	'GET /gh/:owner/:repo/issues': r({ params: OwnerRepo, query: RepoIssueQuery, response: RepoIssuePage }),
 	/** Public: one issue (or pull request) with its first comments. */
 	'GET /gh/:owner/:repo/issues/:n': r({ params: OwnerRepoN, response: RepoIssueDetail }),
 	'POST /gh/:owner/:repo/issues': r({

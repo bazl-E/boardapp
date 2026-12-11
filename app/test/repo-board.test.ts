@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { RepoIssue } from '@boardapp/shared/repoBoard';
-import { canMove, columns, filterIssues, issueFromRest, NO_FILTER } from '../src/lib/repo/board';
+import type { RepoIssue, RepoIssuePage } from '@boardapp/shared/repoBoard';
+import { canMove, columns, filterIssues, issueFromRest, listCounts, mergePages, NO_FILTER, type IssuePages } from '../src/lib/repo/board';
 
 const issue = (number: number, extra: Partial<RepoIssue> = {}): RepoIssue => ({
 	number,
@@ -58,5 +58,30 @@ describe('repository board helpers', () => {
 		expect(c.todo.map((i) => i.number)).toEqual([3, 1]);
 		expect(c.inprogress.map((i) => i.number)).toEqual([2]);
 		expect(c.done.map((i) => i.number)).toEqual([5, 4]);
+	});
+
+	const pages = (...ps: Partial<RepoIssuePage>[]): IssuePages => ({
+		pages: ps.map((p) => ({ issues: [], total: null, nextPage: null, capped: false, ...p })),
+		pageParams: ps.map((_, k) => k + 1)
+	});
+
+	it('merging pages: one card per issue, the newest copy wins (moved between reads)', () => {
+		const open = pages({ issues: [issue(1), issue(2)] }, { issues: [issue(3)] });
+		const closed = pages({ issues: [issue(2, { state: 'CLOSED', updatedAt: '2026-12-09T00:00:00Z' })] });
+		const all = mergePages(open, closed);
+		expect(all.map((i) => i.number).sort()).toEqual([1, 2, 3]);
+		expect(all.find((i) => i.number === 2)!.state).toBe('CLOSED');
+		expect(mergePages(undefined, undefined)).toEqual([]);
+	});
+
+	it('counts: loaded and GitHub totals per state; a change made here moves one between the totals', () => {
+		const open = pages({ issues: [issue(1), issue(2)], total: 18593 });
+		const closed = pages({ issues: [issue(9, { state: 'CLOSED' })], total: 242374 });
+		expect(listCounts(open, closed)).toEqual({ open: { loaded: 2, total: 18593 }, closed: { loaded: 1, total: 242374 } });
+		// #2 closed on this page: the open list still holds the copy, now closed.
+		const moved = pages({ issues: [issue(1), issue(2, { state: 'CLOSED' })], total: 18593 });
+		expect(listCounts(moved, closed)).toEqual({ open: { loaded: 1, total: 18592 }, closed: { loaded: 2, total: 242375 } });
+		// No total from GitHub's search: loaded only.
+		expect(listCounts(pages({ issues: [issue(1)] }), undefined)).toEqual({ open: { loaded: 1, total: null }, closed: { loaded: 0, total: null } });
 	});
 });
