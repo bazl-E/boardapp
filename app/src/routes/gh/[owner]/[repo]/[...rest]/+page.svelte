@@ -87,7 +87,6 @@
 		Ellipsis,
 		ExternalLink,
 		Eye,
-		Info,
 		ListFilter,
 		Lock,
 		LogIn,
@@ -436,6 +435,12 @@
 	/>
 {/snippet}
 
+{#snippet access(label: string, text: string)}
+	<span class="flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-xs text-muted" title={text} data-testid="repo-access">
+		<Eye size={12} aria-hidden="true" />{label}<span class="sr-only">: {text}</span>
+	</span>
+{/snippet}
+
 {#snippet more(c: RepoColumn)}
 	{#if hasMore(c)}
 		<li class="pt-1">
@@ -517,32 +522,24 @@
 				</nav>
 			</header>
 
-			{#if !viewer?.signedIn}
-				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-info-subtle px-4 py-1.5 text-sm text-info-text" role="status" data-testid="repo-banner">
-					<Eye size={14} class="shrink-0" /><span class="min-w-0 flex-1">You are viewing this board read-only. Sign in with GitHub to move cards, comment and open issues.</span>
-					<a class="btn btn-primary btn-sm" href={repoSignIn(page.url.pathname)} data-sveltekit-reload>Sign in with GitHub</a>
-				</div>
-			{:else if viewer.space}
-				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-info-subtle px-4 py-1.5 text-sm text-info-text" role="status" data-testid="repo-banner">
-					<Info size={14} class="shrink-0" /><span class="min-w-0 flex-1">This repository is in the {viewer.space.key} space, with sprints, custom fields and reports.</span>
-					<a class="btn btn-secondary btn-sm" href={`/s/${viewer.space.key}/board`}>Open the space</a>
-				</div>
-			{:else if !movable}
-				<div class="flex items-center gap-2 border-b border-line bg-info-subtle px-4 py-1.5 text-sm text-info-text" role="status" data-testid="repo-banner">
-					<Eye size={14} class="shrink-0" /> You can comment and open issues. Moving cards needs write access to this repository.
-				</div>
-			{/if}
-
 			<div class="flex min-h-0 flex-1 flex-col px-4 pt-3 max-sm:px-2 {full ? 'board-full' : ''}" data-testid="repo-root">
 				<div class="flex flex-wrap items-start justify-between gap-2">
 					<div class="min-w-0">
 						<nav class="text-sm text-muted" aria-label="Breadcrumb">
 							<a href={`https://github.com/${b.repo.owner}`} target="_blank" rel="noopener noreferrer" class="hover:underline">{b.repo.owner}</a> / <span>{b.repo.name}</span>
 						</nav>
-						<h1 class="truncate text-xl">{b.repo.name} {tab === 'list' ? 'issues' : 'board'}</h1>
-						{#if b.repo.description}<p class="max-w-3xl truncate text-sm text-muted" title={b.repo.description}>{b.repo.description}</p>{/if}
+						<h1 class="truncate text-xl" title={b.repo.description ?? undefined}>{b.repo.name} {tab === 'list' ? 'issues' : 'board'}</h1>
 					</div>
+					<!-- What the viewer may do sits here, small, instead of a strip across the page: the board starts where a space's does. -->
 					<div class="flex flex-wrap items-center gap-2">
+						{#if !viewer?.signedIn}
+							{@render access('Read only', 'You are viewing this board read-only. Sign in with GitHub to move cards, comment and open issues.')}
+							<a class="btn btn-secondary" href={repoSignIn(page.url.pathname)} data-sveltekit-reload><LogIn size={16} /> Sign in</a>
+						{:else if viewer.space}
+							<a class="btn btn-subtle" href={`/s/${viewer.space.key}/board`} title={`This repository is in the ${viewer.space.key} space, with sprints, custom fields and reports.`}><Columns3 size={16} /> Open the {viewer.space.key} space</a>
+						{:else if !movable}
+							{@render access('Read access', 'You can comment and open issues. Moving cards needs write access to this repository.')}
+						{/if}
 						<button class="icon-btn size-8" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen (Esc)' : 'Full screen'} aria-pressed={full} onclick={() => setFull(!full)}>
 							{#if full}<Minimize2 size={16} />{:else}<Maximize2 size={16} />{/if}
 						</button>

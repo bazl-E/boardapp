@@ -19,7 +19,7 @@ async function pick(page: Page, name: string) {
 test('RB-1 a repository opens as a board with To do, In progress and Done, and a card opens beside it', async ({ page }) => {
 	await page.goto('/gh/acme/app');
 	await expect(page.getByRole('heading', { level: 1 })).toContainText('app');
-	await expect(page.getByText('This repository is in the APP space')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Open the APP space' })).toBeVisible();
 	await expect(column(page, 'To do').locator('[data-issue]')).toHaveCount(3);
 	await expect(column(page, 'In progress').locator('[data-issue]')).toHaveCount(3);
 	// Closed as not planned (#18) stays hidden until the Status filter asks for it.
@@ -75,7 +75,8 @@ test('RB-4 signed out: read-only, with sign-in where a change would be', async (
 	await signOut(page);
 	await page.goto('/gh/acme/app/issues/11');
 	await expect(page.getByRole('link', { name: /Sign in/ }).first()).toBeVisible();
-	await expect(page.getByText('You are viewing this board read-only.')).toBeVisible();
+	await expect(page.getByTestId('repo-access')).toHaveText(/^Read only/);
+	await expect(page.getByTestId('repo-access')).toHaveAttribute('title', /Sign in with GitHub to move cards/);
 	const panel = page.getByTestId('repo-issue-panel');
 	await expect(panel.getByRole('heading', { name: 'Sign-in redirect loses the page you were on' })).toBeVisible();
 	await expect(panel.getByRole('link', { name: 'Sign in with GitHub to comment' })).toBeVisible();
@@ -101,7 +102,8 @@ test('RB-5 signed out, a private repository says so and offers sign-in', async (
 
 test('RB-6 read access: comment and open issues, but no moving', async ({ page }) => {
 	await page.goto('/gh/octo/hello/issues/1');
-	await expect(page.getByText('Moving cards needs write access to this repository.')).toBeVisible();
+	await expect(page.getByTestId('repo-access')).toHaveText(/^Read access/);
+	await expect(page.getByTestId('repo-access')).toHaveAttribute('title', /Moving cards needs write access to this repository/);
 	const panel = page.getByTestId('repo-issue-panel');
 	await expect(panel.getByLabel('Column')).toHaveCount(0);
 	await panel.getByLabel('Comment').fill('Works on **Node 24** here');
@@ -210,4 +212,18 @@ test('RB-9 laid out like a space board: Group lanes, View fields, the List tab, 
 	await page.getByTestId('repo-list').getByRole('link', { name: 'Export invoices as CSV' }).click();
 	await expect(page).toHaveURL(/\/gh\/acme\/app\/issues\/14\?view=list$/);
 	await expect(page.getByTestId('repo-issue-panel').getByRole('heading', { name: 'Export invoices as CSV' })).toBeVisible();
+});
+
+test('RB-10 the columns start where a space board\'s do: no strip across the page, the description is the title\'s tooltip', async ({ page }) => {
+	await page.goto('/gh/octo/hello');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('title', 'A small public library.');
+	await expect(page.getByText('A small public library.')).toHaveCount(0);
+	const repoTitle = await page.getByRole('heading', { level: 1 }).boundingBox();
+	const repoCol = await column(page, 'To do').boundingBox();
+	await page.goto('/s/APP/board');
+	const spaceTitle = await page.getByRole('heading', { level: 1 }).boundingBox();
+	const spaceCol = await page.locator('[data-drop-key="0:0"]').boundingBox();
+	// Same header and title; the space's columns sit lower only by its sprint goal line.
+	expect(Math.abs(repoTitle!.y - spaceTitle!.y)).toBeLessThan(2);
+	expect(repoCol!.y).toBeLessThanOrEqual(spaceCol!.y + 1);
 });
