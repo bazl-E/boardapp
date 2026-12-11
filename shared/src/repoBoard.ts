@@ -154,6 +154,13 @@ export const RepoIssueQuery = RepoIssueFilter.extend({
 });
 export type RepoIssueQuery = z.infer<typeof RepoIssueQuery>;
 
+/**
+ * How many of a list's `total` fall in each column (first page only): the open list splits into To do and In progress,
+ * the closed list into Done and closed as not planned (or as a duplicate).
+ */
+export const RepoBuckets = z.object({ todo: z.number().int(), inprogress: z.number().int(), done: z.number().int(), notplanned: z.number().int() }).partial();
+export type RepoBuckets = z.infer<typeof RepoBuckets>;
+
 /** One page of a repository's open or closed issues. */
 export const RepoIssuePage = z.object({
 	issues: z.array(RepoIssue),
@@ -161,7 +168,9 @@ export const RepoIssuePage = z.object({
 	total: z.number().int().nullable(),
 	nextPage: z.number().int().nullable(),
 	/** GitHub's search stopped at REPO_SEARCH_MAX results: the rest need a narrower search. */
-	capped: z.boolean()
+	capped: z.boolean(),
+	/** The total per column (first page only; null when GitHub's search did not say). */
+	buckets: RepoBuckets.nullable()
 });
 export type RepoIssuePage = z.infer<typeof RepoIssuePage>;
 

@@ -64,6 +64,60 @@ export function listCounts(open: IssuePages | undefined, closed: IssuePages | un
 	return { open: count(open, 'OPEN', reopenedHere - closedHere), closed: count(closed, 'CLOSED', closedHere - reopenedHere) };
 }
 
+/** Each loaded issue's column as GitHub last said (set when a page arrives): moves made here differ from it. */
+export type Origins = Map<number, RepoBucket>;
+export function recordOrigins(origins: Origins, page: RepoIssuePage): void {
+	for (const i of page.issues) origins.set(i.number, bucketOf(i));
+}
+
+/*
+ * Kept for the life of the tab, like the query cache that holds the pages: the board page can be mounted again (the
+ * signed-in shell replacing the visitor's, say) and show cached pages without reading them again, and its own state
+ * would forget what GitHub said.
+ */
+const ORIGINS = new Map<string, Origins>();
+/** What GitHub last said about each loaded issue of one repository. */
+export function originsOf(owner: string, repo: string): Origins {
+	const k = `${owner}/${repo}`.toLowerCase();
+	let m = ORIGINS.get(k);
+	if (!m) ORIGINS.set(k, (m = new Map()));
+	return m;
+}
+/** Per list (its query key): how many loaded cards had left it, closed or reopened here, when its last page was read. */
+export const leftAt = new Map<string, number>();
+
+/**
+ * GitHub's total per column for the headers: the first pages' totals, moved by the changes made on this page since
+ * (a card now in another column than GitHub said moves one; an issue opened here adds one). Null where GitHub did
+ * not say.
+ */
+export function bucketTotals(open: IssuePages | undefined, closed: IssuePages | undefined, issues: RepoIssue[], origins: Origins): Record<RepoBucket, number | null> {
+	const o = open?.pages[0]?.buckets;
+	const c = closed?.pages[0]?.buckets;
+	const t: Record<RepoBucket, number | null> = { todo: o?.todo ?? null, inprogress: o?.inprogress ?? null, done: c?.done ?? null, notplanned: c?.notplanned ?? null };
+	for (const i of issues) {
+		const now = bucketOf(i);
+		const was = origins.get(i.number);
+		if (was === now) continue;
+		if (was !== undefined && t[was] != null) t[was] = Math.max(0, t[was]! - 1);
+		if (t[now] != null) t[now]! += 1;
+	}
+	return t;
+}
+
+/** A column's total under the Status filter: Done holds the done issues and, when shown, those closed as not planned. */
+export function columnTotal(c: RepoColumn, t: Record<RepoBucket, number | null>, statuses: RepoBucket[]): number | null {
+	const shown = (b: RepoBucket) => (statuses.length ? statuses.includes(b) : b !== 'notplanned');
+	let sum = 0;
+	for (const b of (c === 'done' ? ['done', 'notplanned'] : [c]) as RepoBucket[]) {
+		if (!shown(b)) continue;
+		const n = t[b];
+		if (n == null) return null;
+		sum += n;
+	}
+	return sum;
+}
+
 /** Sign in and come back to this page (mock mode signs in locally, on the same page). */
 export function repoSignIn(path: string): string {
 	return MOCK ? `${path.split('?')[0]}?mock=1&signin=1` : signInUrl(path);

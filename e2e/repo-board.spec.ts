@@ -227,3 +227,33 @@ test('RB-10 the columns start where a space board\'s do: no strip across the pag
 	expect(Math.abs(repoTitle!.y - spaceTitle!.y)).toBeLessThan(2);
 	expect(repoCol!.y).toBeLessThanOrEqual(spaceCol!.y + 1);
 });
+
+test('RB-11 column headers show GitHub\'s full count per column, and follow a move', async ({ page }) => {
+	await page.goto('/gh/acme/big');
+	const head = (name: string) => column(page, name).locator('[data-col-count]');
+	// acme/big: #1 to #230 open (every 4th assigned, so In progress), #231 to #350 closed; pages of 100.
+	await expect(head('To do')).toHaveText('75 of 173');
+	await expect(head('In progress')).toHaveText('25 of 57');
+	await expect(head('Done')).toHaveText('100 of 120');
+	await expect(page.getByRole('region', { name: 'To do, 75 issues of 173' })).toBeVisible();
+
+	await card(page, 230).dragTo(column(page, 'Done'));
+	await expect(page.getByText('#230 moved to Done: closed.')).toBeVisible();
+	await expect(head('To do')).toHaveText('74 of 172');
+	await expect(head('Done')).toHaveText('101 of 121');
+
+	// Away to a space and back: the board mounts again on cached pages, and the totals stay right.
+	await page.getByTestId('repo-sidebar').getByRole('link', { name: 'App platform' }).click();
+	await expect(page).toHaveURL(/\/s\/APP/);
+	await page.goBack();
+	await expect(head('To do')).toHaveText('74 of 172');
+	await expect(head('In progress')).toHaveText('25 of 57');
+	await expect(head('Done')).toHaveText('101 of 121');
+
+	// Once every card of a column is loaded, the header is just the number.
+	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
+	await expect(head('In progress')).toHaveText('50 of 57');
+	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
+	await expect(head('In progress')).toHaveText('57');
+	await expect(head('To do')).toHaveText('172');
+});

@@ -32,6 +32,8 @@
 	import {
 		boardKey,
 		bucketOf,
+		bucketTotals,
+		columnTotal,
 		BUCKETS,
 		canMove,
 		columns,
@@ -43,13 +45,16 @@
 		LANE_MODES,
 		listCounts,
 		listKey,
+		leftAt,
 		listsFor,
 		loadRepoView,
 		mergePages,
 		NO_FILTER,
+		originsOf,
 		patchIssues,
 		rankAuthors,
 		rankPeople,
+		recordOrigins,
 		REPO_CARD_FIELDS,
 		repoLanes,
 		repoSignIn,
@@ -149,16 +154,36 @@
 	const listOf = (state: RepoIssueState) =>
 		createInfiniteQuery<RepoIssuePage, Error, IssuePages, ReturnType<typeof listKey>, number>(() => ({
 			queryKey: listKey(owner, repo, state, serverFilter),
-			queryFn: ({ pageParam }) =>
-				api('GET /gh/:owner/:repo/issues', {
-					params: { owner, repo },
-					query: {
-						state,
-						page: pageParam,
-						q: serverFilter.q,
-						...Object.fromEntries((['assignees', 'labels', 'milestones', 'authors'] as const).filter((k) => serverFilter[k]).map((k) => [k, JSON.stringify(serverFilter[k])]))
+			queryFn: async ({ pageParam, queryKey }) => {
+				const [o, r, f] = [owner, repo, serverFilter];
+				const read = (p: number) =>
+					api('GET /gh/:owner/:repo/issues', {
+						params: { owner: o, repo: r },
+						query: {
+							state,
+							page: p,
+							q: f.q,
+							...Object.fromEntries((['assignees', 'labels', 'milestones', 'authors'] as const).filter((k) => f[k]).map((k) => [k, JSON.stringify(f[k])]))
+						}
+					});
+				let res = await read(pageParam);
+				// Cards closed (or reopened) here have left this list on GitHub, so its later issues moved up a place each:
+				// the next page would start past them. Reading the page before again picks them up.
+				const loaded = qc.getQueryData<IssuePages>(queryKey);
+				if (pageParam > 1 && loaded?.pages.length === pageParam - 1) {
+					const want = state === 'open' ? 'OPEN' : 'CLOSED';
+					const left = loaded.pages.flatMap((p) => p.issues).filter((i) => i.state !== want).length;
+					const k = JSON.stringify(queryKey);
+					if (left > (leftAt.get(k) ?? 0)) {
+						const known = new Set(loaded.pages.flatMap((p) => p.issues.map((i) => i.number)));
+						const before = await read(pageParam - 1);
+						res = { ...res, issues: [...before.issues.filter((i) => !known.has(i.number)), ...res.issues] };
 					}
-				}),
+					leftAt.set(k, left);
+				}
+				recordOrigins(originsOf(o, r), res);
+				return res;
+			},
 			initialPageParam: 1,
 			getNextPageParam: (last) => last.nextPage ?? undefined,
 			staleTime: 60_000,
@@ -179,6 +204,16 @@
 
 	const shown = $derived(filterIssues(issues, filter));
 	const cols = $derived(columns(shown));
+	/** GitHub's full count per column (null where it did not say), for the column headers. */
+	const totals = $derived(bucketTotals(openData, closedData, issues, originsOf(owner, repo)));
+	const colTotal = (c: RepoColumn) => {
+		const t = columnTotal(c, totals, filter.statuses);
+		return t != null && t > cols[c].length ? t : null;
+	};
+	/** "13 of 1,698" when GitHub has more than the loaded cards, else the number of cards. */
+	const colCount = (c: RepoColumn) => `${fmt(cols[c].length)}${colTotal(c) != null ? ` of ${fmt(colTotal(c)!)}` : ''}`;
+	/** For screen readers and the column's name: "13 issues of 1,698". */
+	const colAria = (c: RepoColumn) => `${cols[c].length} issues${colTotal(c) != null ? ` of ${fmt(colTotal(c)!)}` : ''}`;
 	const counts = $derived(facetCounts(issues));
 	const people = $derived(rankPeople(issues));
 	const authors = $derived(rankAuthors(issues));
@@ -682,8 +717,8 @@
 								<div class="z-sticky sticky top-0 flex gap-2 bg-canvas pb-1">
 									{#each REPO_COLUMNS as c (c.id)}
 										<div class="{colClass} flex h-9 shrink-0 items-center gap-2 rounded-md bg-sunken px-3 text-muted">
-											<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{c.name}<span class="sr-only">, {cols[c.id].length} issues</span></h2>
-											<span class="text-xs tabular-nums" aria-hidden="true">{cols[c.id].length}</span>
+											<h2 class="truncate text-xs font-semibold tracking-wide uppercase">{c.name}<span class="sr-only">, {colAria(c.id)}</span></h2>
+											<span class="text-xs whitespace-nowrap tabular-nums" aria-hidden="true" data-col-count>{colCount(c.id)}</span>
 										</div>
 									{/each}
 								</div>
@@ -721,7 +756,7 @@
 						<div bind:this={scroller} class="relative flex min-h-0 flex-1 gap-2 overflow-x-auto pb-3 transition-opacity {searching ? 'opacity-60' : ''}" data-testid="repo-board">
 							{#each REPO_COLUMNS as c (c.id)}
 								{#if shutCols.has(c.id)}
-									<section class="flex w-10 shrink-0 flex-col items-center gap-2 rounded-md bg-sunken py-2" aria-label={`${c.name}, collapsed, ${cols[c.id].length} issues`} data-col={c.id} transition:fold={{ axis: 'x', duration: MOTION_MS.slow }}>
+									<section class="flex w-10 shrink-0 flex-col items-center gap-2 rounded-md bg-sunken py-2" aria-label={`${c.name}, collapsed, ${colAria(c.id)}`} data-col={c.id} transition:fold={{ axis: 'x', duration: MOTION_MS.slow }}>
 										<button class="icon-btn size-7" aria-label={`Expand ${c.name}`} aria-expanded="false" onclick={() => toggleCol(c.id)}><ChevronRight size={16} /></button>
 										<span class="text-xs tabular-nums text-muted">{cols[c.id].length}</span>
 										<span class="text-xs font-semibold tracking-wide text-muted uppercase [writing-mode:vertical-rl]">{c.name}</span>
@@ -729,7 +764,7 @@
 								{:else}
 									<section
 										class="group/col {colClass} relative flex min-h-0 flex-col rounded-md bg-sunken {overCol === c.id && dragN != null ? 'col-hover' : ''}"
-										aria-label={`${c.name}, ${cols[c.id].length} issues`}
+										aria-label={`${c.name}, ${colAria(c.id)}`}
 										data-col={c.id}
 										transition:fold={{ axis: 'x', duration: MOTION_MS.slow }}
 										{...dropZone(c.id, c.id)}
@@ -737,7 +772,7 @@
 										<header class="flex h-10 shrink-0 items-center gap-2 rounded-t-md px-3 text-muted">
 											<button class="col-act icon-btn -ml-2 size-6" aria-label={`Collapse ${c.name}`} title="Collapse column" aria-expanded="true" onclick={() => toggleCol(c.id)}><ChevronDown size={14} /></button>
 											<h2 class="min-w-0 truncate text-xs font-semibold tracking-wide uppercase">{c.name}</h2>
-											<span class="text-xs tabular-nums" aria-hidden="true">{cols[c.id].length}</span>
+											<span class="text-xs whitespace-nowrap tabular-nums" aria-hidden="true" data-col-count>{colCount(c.id)}</span>
 										</header>
 										<ul class="flex min-h-16 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2">
 											{#each cols[c.id] as i (i.number)}

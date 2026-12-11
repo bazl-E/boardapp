@@ -47,6 +47,7 @@ function repoOnly(name: string, repo = repoJson(name), labels: unknown[] = [{ na
 /** The issue list for one state, and GitHub's search for the totals. */
 function lists(name: string, open: unknown[], closed: unknown[] = [], totals: Record<string, number> = {}) {
 	return mockGitHub()
+		.on('GET', new RegExp(`^/repos/acme/${name}/labels`), [{ name: 'In Progress' }, { name: 'bug' }])
 		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=open`), open)
 		.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?.*state=closed`), closed)
 		.on('GET', /^\/search\/issues\?/, (c) => ({ total_count: totals[/is%3A(open|closed)/.exec((c as RestCall).path)?.[1] ?? ''] ?? 0, items: [] }));
@@ -149,11 +150,13 @@ describe('repository boards: pages of issues', () => {
 		const name = uniq();
 		const gh = lists(name, [gi(1), gi(2, { assignees: [{ login: 'bob', avatar_url: null }] }), gi(3, { pull_request: {} })], [gi(4, { state: 'closed', state_reason: 'completed' })], { open: 18593, closed: 242374 });
 		const open = await page(`/api/gh/acme/${name}/issues?state=open&page=1`);
-		expect(open).toEqual({ issues: expect.any(Array), total: 18593, nextPage: null, capped: false });
+		// Every match is on this page: the column totals are counted here, without another search.
+		expect(open).toEqual({ issues: expect.any(Array), total: 18593, nextPage: null, capped: false, buckets: { todo: 1, inprogress: 1 } });
 		expect(open.issues.map((i) => [i.number, repoColumn(i)])).toEqual([[1, 'todo'], [2, 'inprogress']]);
 		const closed = await page(`/api/gh/acme/${name}/issues?state=closed&page=1`);
 		expect(closed.total).toBe(242374);
 		expect(closed.issues.map((i) => repoColumn(i))).toEqual(['done']);
+		expect(closed.buckets).toEqual({ done: 1, notplanned: 0 });
 		const paths = (gh.calls as RestCall[]).map((c) => c.path);
 		expect(paths).toContain(`/repos/acme/${name}/issues?state=open&sort=updated&direction=desc&per_page=100&page=1`);
 		const search = decodeURIComponent(paths.find((p) => p.startsWith('/search/issues') && p.includes('open'))!);
@@ -167,7 +170,8 @@ describe('repository boards: pages of issues', () => {
 		const p3 = await page(`/api/gh/acme/${name}/issues?state=open&page=3`);
 		expect(p3).toMatchObject({ total: null, nextPage: 4 });
 		expect((gh.calls as RestCall[]).filter((c) => c.path.includes('page=3')).map((c) => c.path)).toEqual([expect.stringMatching(/^\/repos\/acme\/.*state=open.*&page=3$/)]);
-		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(1);
+		// The total, then the To do total (more than a page of issues); later pages ask neither.
+		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(2);
 	});
 
 	it('a busy GitHub search leaves the total out instead of failing the page', async () => {
@@ -175,7 +179,7 @@ describe('repository boards: pages of issues', () => {
 		mockGitHub()
 			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?`), [gi(1)])
 			.on('GET', /^\/search\/issues/, () => new Response('{"message":"You have exceeded a secondary rate limit"}', { status: 403, headers: { 'retry-after': '60' } }));
-		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).toMatchObject({ total: null, issues: [expect.objectContaining({ number: 1 })] });
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).toMatchObject({ total: null, buckets: null, issues: [expect.objectContaining({ number: 1 })] });
 	});
 
 	it('filters are a GitHub advanced search: issues only, values OR\'ed, the total in the same answer', async () => {
@@ -183,7 +187,7 @@ describe('repository boards: pages of issues', () => {
 		const gh = mockGitHub().on('GET', /^\/search\/issues/, { total_count: 42, items: [gi(7, { repository_url: `https://api.github.com/repos/acme/${name}` })] });
 		const list = (v: string[]) => encodeURIComponent(JSON.stringify(v));
 		const p = await page(`/api/gh/acme/${name}/issues?state=open&page=1&labels=${list(['good first issue', 'a,b'])}&assignees=${list(['-', 'ann'])}&milestones=${list(['v1.2'])}&authors=${list(['bob'])}`);
-		expect(p).toMatchObject({ total: 42, nextPage: null, issues: [expect.objectContaining({ number: 7 })] });
+		expect(p).toMatchObject({ total: 42, nextPage: null, issues: [expect.objectContaining({ number: 7 })], buckets: { todo: 1, inprogress: 0 } });
 		expect(gh.calls).toHaveLength(1);
 		expect(decodeURIComponent((gh.calls[0] as RestCall).path)).toContain(
 			`q=repo:acme/${name} is:issue is:open (no:assignee OR assignee:ann) (label:"good first issue" OR label:"a,b") milestone:"v1.2" author:bob&sort=updated&order=desc&per_page=100&page=1&advanced_search=true`
@@ -203,8 +207,47 @@ describe('repository boards: pages of issues', () => {
 		expect(decodeURIComponent((gh.calls[0] as RestCall).path)).toContain(`q=repo:acme/${name} is:issue is:open crash on start&sort=updated&order=desc&per_page=100&page=1&advanced_search=true`);
 		// Page 10 is the last one GitHub's search gives.
 		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=10&q=crash`)).toMatchObject({ nextPage: null, capped: true });
-		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=11&q=crash`)).toEqual({ issues: [], total: null, nextPage: null, capped: true });
-		expect(gh.calls).toHaveLength(2);
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=11&q=crash`)).toEqual({ issues: [], total: null, nextPage: null, capped: true, buckets: null });
+		// The first page's search, its To do total (after the repository's labels), and page 10.
+		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(3);
+	});
+
+	it('column totals with more than a page: To do is open, nobody assigned, no progress label; Done leaves out not planned', async () => {
+		const name = uniq();
+		const search = (c: unknown) => {
+			const q = decodeURIComponent((c as RestCall).path);
+			const n = q.includes('no:assignee') ? 1698 : q.includes('reason:') ? 56136 : q.includes('is:open') ? 18602 : 242377;
+			return { total_count: n, items: [] };
+		};
+		const gh = mockGitHub()
+			.on('GET', new RegExp(`^/repos/acme/${name}/labels`), [{ name: 'bug' }, { name: 'Status: In Progress' }, { name: 'wip' }])
+			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?`), () => Array.from({ length: 100 }, (_, i) => gi(i + 1)))
+			.on('GET', /^\/search\/issues/, search);
+		expect((await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).buckets).toEqual({ todo: 1698, inprogress: 16904 });
+		expect((await page(`/api/gh/acme/${name}/issues?state=closed&page=1`)).buckets).toEqual({ done: 186241, notplanned: 56136 });
+		const qs = (gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search')).map((c) => decodeURIComponent(c.path).replace(/^.*?q=|&sort.*$/g, ''));
+		expect(qs).toContain(`repo:acme/${name} is:issue is:open no:assignee -label:"Status: In Progress" -label:"wip"`);
+		expect(qs).toContain(`repo:acme/${name} is:issue is:closed (reason:"not planned" OR reason:duplicate)`);
+		// The labels are read once, for the open list only.
+		expect((gh.calls as RestCall[]).filter((c) => c.path.includes('/labels'))).toHaveLength(1);
+	});
+
+	it('column totals follow the filters; a busy search leaves them out but keeps the total', async () => {
+		const name = uniq();
+		const item = (n: number) => gi(n, { repository_url: `https://api.github.com/repos/acme/${name}` });
+		let busy = false;
+		const gh = mockGitHub()
+			.on('GET', new RegExp(`^/repos/acme/${name}/labels`), [])
+			.on('GET', /^\/search\/issues/, (c: unknown) => {
+				const q = decodeURIComponent((c as RestCall).path);
+				if (q.includes('no:assignee') && busy) return new Response('{"message":"You have exceeded a secondary rate limit"}', { status: 403, headers: { 'retry-after': '60' } });
+				return { total_count: q.includes('no:assignee') ? 40 : 300, items: Array.from({ length: 100 }, (_, i) => item(i + 1)) };
+			});
+		const list = encodeURIComponent(JSON.stringify(['bug']));
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1&labels=${list}`)).toMatchObject({ total: 300, buckets: { todo: 40, inprogress: 260 } });
+		expect(decodeURIComponent((gh.calls.at(-1) as RestCall).path)).toContain(`is:open label:"bug" no:assignee&`);
+		busy = true;
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1&labels=${list}&q=crash`)).toMatchObject({ total: 300, buckets: null });
 	});
 
 	it('#12 reads that issue in the list of its state; a pull request or a missing number is nothing', async () => {

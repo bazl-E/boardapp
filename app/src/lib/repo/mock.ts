@@ -1,4 +1,4 @@
-import { issueNumberQuery, REPO_PAGE_SIZE, type RepoBoard, type RepoComment, type RepoInfo, type RepoIssue, type RepoIssueDetail, type RepoIssuePage, type RepoPermission } from '@boardapp/shared/repoBoard';
+import { closedNotPlanned, issueNumberQuery, repoColumn, REPO_PAGE_SIZE, type RepoBoard, type RepoBuckets, type RepoComment, type RepoInfo, type RepoIssue, type RepoIssueDetail, type RepoIssuePage, type RepoPermission } from '@boardapp/shared/repoBoard';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { renderMarkdown } from '../mock/markdown';
 import { ME, USERS } from '../mock/seed';
@@ -179,10 +179,20 @@ export function installRepoBoardMock(server: MockServer): void {
 		const state = query.state === 'closed' ? 'CLOSED' : 'OPEN';
 		const page = Math.max(1, Number(query.page) || 1);
 		let list = m.issues.filter((i) => i.state === state);
+		// Column totals on the first page, as the Worker gives them (counted or from GitHub's search).
+		const buckets = (all: RepoIssue[]): RepoBuckets | null => {
+			if (page !== 1) return null;
+			if (state === 'OPEN') {
+				const todo = all.filter((i) => repoColumn(i) === 'todo').length;
+				return { todo, inprogress: all.length - todo };
+			}
+			const notplanned = all.filter(closedNotPlanned).length;
+			return { done: all.length - notplanned, notplanned };
+		};
 		const n = issueNumberQuery(query.q);
 		if (n != null) {
 			const one = page === 1 ? list.filter((i) => i.number === n) : [];
-			return { issues: one.map(strip), total: one.length, nextPage: null, capped: false };
+			return { issues: one.map(strip), total: one.length, nextPage: null, capped: false, buckets: buckets(one) };
 		}
 		const q = query.q?.trim().toLowerCase();
 		if (q) list = list.filter((i) => `${i.title}\n${i.body}`.toLowerCase().includes(q));
@@ -195,7 +205,7 @@ export function installRepoBoardMock(server: MockServer): void {
 		if (authors.length) list = list.filter((i) => !!i.author && authors.includes(i.author.login.toLowerCase()));
 		list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		const end = page * REPO_PAGE_SIZE;
-		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false };
+		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false, buckets: buckets(list) };
 	};
 	r['GET /gh/:owner/:repo/issues/:n'] = ({ params }): RepoIssueDetail => {
 		const m = find(params.owner!, params.repo!);

@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoIssue, RepoIssuePage } from '@boardapp/shared/repoBoard';
-import { canMove, columns, facetCounts, filterIssues, issueFromRest, listCounts, listsFor, mergePages, NO_FILTER, rankPeople, repoLanes, serverFilterOf, type IssuePages } from '../src/lib/repo/board';
+import {
+	bucketTotals,
+	canMove,
+	columns,
+	columnTotal,
+	facetCounts,
+	filterIssues,
+	issueFromRest,
+	listCounts,
+	listsFor,
+	mergePages,
+	NO_FILTER,
+	rankPeople,
+	recordOrigins,
+	repoLanes,
+	serverFilterOf,
+	type IssuePages,
+	type Origins
+} from '../src/lib/repo/board';
 
 const issue = (number: number, extra: Partial<RepoIssue> = {}): RepoIssue => ({
 	number,
@@ -87,7 +105,7 @@ describe('repository board helpers', () => {
 	});
 
 	const pages = (...ps: Partial<RepoIssuePage>[]): IssuePages => ({
-		pages: ps.map((p) => ({ issues: [], total: null, nextPage: null, capped: false, ...p })),
+		pages: ps.map((p) => ({ issues: [], total: null, nextPage: null, capped: false, buckets: null, ...p })),
 		pageParams: ps.map((_, k) => k + 1)
 	});
 
@@ -109,5 +127,24 @@ describe('repository board helpers', () => {
 		expect(listCounts(moved, closed)).toEqual({ open: { loaded: 1, total: 18592 }, closed: { loaded: 2, total: 242375 } });
 		// No total from GitHub's search: loaded only.
 		expect(listCounts(pages({ issues: [issue(1)] }), undefined)).toEqual({ open: { loaded: 1, total: null }, closed: { loaded: 0, total: null } });
+	});
+
+	it('column totals: GitHub\'s per column, moved by changes made on the page; Done adds not planned when it is shown', () => {
+		const open = pages({ issues: [issue(1), issue(2, { assignees: [{ login: 'ann' }] })], total: 18602, buckets: { todo: 1698, inprogress: 16904 } });
+		const closed = pages({ issues: [issue(9, { state: 'CLOSED' })], total: 242377, buckets: { done: 186241, notplanned: 56136 } });
+		const origins: Origins = new Map();
+		for (const l of [open, closed]) for (const p of l.pages) recordOrigins(origins, p);
+		const t0 = bucketTotals(open, closed, mergePages(open, closed), origins);
+		expect(t0).toEqual({ todo: 1698, inprogress: 16904, done: 186241, notplanned: 56136 });
+		expect(columnTotal('done', t0, [])).toBe(186241);
+		expect(columnTotal('done', t0, ['done', 'notplanned'])).toBe(242377);
+		expect(columnTotal('done', t0, ['notplanned'])).toBe(56136);
+		expect(columnTotal('todo', t0, ['done'])).toBe(0);
+		// #1 closed here and a new issue opened here: one fewer to do and one more done, then one more to do.
+		const moved = mergePages(open, closed).map((i) => (i.number === 1 ? { ...i, state: 'CLOSED' as const } : i));
+		const t1 = bucketTotals(open, closed, [...moved, issue(50)], origins);
+		expect(t1).toMatchObject({ todo: 1698, done: 186242 });
+		// GitHub did not say: no total.
+		expect(columnTotal('todo', bucketTotals(pages({ issues: [issue(1)] }), undefined, [issue(1)], origins), [])).toBeNull();
 	});
 });

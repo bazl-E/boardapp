@@ -13,11 +13,15 @@
 //
 // Writing (move a card, open an issue, comment) needs a session; GitHub decides what the token may change.
 import {
+	closedNotPlanned,
+	isProgressLabel,
 	issueNumberQuery,
+	repoColumn,
 	REPO_ISSUE_MAX_COMMENTS,
 	REPO_PAGE_SIZE,
 	REPO_SEARCH_MAX,
 	type RepoBoard,
+	type RepoBuckets,
 	type RepoComment,
 	type RepoInfo,
 	type RepoIssue,
@@ -257,46 +261,96 @@ async function ghSearch(env: Env, session: Session | null, path: string): Promis
 	}
 }
 
-/** One page of open or closed issues (newest update first) with the filters, and the real total on the first page. */
+/** Column totals counted from the issues themselves (every match is on this page). */
+function bucketsOf(state: RepoIssueQuery['state'], issues: RepoIssue[]): RepoBuckets {
+	if (state === 'open') {
+		const todo = issues.filter((i) => repoColumn(i) === 'todo').length;
+		return { todo, inprogress: issues.length - todo };
+	}
+	const notplanned = issues.filter(closedNotPlanned).length;
+	return { done: issues.length - notplanned, notplanned };
+}
+
+/**
+ * Column totals from GitHub's search, for a list with more than one page: To do is open, nobody assigned and no
+ * progress label (In progress is the rest of the open ones); closed as not planned or as a duplicate is the part of
+ * the closed ones that Done leaves out. `labels` are the repository's label names, for its progress labels.
+ */
+async function bucketsFromSearch(env: Env, session: Session | null, owner: string, repo: string, f: RepoIssueQuery, total: number, labels: () => Promise<string[]>): Promise<RepoBuckets | null> {
+	try {
+		if (f.state === 'open') {
+			const progress = (await labels()).filter(isProgressLabel).map((l) => `-label:${quoted(l)}`);
+			const todo = (await ghSearch(env, session, searchPath([searchQuery(owner, repo, f), 'no:assignee', ...progress].join(' '), 1, 1))).total_count;
+			return { todo: Math.min(todo, total), inprogress: Math.max(0, total - todo) };
+		}
+		const notplanned = (await ghSearch(env, session, searchPath(`${searchQuery(owner, repo, f)} (reason:"not planned" OR reason:duplicate)`, 1, 1))).total_count;
+		return { done: Math.max(0, total - notplanned), notplanned: Math.min(notplanned, total) };
+	} catch {
+		return null; // the column totals are extra: a busy search must not stop the board
+	}
+}
+
+/** One page of open or closed issues (newest update first) with the filters, and the real totals on the first page. */
 async function readList(env: Env, session: Session | null, owner: string, repo: string, f: RepoIssueQuery): Promise<RepoIssuePage> {
 	const issue = (i: GhIssue) => !i.pull_request;
 	// Search results name their repository: anything else is dropped (the issue list follows a renamed repository).
 	const here = (i: GhIssue) => issue(i) && !!i.repository_url?.toLowerCase().endsWith(`/repos/${owner}/${repo}`.toLowerCase());
+	const first = f.page === 1;
+	/** Totals for the first page: counted here when every match is on it, else from GitHub's search. */
+	const withBuckets = async (p: Omit<RepoIssuePage, 'buckets'>, fromSearch?: () => Promise<RepoBuckets | null>): Promise<RepoIssuePage> => {
+		if (!first || p.total == null) return { ...p, buckets: null };
+		if (p.nextPage == null && !p.capped) return { ...p, buckets: bucketsOf(f.state, p.issues) };
+		return { ...p, buckets: fromSearch ? await fromSearch() : null };
+	};
+	// The repository's labels name its progress labels (To do leaves them out): read only when a column total needs them.
+	let labelsP: Promise<string[]> | undefined;
+	const labels = () =>
+		(labelsP ??= ghGet<{ name: string }[]>(env, session, `/repos/${owner}/${repo}/labels?per_page=100`).then(
+			(l) => l.map((x) => x.name),
+			() => []
+		));
 
 	// `#12`: that one issue, in whichever list matches its state.
 	const n = issueNumberQuery(f.q);
 	if (n != null) {
-		if (f.page > 1) return { issues: [], total: null, nextPage: null, capped: false };
+		if (f.page > 1) return { issues: [], total: null, nextPage: null, capped: false, buckets: null };
 		const one = await ghGet<GhIssue>(env, session, `/repos/${owner}/${repo}/issues/${n}`).catch((e) => {
 			if (e instanceof HttpError && e.status === 404) return null;
 			throw e;
 		});
 		const issues = one && issue(one) && one.state === f.state ? [toRepoIssue(one)] : [];
-		return { issues, total: issues.length, nextPage: null, capped: false };
+		return withBuckets({ issues, total: issues.length, nextPage: null, capped: false });
 	}
 
 	// A filter: GitHub's search (issues only, results and total in one answer; it stops at 1,000 results).
 	if ((f.q && searchText(f.q)) || f.assignees || f.labels || f.milestones || f.authors) {
 		const lastPage = REPO_SEARCH_MAX / REPO_PAGE_SIZE;
-		if (f.page > lastPage) return { issues: [], total: null, nextPage: null, capped: true };
+		if (f.page > lastPage) return { issues: [], total: null, nextPage: null, capped: true, buckets: null };
 		const res = await ghSearch(env, session, searchPath(searchQuery(owner, repo, f), REPO_PAGE_SIZE, f.page));
 		const reach = Math.min(res.total_count, REPO_SEARCH_MAX);
 		const nextPage = f.page * REPO_PAGE_SIZE < reach && res.items.length === REPO_PAGE_SIZE ? f.page + 1 : null;
-		return { issues: res.items.filter(here).map(toRepoIssue), total: res.total_count, nextPage, capped: nextPage == null && res.total_count > REPO_SEARCH_MAX };
+		const page = { issues: res.items.filter(here).map(toRepoIssue), total: res.total_count, nextPage, capped: nextPage == null && res.total_count > REPO_SEARCH_MAX };
+		return withBuckets(page, () => bucketsFromSearch(env, session, owner, repo, f, res.total_count, labels));
 	}
 
-	// No filter: the issue list (no depth limit), with the total from a one-result search on the first page.
+	// No filter: the issue list (no depth limit), with the total from a one-result search on the first page. The
+	// column totals start as soon as the total is known when there is more than a page of issues.
 	const qs = new URLSearchParams({ state: f.state, sort: 'updated', direction: 'desc', per_page: String(REPO_PAGE_SIZE), page: String(f.page) });
-	const total =
-		f.page === 1
-			? ghSearch(env, session, searchPath(searchQuery(owner, repo, { state: f.state, page: 1 }), 1, 1)).then(
-					(r) => r.total_count,
-					() => null // the total is extra: a busy search (30 a minute) must not stop the board
-				)
-			: Promise.resolve(null);
-	const [raw, count] = await Promise.all([ghGet<GhIssue[]>(env, session, `/repos/${owner}/${repo}/issues?${qs}`), total]);
+	const totalP: Promise<number | null> = first
+		? ghSearch(env, session, searchPath(searchQuery(owner, repo, { state: f.state, page: 1 }), 1, 1)).then(
+				(r) => r.total_count,
+				() => null // the total is extra: a busy search (30 a minute) must not stop the board
+			)
+		: Promise.resolve(null);
+	const early = totalP.then((t) => (t != null && t > REPO_PAGE_SIZE ? bucketsFromSearch(env, session, owner, repo, f, t, labels) : undefined));
+	const [raw, count] = await Promise.all([ghGet<GhIssue[]>(env, session, `/repos/${owner}/${repo}/issues?${qs}`), totalP]);
 	// The issue list has pull requests too: the board shows issues only.
-	return { issues: raw.filter(issue).map(toRepoIssue), total: count, nextPage: raw.length === REPO_PAGE_SIZE ? f.page + 1 : null, capped: false };
+	const page = { issues: raw.filter(issue).map(toRepoIssue), total: count, nextPage: raw.length === REPO_PAGE_SIZE ? f.page + 1 : null, capped: false };
+	// `early` is undefined when it did not start (a page or less, by the total): ask now if the page still has more.
+	return withBuckets(page, async () => {
+		const e = await early;
+		return e !== undefined ? e : count != null ? bucketsFromSearch(env, session, owner, repo, f, count, labels) : null;
+	});
 }
 
 /** A space of this app that holds the repository (shown to signed-in people as "Open the space"). */
