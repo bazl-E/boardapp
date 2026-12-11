@@ -4,13 +4,13 @@
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-12-09",
   "compatibility_flags": ["nodejs_compat"],
-  // The SvelteKit SPA. /api/* goes to the Worker first; every other unknown path gets index.html. Ticket links go
-  // through the Worker too, so chat apps' preview bots get the ticket's tags (worker/src/link-preview.ts).
+  // The SvelteKit SPA. /api/* goes to the Worker first; every other unknown path gets index.html. Ticket links and
+  // repository boards (/gh/*) go through the Worker too, so chat apps' preview bots get their tags (worker/src/link-preview.ts).
   "assets": {
     "directory": "app/build",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/s/*/item/*", "/browse/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/*", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/*"]
+    "run_worker_first": ["/api/*", "/s/*/item/*", "/browse/*", "/gh/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/*", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/*"]
   },
   "d1_databases": [
     {

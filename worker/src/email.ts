@@ -162,40 +162,101 @@ export interface Rendered {
 }
 
 export interface MailBlock {
-	/** One line of text, then an optional link. */
+	/** One line of text (a work item's title when `key` is set), then an optional link. */
 	line: string;
 	href?: string;
 	linkText?: string;
+	/** A work item key, shown as a badge before the line. */
+	key?: string;
 }
 
-/** Our plain layout: a heading, lines with links, and a footer with the settings and unsubscribe links. */
-export function layout(opts: { subject: string; heading: string; intro?: string; blocks: MailBlock[]; appUrl: string; unsubUrl?: string; footer?: string }): Rendered {
+/** Brand colours (the website's): ink, muted text, rules, page, accent and the logo's blue. */
+const C = { ink: '#191c2a', muted: '#565c70', faint: '#80869a', rule: '#e4e6ef', page: '#f4f5fa', accent: '#4c3fd3', logo: '#3b5bdb', wash: '#f3f4f9' };
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+
+/** A button that works in every mail client (a table cell with a padded link). */
+function button(href: string, label: string): string {
+	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 8px"><tr><td style="border-radius:8px;background:${C.accent}"><a href="${esc(href)}" style="display:inline-block;padding:12px 22px;font:600 15px/1.2 ${FONT};color:#ffffff;text-decoration:none;border-radius:8px">${esc(label)}</a></td></tr></table>`;
+}
+
+/**
+ * Our branded layout: the boardapp mark and name, a white card with a heading, an intro, an optional main button and
+ * rows (work items get a key badge), then a footer with why it was sent and the settings and unsubscribe links.
+ * Tables and inline styles only, so it looks the same in Gmail, Outlook and Apple Mail; without images it still
+ * reads as boardapp (the name is text, the logo has alt text).
+ */
+export function layout(opts: {
+	subject: string;
+	heading: string;
+	intro?: string;
+	blocks: MailBlock[];
+	appUrl: string;
+	unsubUrl?: string;
+	footer?: string;
+	/** The main action, as a button under the intro. */
+	button?: { href: string; label: string };
+	/** A small note under the button (for example how long a link works). */
+	note?: string;
+	/** Show the button's link as text too, for clients that hide buttons. */
+	showLink?: boolean;
+}): Rendered {
 	const app = opts.appUrl.replace(/\/$/, '');
 	const settings = `${app}/settings/notifications`;
+	const footer = opts.footer ?? 'You get this email because of your boardapp email settings.';
+	const host = (() => {
+		try {
+			return new URL(app).host;
+		} catch {
+			return 'boardapp';
+		}
+	})();
 	const text = [
 		opts.heading,
 		'',
 		...(opts.intro ? [opts.intro, ''] : []),
-		...opts.blocks.flatMap((b) => [b.line, ...(b.href ? [`${b.linkText ?? 'Open'}: ${b.href}`] : []), '']),
+		...(opts.button ? [`${opts.button.label}: ${opts.button.href}`, ...(opts.note ? [opts.note] : []), ''] : []),
+		...opts.blocks.flatMap((b) => [`${b.key ? `${b.key}: ` : ''}${b.line}`, ...(b.href ? [`${b.linkText ?? 'Open'}: ${b.href}`] : []), '']),
 		'--',
-		opts.footer ?? 'You get this email because of your boardapp email settings.',
+		footer,
 		`Email settings: ${settings}`,
-		...(opts.unsubUrl ? [`Stop these emails: ${opts.unsubUrl}`] : [])
+		...(opts.unsubUrl ? [`Stop these emails: ${opts.unsubUrl}`] : []),
+		`boardapp, ${host}`
 	].join('\n');
-	const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2433">
-<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dfe3ea;border-radius:8px;padding:24px">
-<h1 style="font-size:18px;margin:0 0 12px">${esc(opts.heading)}</h1>
-${opts.intro ? `<p style="margin:0 0 16px;color:#4b5565">${esc(opts.intro)}</p>` : ''}
-${opts.blocks
-	.map(
-		(b) =>
-			`<p style="margin:0 0 12px">${esc(b.line)}${b.href ? `<br><a href="${esc(b.href)}" style="color:#2459c7">${esc(b.linkText ?? 'Open')}</a>` : ''}</p>`
-	)
-	.join('\n')}
-<hr style="border:none;border-top:1px solid #dfe3ea;margin:20px 0 12px">
-<p style="font-size:12px;color:#6b7383;margin:0">${esc(opts.footer ?? 'You get this email because of your boardapp email settings.')}
-<a href="${esc(settings)}" style="color:#6b7383">Email settings</a>${opts.unsubUrl ? ` · <a href="${esc(opts.unsubUrl)}" style="color:#6b7383">Stop these emails</a>` : ''}</p>
-</div></body></html>`;
+	const preheader = opts.intro ?? opts.blocks[0]?.line ?? opts.heading;
+	const rows = opts.blocks
+		.map((b, i) => {
+			const badge = b.key
+				? `<span style="display:inline-block;font:600 12px/1.4 ${MONO};color:${C.accent};background:#eeecfd;border-radius:5px;padding:2px 7px;margin:0 8px 2px 0;white-space:nowrap">${esc(b.key)}</span>`
+				: '';
+			const link = b.href ? `<a href="${esc(b.href)}" style="font:600 13px/1.4 ${FONT};color:${C.accent};text-decoration:none;white-space:nowrap">${esc(b.linkText ?? 'Open')}</a>` : '';
+			const top = i === 0 && !opts.button && !opts.intro ? '' : `border-top:1px solid ${C.rule};`;
+			return `<tr><td style="${top}padding:12px 0;font:15px/1.5 ${FONT};color:${C.ink}">${badge}${esc(b.line)}</td><td align="right" valign="top" style="${top}padding:12px 0 12px 16px">${link}</td></tr>`;
+		})
+		.join('');
+	const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(opts.subject)}</title></head>
+<body style="margin:0;padding:0;background:${C.page}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(clean(preheader, 140))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.page}"><tr><td align="center" style="padding:28px 16px 36px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td style="padding:0 4px 16px"><a href="${esc(app)}" style="text-decoration:none"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle" style="padding-right:10px"><img src="${esc(app)}/icon-192.png" width="32" height="32" alt="boardapp" style="display:block;border:0;border-radius:8px;background:${C.logo}"></td><td valign="middle" style="font:700 19px/1 ${FONT};color:${C.ink};letter-spacing:-0.01em">boardapp</td></tr></table></a></td></tr>
+<tr><td style="background:#ffffff;border:1px solid ${C.rule};border-top:4px solid ${C.logo};border-radius:12px;padding:28px 28px 20px">
+<h1 style="margin:0 0 ${opts.intro ? 12 : 20}px;font:700 21px/1.3 ${FONT};color:${C.ink};letter-spacing:-0.01em">${esc(opts.heading)}</h1>
+${opts.intro ? `<p style="margin:0 0 20px;font:15px/1.6 ${FONT};color:${C.muted}">${esc(opts.intro)}</p>` : ''}
+${opts.button ? button(opts.button.href, opts.button.label) : ''}
+${opts.note ? `<p style="margin:4px 0 16px;font:13px/1.5 ${FONT};color:${C.faint}">${esc(opts.note)}</p>` : ''}
+${opts.button && opts.showLink ? `<p style="margin:0 0 16px;font:12px/1.5 ${FONT};color:${C.faint};word-break:break-all">If the button does not work, open this link: <a href="${esc(opts.button.href)}" style="color:${C.muted}">${esc(opts.button.href)}</a></p>` : ''}
+${rows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>` : ''}
+</td></tr>
+<tr><td style="padding:18px 8px 0;font:12px/1.6 ${FONT};color:${C.faint}">
+${esc(footer)}<br>
+<a href="${esc(settings)}" style="color:${C.muted};text-decoration:underline">Email settings</a>${opts.unsubUrl ? `&nbsp;&nbsp;&nbsp;<a href="${esc(opts.unsubUrl)}" style="color:${C.muted};text-decoration:underline">Stop these emails</a>` : ''}<br>
+<span style="color:${C.faint}">boardapp: boards, backlogs and sprints for your GitHub issues. <a href="${esc(app)}" style="color:${C.faint}">${esc(host)}</a></span>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
 	return { subject: clean(opts.subject, 200), text, html };
 }
 
@@ -205,7 +266,8 @@ export function renderEventEmail(ev: Pick<NotifyEvent, 'kind' | 'actor' | 'summa
 	return layout({
 		subject: `[${ev.issueKey}] ${line}`,
 		heading: line,
-		blocks: [{ line: `Work item ${ev.issueKey}`, href: app + itemUrl(ev), linkText: `Open ${ev.issueKey}` }],
+		button: { href: app + itemUrl(ev), label: `Open ${ev.issueKey}` },
+		blocks: [],
 		appUrl,
 		unsubUrl
 	});
@@ -222,17 +284,20 @@ export interface DigestRow {
 
 export function renderDigest(rows: DigestRow[], appUrl: string, unsubUrl: string, more = 0): Rendered {
 	const app = appUrl.replace(/\/$/, '');
+	const total = rows.length + more;
 	return layout({
-		subject: `Your boardapp digest: ${rows.length + more} unread ${rows.length + more === 1 ? 'update' : 'updates'}`,
+		subject: `Your boardapp digest: ${total} unread ${total === 1 ? 'update' : 'updates'}`,
 		heading: 'Your daily digest',
-		intro: 'Unread updates from your inbox since the last digest.',
+		intro: `${total} unread ${total === 1 ? 'update' : 'updates'} from your inbox since the last digest.`,
+		button: { href: `${app}/for-you`, label: 'Open your inbox' },
 		blocks: [
 			...rows.map((r) => ({
-				line: `${r.issueKey}: ${r.actor} ${clean(r.summary)}${r.burst > 1 ? ` (${r.burst} times)` : ''}`,
+				key: r.issueKey,
+				line: `${r.actor} ${clean(r.summary)}${r.burst > 1 ? ` (${r.burst} times)` : ''}`,
 				href: r.spaceKey ? (r.route ? `${app}/s/${r.spaceKey}/item/${r.route}` : `${app}/s/${r.spaceKey}/board`) : undefined,
 				linkText: 'Open'
 			})),
-			...(more ? [{ line: `And ${more} more in your inbox.`, href: `${app}/for-you`, linkText: 'Open the inbox' }] : [])
+			...(more ? [{ line: `And ${more} more in your inbox.` }] : [])
 		],
 		appUrl,
 		unsubUrl,
@@ -243,9 +308,12 @@ export function renderDigest(rows: DigestRow[], appUrl: string, unsubUrl: string
 export function renderConfirm(address: string, confirmUrl: string, appUrl: string): Rendered {
 	return layout({
 		subject: 'Confirm your email for boardapp',
-		heading: 'Confirm this address',
+		heading: 'Confirm your email address',
 		intro: `Someone signed in to boardapp asked to send notifications to ${address}. If that was you, confirm below. If not, ignore this message and nothing more will be sent.`,
-		blocks: [{ line: 'The link works for two days.', href: confirmUrl, linkText: 'Confirm my email' }],
+		button: { href: confirmUrl, label: 'Confirm my email' },
+		note: 'The link works for two days.',
+		showLink: true,
+		blocks: [],
 		appUrl,
 		footer: 'You get this one message because this address was typed into boardapp.'
 	});

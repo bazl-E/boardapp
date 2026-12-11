@@ -41,7 +41,14 @@ app.route('/api', api);
 app.all('*', async (c) => {
 	if (!c.env.ASSETS) return c.text('Not found', 404);
 	// Ticket links opened by a chat app's preview bot get the ticket's own tags (link-preview.ts).
-	return (await linkPreviewResponse(c.req.raw, c.env, c.executionCtx)) ?? c.env.ASSETS.fetch(c.req.raw);
+	const preview = await linkPreviewResponse(c.req.raw, c.env, c.executionCtx);
+	if (preview) return preview;
+	// Always the whole page, never "304 Not Modified": the page's policy carries a hash of its inline script, which
+	// can only be worked out from the body, and a browser takes a 304's headers over the ones it has cached.
+	const headers = new Headers(c.req.raw.headers);
+	headers.delete('if-none-match');
+	headers.delete('if-modified-since');
+	return c.env.ASSETS.fetch(new Request(c.req.raw, { headers }));
 });
 
 /** Daily cleanup (03:00 UTC). */

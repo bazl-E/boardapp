@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPreviewBot, linkPreviewResponse, plainSnippet, ticketKeyFromPath, ticketPreview } from '../src/link-preview';
+import { isPreviewBot, linkPreviewResponse, plainSnippet, repoFromPath, repoPreview, ticketKeyFromPath, ticketPreview } from '../src/link-preview';
 import { mockGitHub } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -151,5 +151,39 @@ describe('link previews: the page', () => {
 		expect(await linkPreviewResponse(new Request('https://app.example/s/PAGA/item/4', { headers: { 'user-agent': CHROME } }), e)).toBeNull();
 		expect(await linkPreviewResponse(new Request('https://app.example/s/PAGA/board', { headers: { 'user-agent': SLACK } }), e)).toBeNull();
 		expect(await linkPreviewResponse(new Request('https://app.example/s/PAGA/item/4', { method: 'POST', headers: { 'user-agent': SLACK } }), e)).toBeNull();
+	});
+});
+
+describe('link previews: repository boards', () => {
+	it('reads the repository and issue from board links, and nothing else', () => {
+		expect(repoFromPath('/gh/acme/web')).toEqual({ owner: 'acme', repo: 'web', n: null });
+		expect(repoFromPath('/gh/acme/web.js/issues/12')).toEqual({ owner: 'acme', repo: 'web.js', n: 12 });
+		expect(repoFromPath('/gh/acme/web/pull/3/')).toEqual({ owner: 'acme', repo: 'web', n: 3 });
+		for (const p of ['/gh/acme', '/gh/-acme/web', '/gh/acme/web/issues', '/gh/acme/web/tree/main', '/s/APP/board']) expect(repoFromPath(p), p).toBeNull();
+	});
+
+	it('a public repository: its name and description; a private one: only the name', async () => {
+		const pub = fakeFetch(() => Response.json({ full_name: 'acme/rp-pub', description: 'The web app', private: false }));
+		const p = await repoPreview(env, 'acme', 'rp-pub', null, undefined, pub.f);
+		expect(p).toEqual({ title: 'acme/rp-pub: issues as a board', description: 'The web app. See its GitHub issues as a board: to do, in progress and done.', public: true });
+		expect(pub.calls[0]!.url).toBe('https://api.github.com/repos/acme/rp-pub');
+		expect(pub.calls[0]!.auth).toBe('Basic ' + btoa('test:test'));
+		const priv = await repoPreview(env, 'acme', 'rp-priv', null, undefined, fakeFetch(() => new Response('', { status: 404 })).f);
+		expect(priv).toMatchObject({ title: 'acme/rp-priv on boardapp', public: false });
+	});
+
+	it('an issue of a public repository reads like a ticket preview', async () => {
+		const p = await repoPreview(env, 'acme', 'rp-iss', 12, undefined, fakeFetch(() => Response.json(issue)).f);
+		expect(p.title).toBe('acme/rp-iss#12: Fix sign-in redirect');
+		expect(p.description).toMatch(/^Open in acme\/rp-iss, assigned to ann\./);
+	});
+
+	it('a bot on a board link gets the repository tags; people get the app', async () => {
+		mockGitHub().on('GET', '/repos/acme/rp-page', { full_name: 'acme/rp-page', description: null, private: false });
+		const res = await linkPreviewResponse(new Request('https://app.example/gh/acme/rp-page', { headers: { 'user-agent': SLACK } }), withAssets());
+		const html = await res!.text();
+		expect(html).toContain('<meta property="og:title" content="acme/rp-page: issues as a board" />');
+		expect(html).toContain('<meta property="og:url" content="https://app.example/gh/acme/rp-page" />');
+		expect(await linkPreviewResponse(new Request('https://app.example/gh/acme/rp-page', { headers: { 'user-agent': CHROME } }), withAssets())).toBeNull();
 	});
 });

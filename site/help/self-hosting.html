@@ -268,7 +268,7 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
   <p>The public website in <code>site/</code> is plain static HTML. Its <strong>Try it free</strong> and <strong>Sign in with GitHub</strong> buttons open the address in this tag, found near the top of every page (<code>site/*.html</code> and <code>site/help/*.html</code>):</p>
   <div class="code"><pre><code>&lt;meta name="boardapp-app-url" content="https://boardapp.&lt;your-subdomain&gt;.workers.dev" /&gt;</code></pre></div>
   <p>Set it to your own address, no trailing slash. The website is optional: the app itself lives at your Worker's address.</p>
-  <p>To host the website on Cloudflare as well, <code>scripts/deploy-site.sh</code> publishes <code>site/</code> as static files on a second Worker, <code>boardapp-site</code> (no code runs; <code>site/_headers</code> adds the security headers). With <code>BOARDAPP_SITE_DOMAIN=www.example.com</code> it goes on that custom domain. Any other static host works too.</p>
+  <p>To host the website on Cloudflare as well, <code>scripts/deploy-site.sh</code> publishes <code>site/</code> as static files on a second Worker, <code>boardapp-site</code> (<code>site/_headers</code> adds the security headers). With <code>BOARDAPP_SITE_DOMAIN=www.example.com</code> it goes on that custom domain. A small script (<code>site/worker.js</code>) answers only the paths no file matches: a repository path such as <code>/owner/repo</code> forwards to the app's board of that repository, at the address in the meta tag above, and anything else gets the 404 page. Any other static host works for the pages, without those repository links.</p>
 </section>
 
 <section id="updating">

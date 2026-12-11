@@ -5,6 +5,8 @@ import { createServer, type Server } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+// The website's one script: repository paths forward to the app's repository boards (this static server does not run it).
+import { repoTarget } from '../site/worker.js';
 
 const ROOT = fileURLToPath(new URL('../site/', import.meta.url));
 function e2ePort(): number {
@@ -92,6 +94,8 @@ test('every internal link and anchor resolves', async ({ page, request }) => {
 			if (u.origin !== BASE) continue;
 			const target = u.pathname;
 			const res = await request.get(BASE + target);
+			// A repository link (/owner/repo) is no file: site/worker.js forwards it to the app's board.
+			if (!res.ok() && res.status() === 404 && repoTarget(target)) continue;
 			if (!res.ok()) { broken.push(`${path} -> ${href} (${res.status()})`); continue; }
 			if (u.hash && u.hash !== '#') {
 				const ids = await idsOf(target);
@@ -100,6 +104,15 @@ test('every internal link and anchor resolves', async ({ page, request }) => {
 		}
 	}
 	expect(broken).toEqual([]);
+});
+
+test('repository paths forward to the app board; the site own folders and other paths do not', () => {
+	expect(repoTarget('/microsoft/vscode')).toBe('/gh/microsoft/vscode');
+	expect(repoTarget('/microsoft/vscode/issues/12')).toBe('/gh/microsoft/vscode/issues/12');
+	expect(repoTarget('/microsoft/vscode/pull/9')).toBe('/gh/microsoft/vscode/issues/9');
+	expect(repoTarget('/acme/app.git')).toBe('/gh/acme/app');
+	expect(repoTarget('/acme/app/tree/main/src')).toBe('/gh/acme/app');
+	for (const p of ['/', '/acme', '/help/mcp', '/assets/site.css', '/-bad/repo', '/acme/..', '/settings/profile']) expect(repoTarget(p), p).toBeNull();
 });
 
 test('the pages the landing and comparison pages link to exist', async ({ request }) => {

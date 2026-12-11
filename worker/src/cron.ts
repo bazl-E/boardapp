@@ -102,10 +102,8 @@ export async function runFilterSubscriptions(env: Env, now = Date.now(), ctx: Ex
 			subject: `${j.filter_name}: ${count} work ${rows.length === 1 ? 'item' : 'items'}`,
 			heading: j.filter_name,
 			intro: rows.length ? `Work items matching your saved filter (${j.frequency === 'daily' ? 'daily' : 'weekly'} subscription).` : 'Nothing matches this filter right now.',
-			blocks: [
-				...rows.map((r) => ({ line: `${r.item.key}: ${r.item.title}`, href: `${app}/s/${r.spaceKey}/item/${routeFromKey(r.item.key) ?? ''}`, linkText: 'Open' })),
-				{ line: 'See every match in the app.', href: `${app}/search?q=${encodeURIComponent(j.query)}`, linkText: 'Open the search' }
-			],
+			button: { href: `${app}/search?q=${encodeURIComponent(j.query)}`, label: 'See every match' },
+			blocks: rows.map((r) => ({ key: r.item.key, line: r.item.title, href: `${app}/s/${r.spaceKey}/item/${routeFromKey(r.item.key) ?? ''}`, linkText: 'Open' })),
 			appUrl: app,
 			unsubUrl: links.page,
 			footer: 'You get this because you subscribed to this filter in boardapp.'

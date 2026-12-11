@@ -8,6 +8,7 @@
 	import { qk } from '#lib/queries.js';
 	import { isTyping, openCreate, ui } from '#lib/ui.svelte.js';
 	import TopBar from './TopBar.svelte';
+	import PublicBar from './PublicBar.svelte';
 	import Toaster from './Toaster.svelte';
 	import CreateDialog from '#lib/item/CreateDialog.svelte';
 	import ShortcutsDialog from './ShortcutsDialog.svelte';
@@ -40,13 +41,15 @@
 	}));
 	const isSignIn = $derived(page.url.pathname === '/');
 	const signedOut = $derived(me.error instanceof ApiRequestError && me.error.status === 401);
+	// Repository boards (/gh/owner/repo) open signed out too: public repositories, read-only (lib/repo).
+	const isPublic = $derived(page.url.pathname.startsWith('/gh/'));
 
 	$effect(() => {
 		ui.me = me.data ?? null;
 	});
 	$effect(() => {
 		// Email confirm and unsubscribe links work signed out (the signed token is the proof).
-		if (signedOut && !isSignIn && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
+		if (signedOut && !isSignIn && !isPublic && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
 	});
 
 	// A lazy chunk of an older build failed to load: reload once (guarded against loops).
@@ -95,6 +98,11 @@
 	{@render children()}
 {:else if me.isPending}
 	<div class="flex min-h-screen items-center justify-center text-muted" aria-busy="true">Loading…</div>
+{:else if signedOut && isPublic}
+	<div class="flex h-dvh flex-col">
+		<PublicBar />
+		<div class="flex min-h-0 flex-1">{@render children()}</div>
+	</div>
 {:else if me.isError && !signedOut}
 	<div class="flex min-h-screen flex-col items-center justify-center gap-3">
 		<p class="text-md">We could not reach the server.</p>

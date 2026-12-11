@@ -10,6 +10,8 @@ import {
 	MAX_PER_USER_HOUR,
 	readMailToken,
 	senderOf,
+	renderConfirm,
+	renderDigest,
 	renderEventEmail,
 	runDigests,
 	signMailToken
@@ -100,6 +102,22 @@ describe('time zones and digest timing', () => {
 });
 
 describe('rendering', () => {
+	it('every email carries the brand: logo and name, a button for the main action, preview text and the footer links', () => {
+		const app = 'https://board.example';
+		const c = renderConfirm('ann@example.com', `${app}/email/confirm?token=t.1`, app);
+		expect(c.html).toContain(`<img src="${app}/icon-192.png" width="32" height="32" alt="boardapp"`);
+		expect(c.html).toMatch(/>boardapp<\/td>/);
+		expect(c.html).toMatch(new RegExp(`<a href="${app}/email/confirm\\?token=t\\.1"[^>]*>Confirm my email</a>`));
+		expect(c.html).toContain('If the button does not work, open this link');
+		expect(c.html).toMatch(/<div style="display:none[^"]*">Someone signed in to boardapp asked/);
+		expect(c.html).toContain(`<a href="${app}/settings/notifications"`);
+		expect(c.text).toContain(`Confirm my email: ${app}/email/confirm?token=t.1`);
+		const d = renderDigest([{ issueKey: 'APP-1', spaceKey: 'APP', actor: 'riya-k', summary: 'moved APP-1 to Done', burst: 1, route: '1' }], app, `${app}/email/unsubscribe?token=u`);
+		expect(d.html).toMatch(/>APP-1<\/span>riya-k moved APP-1 to Done/);
+		expect(d.html).toContain('>Open your inbox</a>');
+		expect(d.html).toContain('>Stop these emails</a>');
+	});
+
 	it('escapes HTML, keeps our wording, links the item and the unsubscribe page, and scrubs token-shaped text', () => {
 		const r = renderEventEmail(
 			{ kind: 'assigned', actor: 'riya-k', summary: 'assigned you APP-3: <b>Fix</b> gho_abcdefghijklmnop', issueKey: 'APP-3', spaceKey: 'APP', number: 3 },
