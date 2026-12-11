@@ -189,15 +189,17 @@ async function cachedPublic<T>(c: Context<AppEnv>, key: Request, load: () => Pro
 /** After a change, signed-out visitors here see it at once instead of after the cache time. */
 function forgetPublic(c: Context<AppEnv>, owner: string, repo: string, n?: number): void {
 	if (typeof caches === 'undefined') return;
-	const keys = [cacheKey('list', owner, repo, 'open', 1, '', '', ''), cacheKey('list', owner, repo, 'closed', 1, '', '', ''), ...(n ? [cacheKey('issue', owner, repo, n)] : [])];
+	const none = Array(4).fill('[]');
+	const keys = [cacheKey('list', owner, repo, 'open', 1, '', ...none), cacheKey('list', owner, repo, 'closed', 1, '', ...none), ...(n ? [cacheKey('issue', owner, repo, n)] : [])];
 	later(c, Promise.all(keys.map((k) => caches.default.delete(k))));
 }
 
 async function readBoard(env: Env, session: Session | null, owner: string, repo: string): Promise<{ board: Omit<RepoBoard, 'viewer'>; permission: RepoPermission }> {
 	// The labels page fails along with a missing repository; the repository's own answer says why.
-	const [r, labels] = await Promise.all([
+	const [r, labels, milestones] = await Promise.all([
 		ghGet<GhRepo>(env, session, `/repos/${owner}/${repo}`),
-		ghGet<{ name: string }[]>(env, session, `/repos/${owner}/${repo}/labels?per_page=100`).catch(() => [])
+		ghGet<{ name: string; color?: string }[]>(env, session, `/repos/${owner}/${repo}/labels?per_page=100`).catch(() => []),
+		ghGet<{ title: string }[]>(env, session, `/repos/${owner}/${repo}/milestones?state=open&sort=due_on&per_page=100`).catch(() => [])
 	]);
 	const info: RepoInfo = {
 		owner: r.owner.login,
@@ -209,8 +211,13 @@ async function readBoard(env: Env, session: Session | null, owner: string, repo:
 		ownerAvatarUrl: r.owner.avatar_url ?? null,
 		hasIssues: r.has_issues
 	};
-	const names = r.has_issues ? labels.map((l) => l.name).filter(Boolean) : [];
-	return { board: { repo: info, labels: names, fetchedAt: new Date().toISOString() }, permission: session ? permissionOf(r.permissions) : 'none' };
+	const board = {
+		repo: info,
+		labels: r.has_issues ? labels.filter((l) => l.name).map((l) => ({ name: l.name, color: l.color ?? '' })) : [],
+		milestones: r.has_issues ? milestones.map((m) => m.title).filter(Boolean) : [],
+		fetchedAt: new Date().toISOString()
+	};
+	return { board, permission: session ? permissionOf(r.permissions) : 'none' };
 }
 
 /** Qualifiers that would reach outside this repository are dropped from search text; the rest (author:, milestone:...) work. */
@@ -221,17 +228,24 @@ export function searchText(q: string): string {
 		.trim();
 }
 
-/** GitHub search for this repository's issues in one state, with the filters. */
+const quoted = (s: string) => `"${s.replace(/"/g, '')}"`;
+/** Values of one filter: any of them (GitHub's advanced search takes OR inside parentheses). */
+const anyOf = (terms: string[]) => (terms.length > 1 ? `(${terms.join(' OR ')})` : terms[0]!);
+
+/** GitHub search for this repository's issues in one state, with the filters (each list OR'ed, the lists AND'ed). */
 export function searchQuery(owner: string, repo: string, f: RepoIssueQuery): string {
 	const parts = [`repo:${owner}/${repo}`, 'is:issue', `is:${f.state}`];
-	if (f.label) parts.push(`label:"${f.label.replace(/"/g, '')}"`);
-	if (f.assignee) parts.push(f.assignee === '-' ? 'no:assignee' : `assignee:${f.assignee}`);
+	if (f.assignees?.length) parts.push(anyOf(f.assignees.map((a) => (a === '-' ? 'no:assignee' : `assignee:${a}`))));
+	if (f.labels?.length) parts.push(anyOf(f.labels.map((l) => `label:${quoted(l)}`)));
+	if (f.milestones?.length) parts.push(anyOf(f.milestones.map((m) => (m === '-' ? 'no:milestone' : `milestone:${quoted(m)}`))));
+	if (f.authors?.length) parts.push(anyOf(f.authors.map((a) => `author:${a}`)));
 	const text = f.q ? searchText(f.q) : '';
 	if (text) parts.push(text);
 	return parts.join(' ');
 }
 
-const searchPath = (q: string, perPage: number, page: number) => `/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`;
+const searchPath = (q: string, perPage: number, page: number) =>
+	`/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}&advanced_search=true`;
 
 /** GitHub's search refuses a search it cannot run (a repository it cannot see, a broken qualifier) with 422. */
 async function ghSearch(env: Env, session: Session | null, path: string): Promise<GhSearch> {
@@ -262,7 +276,7 @@ async function readList(env: Env, session: Session | null, owner: string, repo: 
 	}
 
 	// A filter: GitHub's search (issues only, results and total in one answer; it stops at 1,000 results).
-	if ((f.q && searchText(f.q)) || f.label || f.assignee) {
+	if ((f.q && searchText(f.q)) || f.assignees || f.labels || f.milestones || f.authors) {
 		const lastPage = REPO_SEARCH_MAX / REPO_PAGE_SIZE;
 		if (f.page > lastPage) return { issues: [], total: null, nextPage: null, capped: true };
 		const res = await ghSearch(env, session, searchPath(searchQuery(owner, repo, f), REPO_PAGE_SIZE, f.page));
@@ -296,7 +310,8 @@ async function spaceFor(env: Env, fullName: string): Promise<{ key: string } | n
 implement('GET /gh/:owner/:repo/issues', async (c, { params, query, session }) => {
 	const s = session ?? null;
 	if (s) return readList(c.env, s, params.owner, params.repo, query);
-	const key = cacheKey('list', params.owner, params.repo, query.state, query.page, query.q ?? '', query.label ?? '', query.assignee ?? '');
+	const lists = [query.assignees, query.labels, query.milestones, query.authors].map((l) => JSON.stringify(l ?? []));
+	const key = cacheKey('list', params.owner, params.repo, query.state, query.page, query.q ?? '', ...lists);
 	return cachedPublic(c, key, () => readList(c.env, null, params.owner, params.repo, query));
 });
 

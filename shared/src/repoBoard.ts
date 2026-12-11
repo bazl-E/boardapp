@@ -111,8 +111,10 @@ export type RepoViewer = z.infer<typeof RepoViewer>;
 
 export const RepoBoard = z.object({
 	repo: RepoInfo,
-	/** The repository's label names (its first 100), for the Label filter. */
-	labels: z.array(z.string()),
+	/** The repository's labels (its first 100), for the Label filter. */
+	labels: z.array(z.object({ name: z.string(), color: z.string() })),
+	/** Its open milestones (the first 100), for the Milestone filter. */
+	milestones: z.array(z.string()),
 	viewer: RepoViewer,
 	fetchedAt: z.string()
 });
@@ -121,11 +123,28 @@ export type RepoBoard = z.infer<typeof RepoBoard>;
 export const RepoIssueState = z.enum(['open', 'closed']);
 export type RepoIssueState = z.infer<typeof RepoIssueState>;
 
-/** Filters that run on GitHub. `q` is GitHub search text, or `#12` for one issue; `assignee` is a login or '-' for nobody. */
+/** A list in the query string: JSON (`["bug","needs info"]`), so a name may hold a comma. */
+const listParam = <T extends z.ZodTypeAny>(item: T) =>
+	z.preprocess((v) => {
+		if (typeof v !== 'string') return v;
+		try {
+			return JSON.parse(v);
+		} catch {
+			return v;
+		}
+	}, z.array(item).min(1).max(20));
+const LoginOrNone = z.union([z.literal('-'), z.string().regex(OWNER_RE)]);
+
+/**
+ * Filters that run on GitHub's search (values in one list are OR'ed, the lists AND'ed). `q` is search text, or `#12`
+ * for one issue; '-' in `assignees` is nobody, in `milestones` no milestone.
+ */
 export const RepoIssueFilter = z.object({
 	q: z.string().trim().min(1).max(200).optional(),
-	label: z.string().min(1).max(50).optional(),
-	assignee: z.union([z.literal('-'), z.string().regex(OWNER_RE)]).optional()
+	assignees: listParam(LoginOrNone).optional(),
+	labels: listParam(z.string().min(1).max(50)).optional(),
+	milestones: listParam(z.string().min(1).max(255)).optional(),
+	authors: listParam(z.string().regex(OWNER_RE)).optional()
 });
 export type RepoIssueFilter = z.infer<typeof RepoIssueFilter>;
 

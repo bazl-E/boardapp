@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoIssue, RepoIssuePage } from '@boardapp/shared/repoBoard';
-import { canMove, columns, filterIssues, issueFromRest, listCounts, mergePages, NO_FILTER, type IssuePages } from '../src/lib/repo/board';
+import { canMove, columns, facetCounts, filterIssues, issueFromRest, listCounts, listsFor, mergePages, NO_FILTER, rankPeople, repoLanes, serverFilterOf, type IssuePages } from '../src/lib/repo/board';
 
 const issue = (number: number, extra: Partial<RepoIssue> = {}): RepoIssue => ({
 	number,
@@ -31,20 +31,46 @@ describe('repository board helpers', () => {
 		expect(['none', 'read', 'triage', undefined].some((p) => canMove(p as never))).toBe(false);
 	});
 
-	it('filters: text or #number, label, assignee or unassigned; not planned hidden unless asked', () => {
+	it('filters on the loaded cards: people, labels, milestones and authors (any of each), status; not planned hidden unless chosen', () => {
 		const list = [
-			issue(1, { title: 'Fix login', labels: [{ name: 'bug', color: 'ff0000' }] }),
+			issue(1, { title: 'Fix login', labels: [{ name: 'bug', color: 'ff0000' }], milestone: 'v1', author: { login: 'zoe' } }),
 			issue(2, { assignees: [{ login: 'ann' }] }),
-			issue(3, { state: 'CLOSED', stateReason: 'NOT_PLANNED' })
+			issue(3, { state: 'CLOSED', stateReason: 'NOT_PLANNED' }),
+			issue(4, { state: 'CLOSED', stateReason: 'COMPLETED', assignees: [{ login: 'Bob' }] })
 		];
 		const nums = (f: Partial<typeof NO_FILTER>) => filterIssues(list, { ...NO_FILTER, ...f }).map((i) => i.number);
-		expect(nums({})).toEqual([1, 2]);
-		expect(nums({ notPlanned: true })).toEqual([1, 2, 3]);
-		expect(nums({ q: 'LOGIN' })).toEqual([1]);
-		expect(nums({ q: '#2' })).toEqual([2]);
-		expect(nums({ label: 'bug' })).toEqual([1]);
-		expect(nums({ assignee: 'ann' })).toEqual([2]);
-		expect(nums({ assignee: '-' })).toEqual([1]);
+		expect(nums({})).toEqual([1, 2, 4]);
+		expect(nums({ statuses: ['notplanned'] })).toEqual([3]);
+		expect(nums({ statuses: ['todo', 'done'] })).toEqual([1, 4]);
+		expect(nums({ assignees: ['ann', 'bob'] })).toEqual([2, 4]);
+		expect(nums({ assignees: ['-'] })).toEqual([1]);
+		expect(nums({ labels: ['BUG'] })).toEqual([1]);
+		expect(nums({ milestones: ['-'] })).toEqual([2, 4]);
+		expect(nums({ authors: ['zoe'], milestones: ['v1'] })).toEqual([1]);
+		// Search text is GitHub's: it matches bodies and comments too, so the loaded cards are not checked again.
+		expect(nums({ q: 'nothing here' })).toEqual([1, 2, 4]);
+	});
+
+	it('what goes to GitHub: search text once typing paused, lists sorted (one cache entry per choice); Status picks the lists read', () => {
+		expect(serverFilterOf({ ...NO_FILTER, q: 'typing', labels: ['b', 'a'], statuses: ['done'] }, 'typed')).toEqual({ q: 'typed', labels: ['a', 'b'] });
+		expect(serverFilterOf(NO_FILTER, '')).toEqual({});
+		expect(listsFor([])).toEqual({ open: true, closed: true });
+		expect(listsFor(['inprogress'])).toEqual({ open: true, closed: false });
+		expect(listsFor(['notplanned'])).toEqual({ open: false, closed: true });
+	});
+
+	it('people by how many cards they have; counts per filter value', () => {
+		const list = [issue(1, { assignees: [{ login: 'ann' }, { login: 'bob' }] }), issue(2, { assignees: [{ login: 'bob' }] }), issue(3)];
+		expect(rankPeople(list).map((u) => u.login)).toEqual(['bob', 'ann']);
+		const c = facetCounts(list);
+		expect([c.assignees.get('bob'), c.assignees.get('-'), c.statuses.get('inprogress'), c.statuses.get('todo')]).toEqual([2, 1, 2, 1]);
+	});
+
+	it('lanes: first assignee or first label by name; the catch-all lane last', () => {
+		const list = [issue(1, { assignees: [{ login: 'zed' }], labels: [{ name: 'ux', color: '' }, { name: 'bug', color: 'f00' }] }), issue(2, { assignees: [{ login: 'amy' }] }), issue(3)];
+		expect(repoLanes(list, 'assignee').map((l) => [l.name, l.items.map((i) => i.number)])).toEqual([['amy', [2]], ['zed', [1]], ['Unassigned', [3]]]);
+		expect(repoLanes(list, 'label').map((l) => [l.name, l.color])).toEqual([['bug', 'f00'], ['No label', undefined]]);
+		expect(repoLanes(list, 'none')).toHaveLength(1);
 	});
 
 	it('columns: newest update first; done by when it was closed', () => {

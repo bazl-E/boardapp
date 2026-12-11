@@ -1,4 +1,5 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/svelte-query';
+import type { User } from '@boardapp/shared';
 import { closedNotPlanned, repoColumn, type RepoColumn, type RepoIssue, type RepoIssueFilter, type RepoIssuePage, type RepoIssueState, type RepoPermission } from '@boardapp/shared/repoBoard';
 import { MOCK, signInUrl } from '#lib/api.js';
 
@@ -9,7 +10,7 @@ export const issueKey = (owner: string, repo: string, n: number) => ['gh-issue',
 /** Every loaded list of a repository's issues (open and closed, each filter). */
 export const listPrefix = (owner: string, repo: string) => ['gh-list', owner.toLowerCase(), repo.toLowerCase()] as const;
 export const listKey = (owner: string, repo: string, state: RepoIssueState, f: RepoIssueFilter) =>
-	[...listPrefix(owner, repo), state, f.q ?? '', f.label ?? '', f.assignee ?? ''] as const;
+	[...listPrefix(owner, repo), state, f.q ?? '', ...[f.assignees, f.labels, f.milestones, f.authors].map((l) => (l ?? []).join('\n'))] as const;
 
 /** The pages of one list, as the infinite query keeps them. */
 export type IssuePages = InfiniteData<RepoIssuePage, number>;
@@ -77,26 +78,191 @@ export function issueFromRest(rest: string | undefined): number | null {
 	return m ? Number(m[1]) : null;
 }
 
+/** Where a card counts for the Status filter: its column, or closed as not planned (hidden unless asked for). */
+export type RepoBucket = RepoColumn | 'notplanned';
+export const bucketOf = (i: RepoIssue): RepoBucket => (closedNotPlanned(i) ? 'notplanned' : repoColumn(i));
+export const BUCKETS: { id: RepoBucket; name: string }[] = [
+	{ id: 'todo', name: 'To do' },
+	{ id: 'inprogress', name: 'In progress' },
+	{ id: 'done', name: 'Done' },
+	{ id: 'notplanned', name: 'Closed as not planned' }
+];
+
+/** The board's filters. Values in one list are OR'ed, the lists AND'ed; '-' is "nobody" (assignees) or "none" (milestones). */
 export interface RepoFilter {
+	/** Search text (sent to GitHub's search a moment after typing stops). */
 	q: string;
-	/** A label name, or '' for any. */
-	label: string;
-	/** A login, '-' for unassigned, or '' for anyone. */
-	assignee: string;
-	notPlanned: boolean;
+	assignees: string[];
+	labels: string[];
+	milestones: string[];
+	authors: string[];
+	/** Empty: every column, without issues closed as not planned. */
+	statuses: RepoBucket[];
 }
 
-export const NO_FILTER: RepoFilter = { q: '', label: '', assignee: '', notPlanned: false };
+export const NO_FILTER: RepoFilter = { q: '', assignees: [], labels: [], milestones: [], authors: [], statuses: [] };
 
+export const toggleIn = <T>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+/** Values chosen in the filters other than the search text (the Filter button's count). */
+export const filterCount = (f: RepoFilter) => f.assignees.length + f.labels.length + f.milestones.length + f.authors.length + f.statuses.length;
+
+/**
+ * The filters again on the loaded cards (GitHub already applied them, except Status): a change made on this page,
+ * such as unassigning someone, takes the card out of a filtered view at once. Search text stays GitHub's (it also
+ * matches bodies and comments).
+ */
 export function filterIssues(issues: RepoIssue[], f: RepoFilter): RepoIssue[] {
-	const q = f.q.trim().toLowerCase().replace(/^#/, '');
+	const lc = (s: string) => s.toLowerCase();
+	const people = f.assignees.map(lc);
+	const labels = f.labels.map(lc);
+	const miles = f.milestones.map(lc);
+	const authors = f.authors.map(lc);
 	return issues.filter(
 		(i) =>
-			(f.notPlanned || !closedNotPlanned(i)) &&
-			(!q || i.title.toLowerCase().includes(q) || String(i.number) === q) &&
-			(!f.label || i.labels.some((l) => l.name === f.label)) &&
-			(!f.assignee || (f.assignee === '-' ? !i.assignees.length : i.assignees.some((a) => a.login === f.assignee)))
+			(f.statuses.length ? f.statuses.includes(bucketOf(i)) : !closedNotPlanned(i)) &&
+			(!people.length || (people.includes('-') && !i.assignees.length) || i.assignees.some((a) => people.includes(lc(a.login)))) &&
+			(!labels.length || i.labels.some((l) => labels.includes(lc(l.name)))) &&
+			(!miles.length || (miles.includes('-') && !i.milestone) || (!!i.milestone && miles.includes(lc(i.milestone)))) &&
+			(!authors.length || (!!i.author && authors.includes(lc(i.author.login))))
 	);
+}
+
+/** The part of the filters GitHub's search runs (`q` is the search text once typing has paused). */
+export function serverFilterOf(f: RepoFilter, q: string): RepoIssueFilter {
+	return {
+		...(q ? { q } : {}),
+		...(f.assignees.length ? { assignees: [...f.assignees].sort() } : {}),
+		...(f.labels.length ? { labels: [...f.labels].sort() } : {}),
+		...(f.milestones.length ? { milestones: [...f.milestones].sort() } : {}),
+		...(f.authors.length ? { authors: [...f.authors].sort() } : {})
+	};
+}
+
+/** Which lists the Status filter needs: Done and not planned come from the closed issues, the rest from the open ones. */
+export function listsFor(statuses: RepoBucket[]): Record<RepoIssueState, boolean> {
+	if (!statuses.length) return { open: true, closed: true };
+	return { open: statuses.some((s) => s === 'todo' || s === 'inprogress'), closed: statuses.some((s) => s === 'done' || s === 'notplanned') };
+}
+
+/** People on the loaded cards, most assigned first (the avatars beside the search box). */
+export function rankPeople(issues: RepoIssue[]): User[] {
+	const by = new Map<string, { u: User; n: number }>();
+	for (const i of issues) for (const a of i.assignees) by.set(a.login, { u: a, n: (by.get(a.login)?.n ?? 0) + 1 });
+	return [...by.values()].sort((x, y) => y.n - x.n || x.u.login.localeCompare(y.u.login)).map((x) => x.u);
+}
+
+/** Authors on the loaded cards, most issues first. */
+export function rankAuthors(issues: RepoIssue[]): User[] {
+	const by = new Map<string, { u: User; n: number }>();
+	for (const i of issues) if (i.author) by.set(i.author.login, { u: i.author, n: (by.get(i.author.login)?.n ?? 0) + 1 });
+	return [...by.values()].sort((x, y) => y.n - x.n || x.u.login.localeCompare(y.u.login)).map((x) => x.u);
+}
+
+export type RepoFacet = 'statuses' | 'assignees' | 'labels' | 'milestones' | 'authors';
+/** How many loaded cards each filter value matches on its own (lower-case keys; '-' for nobody or none). */
+export function facetCounts(issues: RepoIssue[]): Record<RepoFacet, Map<string, number>> {
+	const c = { statuses: new Map(), assignees: new Map(), labels: new Map(), milestones: new Map(), authors: new Map() } as Record<RepoFacet, Map<string, number>>;
+	const add = (m: Map<string, number>, k: string) => m.set(k.toLowerCase(), (m.get(k.toLowerCase()) ?? 0) + 1);
+	for (const i of issues) {
+		add(c.statuses, bucketOf(i));
+		if (!i.assignees.length) add(c.assignees, '-');
+		for (const a of i.assignees) add(c.assignees, a.login);
+		for (const l of i.labels) add(c.labels, l.name);
+		add(c.milestones, i.milestone ?? '-');
+		if (i.author) add(c.authors, i.author.login);
+	}
+	return c;
+}
+
+/* ---------- Group (swimlanes) ---------- */
+
+export type RepoLaneMode = 'none' | 'assignee' | 'label' | 'milestone' | 'author';
+export const LANE_MODES: { id: RepoLaneMode; name: string }[] = [
+	{ id: 'none', name: 'None' },
+	{ id: 'assignee', name: 'Assignee' },
+	{ id: 'label', name: 'Label' },
+	{ id: 'milestone', name: 'Milestone' },
+	{ id: 'author', name: 'Author' }
+];
+
+export interface RepoLane {
+	id: string;
+	name: string;
+	/** Assignee and author lanes: the person (null for "Unassigned"). */
+	user?: User | null;
+	/** Label lanes: the label's colour. */
+	color?: string;
+	/** The catch-all lane (Unassigned, No label, No milestone). */
+	rest?: boolean;
+	items: RepoIssue[];
+}
+
+/** Cards in lanes. An issue sits in one lane: its first assignee, or its first label by name. Catch-all lanes go last. */
+export function repoLanes(issues: RepoIssue[], mode: RepoLaneMode): RepoLane[] {
+	if (mode === 'none') return [{ id: 'all', name: '', items: issues }];
+	const lanes = new Map<string, RepoLane>();
+	const put = (id: string, make: () => Omit<RepoLane, 'items'>, i: RepoIssue) => {
+		const l = lanes.get(id) ?? { ...make(), items: [] };
+		l.items.push(i);
+		lanes.set(id, l);
+	};
+	for (const i of issues) {
+		if (mode === 'assignee') {
+			const a = i.assignees[0];
+			if (a) put(`a:${a.login}`, () => ({ id: `a:${a.login}`, name: a.name ?? a.login, user: a }), i);
+			else put('rest', () => ({ id: 'rest', name: 'Unassigned', user: null, rest: true }), i);
+		} else if (mode === 'author') {
+			const a = i.author;
+			if (a) put(`u:${a.login}`, () => ({ id: `u:${a.login}`, name: a.name ?? a.login, user: a }), i);
+			else put('rest', () => ({ id: 'rest', name: 'Unknown author', user: null, rest: true }), i);
+		} else if (mode === 'label') {
+			const l = [...i.labels].sort((x, y) => x.name.localeCompare(y.name))[0];
+			if (l) put(`l:${l.name}`, () => ({ id: `l:${l.name}`, name: l.name, color: l.color }), i);
+			else put('rest', () => ({ id: 'rest', name: 'No label', rest: true }), i);
+		} else {
+			if (i.milestone) put(`m:${i.milestone}`, () => ({ id: `m:${i.milestone}`, name: i.milestone! }), i);
+			else put('rest', () => ({ id: 'rest', name: 'No milestone', rest: true }), i);
+		}
+	}
+	return [...lanes.values()].sort((x, y) => Number(!!x.rest) - Number(!!y.rest) || x.name.localeCompare(y.name));
+}
+
+/* ---------- View (this browser) ---------- */
+
+export type RepoCardField = 'labels' | 'milestone' | 'comments' | 'assignee';
+export const REPO_CARD_FIELDS: { id: RepoCardField; name: string }[] = [
+	{ id: 'labels', name: 'Labels' },
+	{ id: 'milestone', name: 'Milestone' },
+	{ id: 'comments', name: 'Comment count' },
+	{ id: 'assignee', name: 'Assignee' }
+];
+export interface RepoView {
+	columnSize: 'fixed' | 'flex';
+	hide: RepoCardField[];
+	lanes: RepoLaneMode;
+}
+export const DEFAULT_REPO_VIEW: RepoView = { columnSize: 'fixed', hide: [], lanes: 'none' };
+const VIEW_KEY = 'boardapp:repo-view';
+
+export function loadRepoView(): RepoView {
+	try {
+		const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Partial<RepoView>;
+		return {
+			columnSize: v.columnSize === 'flex' ? 'flex' : 'fixed',
+			hide: (v.hide ?? []).filter((x) => REPO_CARD_FIELDS.some((f) => f.id === x)),
+			lanes: LANE_MODES.some((m) => m.id === v.lanes) ? v.lanes! : 'none'
+		};
+	} catch {
+		return { ...DEFAULT_REPO_VIEW };
+	}
+}
+export function saveRepoView(v: RepoView): void {
+	try {
+		localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+	} catch {
+		/* storage blocked: the view lasts for this visit */
+	}
 }
 
 /** Cards per column: open ones by last update, done ones by when they were closed (newest first). */

@@ -1,18 +1,23 @@
 <!--
-	A card on a repository board. The whole card is a link to the issue (it opens the side panel) and the drag handle;
-	cards of people who cannot move them still start a drag, which explains what moving needs.
+	A card on a repository board, laid out like a space board card (lib/board/Card.svelte): summary, labels, then a
+	row with the issue's state icon, its number, milestone, comments and assignees. The whole card is a link to the
+	issue (it opens the side panel) and the drag handle; cards of people who cannot move them still start a drag, which
+	explains what moving needs.
 -->
 <script lang="ts">
 	import { closedNotPlanned, type RepoIssue } from '@boardapp/shared/repoBoard';
 	import Avatar from '#lib/ui/Avatar.svelte';
+	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import LabelChip from '#lib/ui/LabelChip.svelte';
-	import { MessageSquare, Milestone } from '@lucide/svelte';
+	import { CircleCheck, CircleDot, CircleSlash, MessageSquare, Milestone } from '@lucide/svelte';
+	import type { RepoCardField } from './board';
 
 	let {
 		issue,
 		href,
 		selected = false,
 		dragging = false,
+		hide = [],
 		onopen,
 		ondragstart,
 		ondragend
@@ -21,16 +26,23 @@
 		href: string;
 		selected?: boolean;
 		dragging?: boolean;
+		/** Fields the View menu hides. */
+		hide?: RepoCardField[];
 		onopen: (e: MouseEvent) => void;
 		ondragstart: (e: DragEvent) => void;
 		ondragend: () => void;
 	} = $props();
 
+	const shown = (f: RepoCardField) => !hide.includes(f);
 	const notPlanned = $derived(closedNotPlanned(issue));
+	const closed = $derived(issue.state === 'CLOSED');
 	const aria = $derived(
-		[`#${issue.number} ${issue.title}`, issue.state === 'CLOSED' ? (notPlanned ? 'closed as not planned' : 'closed') : '', issue.assignees.length ? `assigned to ${issue.assignees.map((a) => a.login).join(', ')}` : '']
-			.filter(Boolean)
-			.join(', ')
+		[
+			`#${issue.number}`,
+			issue.title,
+			closed ? (notPlanned ? 'closed as not planned' : 'closed') : 'open',
+			issue.assignees.length ? `assigned to ${issue.assignees.map((a) => a.name ?? a.login).join(' and ')}` : 'unassigned'
+		].join(', ')
 	);
 </script>
 
@@ -48,19 +60,28 @@
 	{ondragend}
 >
 	<span class="line-clamp-2 text-sm font-medium {notPlanned ? 'text-muted' : ''}" aria-hidden="true">{issue.title}</span>
-	{#if issue.labels.length}
+	{#if issue.labels.length && shown('labels')}
 		<span class="flex items-center gap-1 overflow-hidden" style="max-height:20px" aria-hidden="true">
 			{#each issue.labels.slice(0, 2) as l (l.name)}<LabelChip label={l} />{/each}
 			{#if issue.labels.length > 2}<span class="text-xs text-muted">+{issue.labels.length - 2}</span>{/if}
 		</span>
 	{/if}
-	<span class="flex items-center gap-2 text-xs text-muted" aria-hidden="true">
-		<span class="font-mono tabular-nums {issue.state === 'CLOSED' ? 'line-through' : ''}">#{issue.number}</span>
+	<span class="flex items-center gap-1.5 text-xs text-muted" aria-hidden="true">
+		{#if !closed}
+			<CircleDot size={14} class="shrink-0 text-success" />
+		{:else if notPlanned}
+			<CircleSlash size={14} class="shrink-0" />
+		{:else}
+			<CircleCheck size={14} class="shrink-0 text-link" />
+		{/if}
+		<ItemKey itemKey={`#${issue.number}`} done={closed} />
 		{#if notPlanned}<span class="rounded-xs bg-btn-secondary px-1">Not planned</span>{/if}
-		{#if issue.milestone}<span class="flex min-w-0 items-center gap-0.5"><Milestone size={12} class="shrink-0" /><span class="truncate">{issue.milestone}</span></span>{/if}
+		{#if issue.milestone && shown('milestone')}
+			<span class="flex min-w-0 items-center gap-0.5" title={`Milestone ${issue.milestone}`}><Milestone size={12} class="shrink-0" /><span class="truncate">{issue.milestone}</span></span>
+		{/if}
 		<span class="flex-1"></span>
-		{#if issue.comments}<span class="flex items-center gap-0.5"><MessageSquare size={12} />{issue.comments}</span>{/if}
-		{#if issue.assignees.length}
+		{#if issue.comments && shown('comments')}<span class="flex items-center gap-0.5 tabular-nums"><MessageSquare size={12} />{issue.comments}</span>{/if}
+		{#if issue.assignees.length && shown('assignee')}
 			<span class="flex -space-x-1">{#each issue.assignees.slice(0, 2) as a (a.login)}<Avatar user={a} size={20} />{/each}</span>
 		{/if}
 	</span>

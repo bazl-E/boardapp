@@ -166,7 +166,8 @@ export function installRepoBoardMock(server: MockServer): void {
 		const m = find(params.owner!, params.repo!);
 		return {
 			repo: structuredClone(m.info),
-			labels: m.info.hasIssues ? [...new Set(m.issues.flatMap((i) => i.labels.map((l) => l.name)))].sort() : [],
+			labels: m.info.hasIssues ? [...new Map(m.issues.flatMap((i) => i.labels.map((l) => [l.name, { name: l.name, color: l.color }] as const))).values()].sort((x, y) => x.name.localeCompare(y.name)) : [],
+			milestones: m.info.hasIssues ? [...new Set(m.issues.map((i) => i.milestone).filter((x): x is string => !!x))].sort() : [],
 			viewer: server.signedIn ? { signedIn: true, login: ME.login, permission: m.permission, space: m.space ? { key: m.space } : null } : { signedIn: false, login: null, permission: 'none', space: null },
 			fetchedAt: new Date().toISOString()
 		};
@@ -185,8 +186,13 @@ export function installRepoBoardMock(server: MockServer): void {
 		}
 		const q = query.q?.trim().toLowerCase();
 		if (q) list = list.filter((i) => `${i.title}\n${i.body}`.toLowerCase().includes(q));
-		if (query.label) list = list.filter((i) => i.labels.some((l) => l.name === query.label));
-		if (query.assignee) list = list.filter((i) => (query.assignee === '-' ? !i.assignees.length : i.assignees.some((a) => a.login === query.assignee)));
+		// Lists arrive as JSON, as GitHub's search gets them: any value of one list, every list.
+		const listOf = (k: string): string[] => (query[k] ? (JSON.parse(query[k]) as string[]).map((x) => x.toLowerCase()) : []);
+		const [people, labels, miles, authors] = ['assignees', 'labels', 'milestones', 'authors'].map(listOf) as [string[], string[], string[], string[]];
+		if (people.length) list = list.filter((i) => (people.includes('-') && !i.assignees.length) || i.assignees.some((a) => people.includes(a.login.toLowerCase())));
+		if (labels.length) list = list.filter((i) => i.labels.some((l) => labels.includes(l.name.toLowerCase())));
+		if (miles.length) list = list.filter((i) => (miles.includes('-') && !i.milestone) || (!!i.milestone && miles.includes(i.milestone.toLowerCase())));
+		if (authors.length) list = list.filter((i) => !!i.author && authors.includes(i.author.login.toLowerCase()));
 		list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		const end = page * REPO_PAGE_SIZE;
 		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false };
