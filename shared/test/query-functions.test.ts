@@ -109,6 +109,36 @@ describe('updatedBy()', () => {
 	});
 });
 
+describe('issue membership functions', () => {
+	const c: QueryContext = {
+		...ctx,
+		watchers: (id) => (id === '2' ? ['alex-dev'] : []),
+		links: (id) => (id === '4' ? ['APP-2'] : [])
+	};
+	it('watchedWorkItems(), linkedWorkItems() and parentEpic() match their field forms', () => {
+		expect(ids('issue IN watchedWorkItems()', c)).toEqual(ids('watcher = currentUser()', c));
+		expect(ids('issue NOT IN watchedWorkItems()', c)).toEqual(['1', '3', '4']);
+		expect(ids('issue IN linkedWorkItems(APP-2)', c)).toEqual(ids('linked = APP-2', c));
+		expect(ids('issue IN linkedWorkItems(APP-3)', c)).toEqual([]);
+		expect(ids('issue IN parentEpic(APP-1)')).toEqual(ids('parentEpic = APP-1'));
+		expect(ids('issue IN parentEpic(APP-2)')).toEqual([]);
+	});
+	it('refuse other fields and a missing item key', () => {
+		const wrong = compileQuery('status IN watchedWorkItems()', ctx);
+		expect(!wrong.ok && wrong.error.message).toBe('watchedWorkItems() cannot be used with status');
+		const missing = compileQuery('issue IN linkedWorkItems()', ctx);
+		expect(!missing.ok && missing.error.message).toMatch(/needs an item key/);
+	});
+	it('linkedWorkItems() asks for the links and is offered on key', () => {
+		const r = parseQuery('issue IN linkedWorkItems(APP-2)');
+		if (!r.ok) throw r.error;
+		expect(queryNeeds(r.ast)).toMatchObject({ links: true });
+		expect(complete('key = ', 6, {}).map((s) => s.label)).toEqual(
+			expect.arrayContaining(['watchedWorkItems()', 'linkedWorkItems()', 'parentEpic()'])
+		);
+	});
+});
+
 describe('linkType and space', () => {
 	it('linkType matches the link kinds, plus parent and child from the hierarchy', () => {
 		expect(ids('linkType = clones')).toEqual(['4']);
