@@ -56,6 +56,23 @@ trust. Use [the copy we host](https://app.boardapp.alcovetasks.com), or run your
 - **AI assistants welcome.** boardapp is an MCP server with OAuth 2.1: connect Claude or any MCP client with read,
   write or admin permission, limited to chosen spaces.
 
+## boardapp or GitHub Projects?
+
+Every boardapp space is a GitHub Project, so you don't have to pick one: boardapp adds Scrum, reports and the
+habits of a classic tracker on top of the same data. If a board is all you need, GitHub's own is simpler.
+
+- **GitHub on its own is enough** for a board, a table or a roadmap with custom fields and iterations; for a board
+  of one repository (GitHub's repository boards, in public preview since November 2026); for sub-issues, issue
+  types and dependencies; for its built-in workflows; and for keeping everything inside github.com.
+- **Add boardapp** for sprints you start and complete with a goal, where unfinished work moves to the next sprint
+  or the backlog; for burndown, velocity, cycle time and time in status reports; for a work log and time
+  tracking; for a query language with saved filters sent by email; for automation rules with conditions; and
+  for a familiar tracker when your team is leaving a paid one (it imports Jira's CSV export).
+- **Or use both.** boardapp reads and writes the same Project, so people can keep using github.com beside it,
+  and if you stop using boardapp you lose nothing.
+
+More detail on [the compare page](https://boardapp.alcovetasks.com/compare#github-projects).
+
 ## Features
 
 - Scrum and kanban boards with swimlanes, WIP limits, quick filters and drag and drop
