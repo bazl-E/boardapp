@@ -59,7 +59,8 @@ trust. Use [the copy we host](https://app.boardapp.alcovetasks.com), or run your
 ## Features
 
 - Scrum and kanban boards with swimlanes, WIP limits, quick filters and drag and drop
-- Repository boards: any repository's issues as a board at `/owner/repo` on the website, read-only until you sign in
+- Repository boards: any repository's issues as a board at `/owner/repo` on the website, with the space board's
+  filters (people, status, labels, milestones, authors), lanes and a List tab; read-only until you sign in
 - Backlog with ranking, sprints (parallel sprints optional), versions and components
 - Item view: sub-tasks, blocking links, comments, attachments, watchers, votes, work log, history, development panel
 - Search with filters, saved filters, filter emails, stars, a command palette and keyboard shortcuts
