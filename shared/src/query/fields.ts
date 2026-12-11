@@ -19,6 +19,7 @@ export type QueryFieldName =
 	| 'updated'
 	| 'resolved'
 	| 'due'
+	| 'lastViewed'
 	| 'description'
 	| 'comment'
 	| 'resolution'
@@ -72,6 +73,7 @@ export const FIELDS: FieldDef[] = [
 	{ name: 'description', aliases: ['body'], kind: 'text', description: 'Description only (search)', orderable: false },
 	{ name: 'comment', aliases: ['comments'], kind: 'text', description: 'Comment text (search)', orderable: false },
 	{ name: 'due', aliases: ['duedate'], kind: 'date', description: 'Due date', orderable: true },
+	{ name: 'lastViewed', aliases: ['lastvieweddate'], kind: 'date', description: 'When you last opened it', orderable: true },
 	{ name: 'resolution', aliases: [], kind: 'eq', description: "Done, Won't do or Duplicate", orderable: true },
 	{ name: 'flagged', aliases: ['flag'], kind: 'bool', description: 'true or false', orderable: true },
 	{ name: 'watcher', aliases: ['watchers'], kind: 'user', description: 'Watching person', orderable: false },
@@ -156,7 +158,8 @@ export const FUNCTIONS: FunctionDef[] = [
 	{ name: 'updatedBy', kinds: ['eq'], fields: ['key'], args: 3, description: 'Items a person created or changed, optionally between two dates' },
 	{ name: 'watchedWorkItems', kinds: ['eq'], fields: ['key'], args: 0, description: 'Items you watch' },
 	{ name: 'linkedWorkItems', kinds: ['eq'], fields: ['key'], args: 1, description: 'Items linked to the given item' },
-	{ name: 'parentEpic', kinds: ['eq'], fields: ['key'], args: 1, description: 'Items under the given epic' }
+	{ name: 'parentEpic', kinds: ['eq'], fields: ['key'], args: 1, description: 'Items under the given epic' },
+	{ name: 'workItemHistory', kinds: ['eq'], fields: ['key'], args: 0, description: 'Items you opened' }
 ];
 
 /** Whether `fn` can be used as a value of field `f` (kind `kind`). */

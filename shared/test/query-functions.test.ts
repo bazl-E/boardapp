@@ -139,6 +139,39 @@ describe('issue membership functions', () => {
 	});
 });
 
+describe('lastViewed and workItemHistory()', () => {
+	const viewed: Record<string, string> = { '1': '2026-12-08T10:00:00Z', '3': '2026-11-01T10:00:00Z' };
+	const c: QueryContext = { ...ctx, lastViewed: (id) => viewed[id] ?? null };
+	it('compares and sorts by when the person opened the item', () => {
+		expect(ids('lastViewed >= -7d', c)).toEqual(['1']);
+		expect(ids('lastViewed < -7d', c)).toEqual(['3']);
+		expect(ids('lastViewed IS EMPTY', c)).toEqual(['2', '4']);
+		expect(ids('hierarchyLevel >= -1 ORDER BY lastViewed DESC', c)).toEqual(['1', '3', '2', '4']);
+		// Without the view history (a board, an older caller) the field matches nothing but stays empty for IS EMPTY.
+		expect(ids('lastViewed >= -7d')).toEqual([]);
+		expect(ids('lastViewed IS EMPTY')).toEqual(['1', '2', '3', '4']);
+	});
+	it('workItemHistory() matches the items the person opened', () => {
+		expect(ids('issue IN workItemHistory()', c)).toEqual(['1', '3']);
+		expect(ids('issue NOT IN workItemHistory()', c)).toEqual(['2', '4']);
+		expect(ids('issue IN workItemHistory()', { ...c, me: undefined })).toEqual([]);
+		expect(ids('issue IN workItemHistory()', ctx)).toEqual([]);
+	});
+	it('asks for the view history and is offered in autocomplete', () => {
+		const need = (q: string) => {
+			const r = parseQuery(q);
+			if (!r.ok) throw r.error;
+			return queryNeeds(r.ast);
+		};
+		expect(need('lastViewed >= -7d')).toMatchObject({ views: true });
+		expect(need('issue IN workItemHistory()')).toMatchObject({ views: true });
+		expect(need('status WAS Done ORDER BY lastViewed')).toMatchObject({ views: true, history: true });
+		expect(need('status = Done')).toMatchObject({ views: false });
+		expect(complete('key = ', 6, {}).map((s) => s.label)).toContain('workItemHistory()');
+		expect(complete('lastv', 5, {}).map((s) => s.label)).toContain('lastViewed');
+	});
+});
+
 describe('linkType and space', () => {
 	it('linkType matches the link kinds, plus parent and child from the hierarchy', () => {
 		expect(ids('linkType = clones')).toEqual(['4']);

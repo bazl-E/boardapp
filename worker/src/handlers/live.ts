@@ -376,7 +376,7 @@ implement('GET /search', async (c, { query, session }) => {
 	// Query syntax: push what GitHub search can express, filter the rest after fetching.
 	const parsed = parseSearch(query.q);
 	// Extra reads only for what the query names (queryNeeds): none for a query without these pieces.
-	const needs = 'ast' in parsed ? queryNeeds(parsed.ast) : { history: false, links: false, linkTypes: false, votes: false, versions: false, sprints: false };
+	const needs = 'ast' in parsed ? queryNeeds(parsed.ast) : { history: false, links: false, linkTypes: false, votes: false, views: false, versions: false, sprints: false };
 	const groups: string[][] = [];
 	for (let i = 0; i < repoNames.length; i += REPOS_PER_SEARCH) groups.push(repoNames.slice(i, i + REPOS_PER_SEARCH));
 	let { group, after } = decodeSearchCursor(query.cursor);
@@ -449,6 +449,18 @@ implement('GET /search', async (c, { query, session }) => {
 	}
 	for (const r of results) r.item.watching = watched.has(r.item.id);
 	for (const n of named) n.watching = watched.has(n.id);
+	// The viewer's own view history (D1, item_views), for `lastViewed` and workItemHistory(); read only when named.
+	let viewedById: Map<string, string> | null = null;
+	if (needs.views && issueIds.length) {
+		viewedById = new Map();
+		for (let i = 0; i < issueIds.length; i += 90) {
+			const chunk = issueIds.slice(i, i + 90);
+			const v = await c.env.DB.prepare(`select issue_node_id as id, viewed_at as at from item_views where user_id = ?1 and issue_node_id in (${chunk.map((_, j) => `?${j + 2}`).join(',')})`)
+				.bind(session.user.id, ...chunk)
+				.all<{ id: string; at: string }>();
+			for (const r of v.results ?? []) viewedById.set(r.id, r.at);
+		}
+	}
 	const textById = new Map(d.search.nodes.map((n) => [n.id, { body: n.body ?? '', comments: (n.comments?.nodes ?? []).map((x) => x.body).join('\n') }]));
 	// WAS, CHANGED and updatedBy(): the hits' last 100 timeline events, in batches of REPORT_BATCH (a search page
 	// has at most 50 hits, so one GraphQL call).
@@ -505,6 +517,7 @@ implement('GET /search', async (c, { query, session }) => {
 				...(linkInfo
 					? { links: (id: string) => linkInfo!.get(id)?.links ?? [], votes: (id: string) => linkInfo!.get(id)?.votes ?? 0, linkTypes: (id: string) => linkInfo!.get(id)?.types ?? [] }
 					: {}),
+				...(viewedById ? { lastViewed: (id: string) => viewedById!.get(id) ?? null } : {}),
 				...(versions ? { versions } : {}),
 				...(sprintList ? { sprints: sprintList } : {}),
 				descriptions: (it) => textById.get(it.id)?.body ?? '',

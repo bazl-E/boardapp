@@ -1,5 +1,13 @@
 # shared/ changes (for the app worker)
 
+## 2026-12-11, search worker: lastViewed field and workItemHistory()
+
+- New `lastViewed` date field (alias `lastvieweddate`, allowed in ORDER BY) and `workItemHistory()` function
+  (`issue IN workItemHistory()`). Both read the signed-in person's own view history: at most one row per person
+  and item, refreshed at most once a minute by the item view's presence heartbeat, deleted after 90 days by the
+  daily cleanup. Search reads it from D1 only when a query names it (`QueryContext.lastViewed`, `queryNeeds()`
+  `views` flag). See `worker/migrations/0018_item_views.sql`.
+
 ## 2026-12-09, attachments worker: attachments (additive)
 
 - New `shared/src/attachments.ts` (also exported from the index): `Attachment` schema, limits (`MAX_FILE_BYTES`
