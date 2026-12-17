@@ -35,6 +35,12 @@ export interface QueryContext {
 	/** Votes on an item, for `votes`. Without it every item has 0. */
 	votes?: (itemId: string) => number;
 	/**
+	 * When the signed-in person last opened an item (ISO timestamp), for `lastViewed` and workItemHistory().
+	 * Search only: the Worker reads it from D1, one row per person and item. Without it the field matches
+	 * nothing and workItemHistory() matches nothing.
+	 */
+	lastViewed?: (itemId: string) => string | null;
+	/**
 	 * Link types of an item (lowercase, from LINK_TYPES: blocks, is blocked by, clones, causes, parent, child...),
 	 * for `linkType`. Without it only `parent` and `child` are known (from the item's parent and children).
 	 */
@@ -50,15 +56,17 @@ export interface QueryContext {
 
 /**
  * The extra data a query needs from the caller: item history (WAS, CHANGED, updatedBy()), links (`linked`,
- * `linkType`, `linkedWorkItems()`), votes, the version list (version functions) and sprint states (sprint functions, when no space
- * is given). Callers fetch only what is named.
+ * `linkType`, `linkedWorkItems()`), votes, the view history (`lastViewed`, `workItemHistory()`), the version
+ * list (version functions) and sprint states (sprint functions, when no space is given). Callers fetch only
+ * what is named.
  */
-export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; linkTypes: boolean; votes: boolean; versions: boolean; sprints: boolean } {
-	const out = { history: false, links: false, linkTypes: false, votes: false, versions: false, sprints: false };
+export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; linkTypes: boolean; votes: boolean; views: boolean; versions: boolean; sprints: boolean } {
+	const out = { history: false, links: false, linkTypes: false, votes: false, views: false, versions: false, sprints: false };
 	const seeValue = (v: ValueNode) => {
 		if (v.kind !== 'func') return;
 		if (v.name === 'updatedBy') out.history = true;
 		if (v.name === 'linkedWorkItems') out.links = true;
+		if (v.name === 'workItemHistory') out.views = true;
 		if (/Version/.test(v.name)) out.versions = true;
 		if (/Sprints$/.test(v.name)) out.sprints = true;
 	};
@@ -66,6 +74,7 @@ export function queryNeeds(ast: QueryAst): { history: boolean; links: boolean; l
 		if (name === 'linked') out.links = true;
 		if (name === 'linkType') out.linkTypes = true;
 		if (name === 'votes') out.votes = true;
+		if (name === 'lastViewed') out.views = true;
 	};
 	const visit = (e: Expr | null): void => {
 		if (!e) return;
@@ -330,6 +339,12 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 	}
 
 	function dateOf(f: QueryFieldName, it: Item): number | null {
+		if (f === 'lastViewed') {
+			const at = ctx.lastViewed ? ctx.lastViewed(it.id) : null;
+			if (!at) return null;
+			const ms = Date.parse(at);
+			return Number.isNaN(ms) ? null : ms;
+		}
 		const s =
 			f === 'updated'
 				? it.updatedAt
@@ -468,7 +483,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 		// `key IN updatedBy(user, from, to)` is a test on the item's history, not a list of keys.
 		const byUser = values.filter((v): v is ValueNode & { kind: 'func' } => v.kind === 'func' && v.name === 'updatedBy');
 		// `issue IN watchedWorkItems()` and friends test the item itself, not a list of keys.
-		const membership = ['watchedWorkItems', 'linkedWorkItems', 'parentEpic'];
+		const membership = ['watchedWorkItems', 'linkedWorkItems', 'parentEpic', 'workItemHistory'];
 		const memberFns = values.filter((v): v is ValueNode & { kind: 'func' } => v.kind === 'func' && membership.includes(v.name));
 		const rest = values.filter((v) => !(v.kind === 'func' && (v.name === 'updatedBy' || membership.includes(v.name))));
 		const set = new Set(rest.flatMap((v) => valueTokens(field, v)));
@@ -503,11 +518,15 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 		};
 	}
 
-	/** watchedWorkItems(), linkedWorkItems(key) and parentEpic(key): the item watched by you, linked to the key, or under the epic. */
+	/** watchedWorkItems(), linkedWorkItems(key), parentEpic(key) and workItemHistory(): the item watched by you, linked to the key, under the epic, or opened by you. */
 	function membershipPred(field: FieldRef, v: ValueNode & { kind: 'func' }): Pred {
 		if (!functionFits(findFunction(v.name)!, field.name, fieldDef(field.name).kind))
 			throw new QueryError(`${v.name}() cannot be used with ${field.name}`, v.start, v.end);
 		if (v.name === 'watchedWorkItems') return (it) => !!me && tokens('watcher', it).includes(me);
+		if (v.name === 'workItemHistory') {
+			const lastViewed = ctx.lastViewed;
+			return (it) => !!me && !!lastViewed && lastViewed(it.id) !== null;
+		}
 		const a = v.args[0];
 		if (!a || a.kind !== 'value') throw new QueryError(`${v.name}() needs an item key, for example ${v.name}(APP-12)`, v.start, v.end);
 		const want = lc(a.text);
@@ -634,6 +653,7 @@ export function compileAst(ast: QueryAst, ctx: QueryContext = {}): CompiledQuery
 			case 'updated':
 			case 'resolved':
 			case 'due':
+			case 'lastViewed':
 				return dateOf(f, it);
 			case 'storyPoints':
 				return it.points;

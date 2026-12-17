@@ -113,11 +113,17 @@ describe('session lifetimes', () => {
 		const live = await signIn('ivy');
 		await env.DB.prepare('update sessions set expires_at = ?1 where user_id = ?2').bind(new Date(Date.now() - 1000).toISOString(), idle.userId).run();
 		await env.DB.prepare('update sessions set created_at = ?1 where user_id = ?2').bind(new Date(Date.now() - 31 * 86400_000).toISOString(), old.userId).run();
+		const view = (id: string, daysAgo: number) =>
+			env.DB.prepare('insert into item_views (user_id, issue_node_id, viewed_at) values (?1, ?2, ?3)').bind(live.userId, id, new Date(Date.now() - daysAgo * 86400_000).toISOString()).run();
+		await view('I_old', 91);
+		await view('I_new', 89);
 		await cleanup(env);
 		const left = async (u: string) => (await env.DB.prepare('select count(*) as n from sessions where user_id = ?1').bind(u).first<{ n: number }>())!.n;
 		expect(await left(idle.userId)).toBe(0);
 		expect(await left(old.userId)).toBe(0);
 		expect(await left(live.userId)).toBe(1);
+		const views = await env.DB.prepare('select issue_node_id from item_views where user_id = ?1').bind(live.userId).all<{ issue_node_id: string }>();
+		expect((views.results ?? []).map((r) => r.issue_node_id)).toEqual(['I_new']);
 	});
 });
 

@@ -41,6 +41,28 @@ describe('watchers and votes', () => {
 		expect(after.viewers.map((v) => v.login)).toEqual(['viewer-b']);
 	});
 
+	it('presence records the view per person, refreshed at most once a minute', async () => {
+		const a = await signIn('viewer-c');
+		const b = await signIn('viewer-d');
+		const sid = await seedSpace(a.userId);
+		mockGitHub().graphql('CanRead', { node: { id: 'PVT_p1' } }, { node: { id: 'PVT_p1' } }, { node: { id: 'PVT_p1' } }, { node: { id: 'PVT_p1' } });
+		const beat = (cookie: string) => call('/api/items/I_1/presence', { cookie, method: 'PUT', body: JSON.stringify({ sid }) });
+		const viewedAt = async (userId: string) =>
+			(await env.DB.prepare('select viewed_at from item_views where user_id = ?1 and issue_node_id = ?2').bind(userId, 'I_1').first<{ viewed_at: string }>())?.viewed_at ?? null;
+		await beat(a.cookie);
+		const first = await viewedAt(a.userId);
+		expect(first).not.toBeNull();
+		await beat(a.cookie); // within the minute: the row is left alone
+		expect(await viewedAt(a.userId)).toBe(first);
+		await env.DB.prepare('update item_views set viewed_at = ?1 where user_id = ?2 and issue_node_id = ?3').bind(new Date(Date.now() - 120_000).toISOString(), a.userId, 'I_1').run();
+		await beat(a.cookie); // older than a minute: refreshed
+		const refreshed = (await viewedAt(a.userId))!;
+		expect(Date.parse(refreshed)).toBeGreaterThan(Date.parse(first!));
+		await beat(b.cookie); // someone else's view is their own row
+		expect(await viewedAt(b.userId)).not.toBeNull();
+		expect(await viewedAt(a.userId)).toBe(refreshed);
+	});
+
 	it('adds and removes another person who signed in; unknown people are refused', async () => {
 		const { cookie, userId } = await signIn('social-3');
 		await signIn('social-friend');

@@ -42,6 +42,15 @@ implement('PUT /items/:iid/presence', async (c, { params, body, session }) => {
 	const d = await gh(session).graphql<{ node: { id: string } | null }>(DOCS.CanRead, { id: row.project_node_id }, { allowPartial: true });
 	if (!d.node?.id) throw notFound('You cannot open this space');
 	const u = session.user;
+	// View history for lastViewed and workItemHistory(): one row per person and item, refreshed at most once a minute.
+	const now = new Date();
+	await c.env.DB.prepare(
+		`insert into item_views (user_id, issue_node_id, viewed_at) values (?1, ?2, ?3)
+		 on conflict (user_id, issue_node_id) do update set viewed_at = excluded.viewed_at
+		 where item_views.viewed_at < ?4`
+	)
+		.bind(u.id, params.iid, now.toISOString(), new Date(now.getTime() - 60_000).toISOString())
+		.run();
 	const viewers = await roomPresence(c.env, row.id, { itemId: params.iid, login: u.login, name: u.name, avatarUrl: u.avatarUrl, leave: body.leave });
 	return { viewers };
 });
