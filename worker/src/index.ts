@@ -48,7 +48,12 @@ app.all('*', async (c) => {
 	const headers = new Headers(c.req.raw.headers);
 	headers.delete('if-none-match');
 	headers.delete('if-modified-since');
-	return c.env.ASSETS.fetch(new Request(c.req.raw, { headers }));
+	const page = await c.env.ASSETS.fetch(new Request(c.req.raw, { headers }));
+	// The app is a signed-in tool, not a website: keep search engines from indexing any of its paths (a repository
+	// board for any public repo under /gh/* was being indexed under the app's own domain). The marketing site is separate.
+	const out = new Response(page.body, page);
+	out.headers.set('X-Robots-Tag', 'noindex');
+	return out;
 });
 
 /** Daily cleanup (03:00 UTC). */
