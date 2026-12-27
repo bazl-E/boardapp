@@ -70,8 +70,9 @@ describe('MCP OAuth: happy path with the SDK client', () => {
 		const tools = await client.listTools();
 		const names = tools.tools.map((t) => t.name);
 		expect(names).toContain('list_spaces');
-		expect(names).toContain('delete_item');
-		const del = tools.tools.find((t) => t.name === 'delete_item')!;
+		// A write connection: write tools with their annotations, no admin tools.
+		expect(names).not.toContain('delete_item');
+		const del = tools.tools.find((t) => t.name === 'delete_comment')!;
 		expect(del.annotations?.destructiveHint).toBe(true);
 		expect(tools.tools.find((t) => t.name === 'get_item')!.annotations?.readOnlyHint).toBe(true);
 		const res = (await client.callTool({ name: 'list_saved_filters', arguments: {} })) as { isError?: boolean };

@@ -112,7 +112,7 @@
       <tr><td><strong>admin</strong></td><td class="wrap-ok">Space and board settings, workflow statuses, priorities, labels, repositories, custom fields, work types, automation and its rules, notification rules; create, adopt and remove spaces; delete and transfer items; delete sprints, versions and components.</td></tr>
     </tbody>
   </table></div>
-  <p>Admin includes write, and write includes read. GitHub still has the last word: without write access to a repository on GitHub, an assistant with the write permission is refused just like you would be.</p>
+  <p>Admin includes write, and write includes read. The assistant is only offered the tools its permission allows: a read-only connection does not list a single tool that changes something, and boardapp refuses such a call anyway. GitHub still has the last word: without write access to a repository on GitHub, an assistant with the write permission is refused just like you would be.</p>
 </section>
 
 <section id="spaces">
@@ -150,7 +150,7 @@
 
 <section id="tools">
   <h2>Tools by area</h2>
-  <p>There are 127 tools: 44 read, 56 write and 27 admin. Every action in the app has a tool unless there is a written reason not to (deleting your account, for example, is only possible on the app's Account page). Your assistant lists them all with their descriptions.</p>
+  <p>There are 127 tools: 44 read, 56 write and 27 admin. Every action in the app has a tool unless there is a written reason not to (deleting your account, for example, is only possible on the app's Account page). Your assistant lists the ones its permission allows, with their descriptions.</p>
   <div class="tbl"><table>
     <thead><tr><th>Area</th><th>Examples</th></tr></thead>
     <tbody>
