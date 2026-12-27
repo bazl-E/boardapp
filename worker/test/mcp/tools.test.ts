@@ -68,6 +68,33 @@ describe('MCP authorization: scopes', () => {
 	});
 });
 
+describe('MCP tool list: only the tools the connection may use', () => {
+	const listed = async (conn: Connected) => ((await (await rpc(conn.accessToken, 'tools/list')).json()) as { result: { tools: { name: string }[] } }).result.tools.map((x) => x.name).sort();
+	const names = (...scopes: string[]) => TOOLS.filter((d) => scopes.includes(d.scope)).map((d) => d.name).sort();
+
+	it('read lists no write or admin tool, write lists no admin tool, admin lists them all', async () => {
+		expect(await listed(await connect({ scopes: ['read'] }))).toEqual(names('read'));
+		expect(await listed(await connect({ scopes: ['write'] }))).toEqual(names('read', 'write'));
+		expect(await listed(await connect({ scopes: ['admin'] }))).toEqual(names('read', 'write', 'admin'));
+	});
+
+	it('a permission taken off the connection takes its tools off the list on the next request', async () => {
+		c = await connect({ scopes: ['read', 'write'] });
+		expect(await listed(c)).toContain('delete_comment');
+		await env.DB.prepare("update mcp_grants set scopes = 'read' where id = ?1").bind(c.grantId).run();
+		expect(await listed(c)).toEqual(names('read'));
+	});
+
+	it('calling a tool that is not listed is still refused by the server, with the reason', async () => {
+		c = await connect({ scopes: ['read'] });
+		const calls = stubGitHub();
+		const r = await callTool(c.accessToken, 'delete_item', { sid: ALLOWED, iid: 'I_1', confirm: true });
+		expect(errCode(r)).toBe('insufficient_scope');
+		expect(r.structuredContent!.error!.message).toContain('"admin"');
+		expect(calls).toEqual([]);
+	});
+});
+
 describe('MCP authorization: space allow-list', () => {
 	it('every tool that takes a space or item refuses a space outside the grant', async () => {
 		c = await connect({ scopes: ['admin'], spaces: [ALLOWED] });

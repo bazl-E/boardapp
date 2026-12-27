@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { routes, type RouteKey } from '@boardapp/shared/api';
 import { MCP_SCOPES, scopeAllows, type McpScope } from '@boardapp/shared/mcp/types';
 import { Hono } from 'hono';
@@ -34,7 +34,7 @@ import {
 	type ReportFilters
 } from '@boardapp/shared/reports/aggregate';
 import type { ItemHistory, ReportHistoryPage } from '@boardapp/shared/reports/history';
-import { pathParams, TOOLS, type ReportKind, type ToolDef } from './tools';
+import { pathParams, TOOL_BY_NAME, TOOLS, type ReportKind, type ToolDef } from './tools';
 
 /** Per grant: 60 calls a minute (memory, per isolate) and 1,000 a day (D1 audit log, global). */
 export const MCP_LIMITS = { perMinute: 60, perDay: 1000 } as const;
@@ -209,6 +209,9 @@ export interface McpCallContext {
 	tokenScopes: string[];
 }
 
+/** What the connection may do now: the permissions on the grant that the access token carries too. */
+const grantedScopes = (cc: McpCallContext, grant: GrantRow): string[] => splitList(grant.scopes).filter((s) => cc.tokenScopes.includes(s));
+
 export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown): Promise<CallToolResult> {
 	const { env, ctx } = cc;
 	const parsed = inputShape(d).safeParse(rawArgs ?? {});
@@ -219,7 +222,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	// Fresh grant row on every call: revocation takes effect at once.
 	const grant = await getGrant(env, cc.grant.id);
 	if (!grant || grant.revoked_at) return fail('revoked', 'This connection was revoked. Connect the app again.');
-	const granted = splitList(grant.scopes).filter((s) => cc.tokenScopes.includes(s));
+	const granted = grantedScopes(cc, grant);
 	if (!scopeAllows(granted, d.scope)) return fail('insufficient_scope', `This tool needs the "${d.scope}" scope, which this connection does not have.`);
 	const allowed = grant.spaces ? splitList(grant.spaces) : null;
 	const sid = typeof args.sid === 'string' ? args.sid : undefined;
@@ -818,17 +821,25 @@ export interface McpProps {
 
 const scopeText = (s: McpScope) => (s === 'read' ? 'read' : s === 'write' ? 'write' : 'admin');
 
+/**
+ * The server for one request. It lists only the tools the connection's permissions allow, so a read-only connection
+ * never offers an assistant a way to change something. The list is a courtesy, not the lock: a call to any tool goes
+ * through runTool, which checks the permission again.
+ */
 export function buildServer(cc: McpCallContext): McpServer {
+	const granted = grantedScopes(cc, cc.grant);
+	const canChange = granted.some((s) => s !== 'read');
 	const server = new McpServer(
 		{ name: 'boardapp', version: '1.0.0' },
 		{
 			instructions:
 				'Board app tools: spaces, boards, backlog, items, comments, history, work log, sprints, versions, components, attachments, reports, dashboards, notifications, saved filters, stars, templates, notification and automation rules. ' +
 				UNTRUSTED_NOTE +
-				' Tools marked destructive need confirm: true; ask the person first.'
+				(canChange ? ' Tools marked destructive need confirm: true; ask the person first.' : ' This connection is read-only: it has no tools that change anything.')
 		}
 	);
 	for (const d of TOOLS) {
+		if (!scopeAllows(granted, d.scope)) continue;
 		const readOnly = d.scope === 'read';
 		server.registerTool(
 			d.name,
@@ -841,6 +852,11 @@ export function buildServer(cc: McpCallContext): McpServer {
 			async (args: unknown) => runTool(cc, d, args)
 		);
 	}
+	// Every call goes to runTool, also for a tool left off the list: the person's app is told which permission is missing.
+	server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+		const d = TOOL_BY_NAME.get(params.name);
+		return d ? runTool(cc, d, params.arguments) : fail('unknown_tool', 'There is no tool with that name.');
+	});
 	return server;
 }
 
