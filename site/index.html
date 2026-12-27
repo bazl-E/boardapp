@@ -36,7 +36,7 @@
   .hero .wrap { display: grid; grid-template-columns: minmax(0, 4.7fr) minmax(0, 7.3fr); gap: 48px; align-items: center; }
   .hero h1 .ln { display: block; overflow: hidden; padding-bottom: 0.06em; }
   .hero h1 .ln > span { display: block; animation: rise 900ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
-  .hero .lead, .hero .actions, .hero .note { animation: fadeUp 700ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
+  .hero .lead, .hero .swap-form, .hero .actions, .hero .note { animation: fadeUp 700ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .hero .alt { font-size: 15px; color: var(--ink-2); margin-left: 4px; }
   .note { margin: 18px 0 0; font-size: 14px; color: var(--ink-3); display: flex; gap: 8px; align-items: center; }
@@ -448,6 +448,8 @@
   .addr-cols { display: flex; gap: 8px; margin-top: 18px; font: 500 13px/1 var(--font); color: var(--ink-2); }
   .addr-cols span { flex: 1; display: flex; align-items: center; gap: 6px; padding: 10px; border-radius: 8px; background: var(--wash); }
   .addr-cols i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .swap-more p { margin: 0 0 12px; color: var(--ink-2); }
+  .hero .swap-form { margin: 0 0 24px; }
   .swap-form label { display: block; font-weight: 600; margin-bottom: 8px; }
   .swap-row { display: flex; gap: 10px; }
   .swap-row input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--rule-2); border-radius: 9px; background: var(--white); color: var(--ink); font: 400 16px/1 var(--mono); }
@@ -456,7 +458,7 @@
   .swap-msg { margin: 10px 0 0; color: var(--ink-2); font-size: 15px; }
   .swap-msg.err { color: var(--warn); }
   @media (max-width: 860px) { .swap { grid-template-columns: 1fr; gap: 28px; } }
-  @media (max-width: 520px) { .swap-row { flex-direction: column; } .swap-row .btn { width: 100%; } .addr { padding: 18px; font-size: 14px; } }
+  @media (max-width: 520px) { .swap-row { flex-direction: column; } .swap-row input { flex: none; } .swap-row .btn { width: 100%; } .addr { padding: 18px; font-size: 14px; } }
 </style>
 </head>
 <body>
@@ -492,7 +494,15 @@
       <div>
         <h1><span class="ln"><span>Plan on a board.</span></span><span class="ln"><span style="--d:90ms">Keep everything in&nbsp;GitHub.</span></span></h1>
         <p class="lead" style="--d:220ms">boardapp gives your team boards, a backlog, sprints and reports on top of the GitHub repositories you already use. Every card is a GitHub issue, so there is no second database to trust, and no bill to pay.</p>
-        <div class="actions" style="--d:320ms">
+        <form class="swap-form" id="swap-form" style="--d:280ms" novalidate>
+          <label for="swap-input">See any GitHub repository as a board</label>
+          <div class="swap-row">
+            <input id="swap-input" name="repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github.com/owner/repo" aria-describedby="swap-msg" />
+            <button class="btn btn-dark" type="submit">Open board</button>
+          </div>
+          <p class="swap-msg" id="swap-msg" role="status">Public repositories open without signing in. Try <a href="/sveltejs/kit">sveltejs/kit</a>.</p>
+        </form>
+        <div class="actions" style="--d:360ms">
           <a class="btn btn-primary" data-app="try" href="#start">Try it free</a>
           <a class="btn btn-quiet" data-app="signin" href="#start"><svg aria-hidden="true"><use href="#i-gh"/></svg>Sign in with GitHub</a>
         </div>
@@ -572,14 +582,10 @@
           <div class="addr-row new"><span class="host" data-site-host>boardapp.alcovetasks.com</span>/microsoft/vscode</div>
           <div class="addr-cols"><span><i style="--c:var(--todo)"></i>To do</span><span><i style="--c:var(--doing)"></i>In progress</span><span><i style="--c:var(--done)"></i>Done</span></div>
         </div>
-        <form class="swap-form" id="swap-form" data-reveal style="--d:180ms" novalidate>
-          <label for="swap-input">A GitHub repository</label>
-          <div class="swap-row">
-            <input id="swap-input" name="repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github.com/owner/repo" aria-describedby="swap-msg" />
-            <button class="btn btn-primary" type="submit">Open as a board</button>
-          </div>
-          <p class="swap-msg" id="swap-msg" role="status">Issue links work too: <code>/owner/repo/issues/12</code> opens that issue. Or try it on <a href="/microsoft/vscode">VS Code's issues</a>.</p>
-        </form>
+        <div class="swap-more" data-reveal style="--d:180ms">
+          <p>Issue links work too: <code>/owner/repo/issues/12</code> opens that issue.</p>
+          <p>Any size works. Try it on <a href="/microsoft/vscode">VS Code's issues</a>.</p>
+        </div>
       </div>
     </div>
   </section>
