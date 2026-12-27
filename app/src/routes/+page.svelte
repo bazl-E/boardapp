@@ -16,6 +16,7 @@
 		queryFn: () => api('GET /me'),
 		retry: (n: number, e: unknown) => !(e instanceof ApiRequestError && e.status === 401) && n < 2
 	}));
+	const options = createQuery(() => ({ queryKey: ['authOptions'], queryFn: () => api('GET /auth/options'), staleTime: Infinity }));
 	$effect(() => {
 		// SvelteKit 3: goto rejects a path that matches no route, so fall back to the spaces list.
 		if (me.data) goto(safeNext, { replace: true }).catch(() => goto('/spaces', { replace: true }));
@@ -44,11 +45,18 @@
 			<a class="btn btn-primary h-10 w-full text-md" href={signInUrl(safeNext)} data-sveltekit-reload>
 				<LogIn size={18} /> Continue with GitHub
 			</a>
+			{#if options.data?.chooseRepos}
+				<a class="btn btn-secondary mt-3 h-10 w-full text-md" href={signInUrl(safeNext, true)} data-sveltekit-reload>Choose which repositories</a>
+				<p class="mt-2 text-sm text-muted">
+					With the second button, GitHub gives boardapp only the repositories you pick, and what is public. It works for repository boards and for spaces
+					in an organisation. Spaces in a personal account need the first button.
+				</p>
+			{/if}
 		{/if}
 		<details class="mt-6 text-sm text-muted">
 			<summary class="cursor-pointer text-fg">What access does this ask for?</summary>
 			<ul class="mt-2 list-disc space-y-1 pl-5">
-				<li><strong>Repositories</strong>: to read and write issues, labels and milestones in the repos you link to a space.</li>
+				<li><strong>Repositories</strong>: to read and write issues, labels and milestones. GitHub's permission covers all your repositories; boardapp uses the ones you open or link to a space.</li>
 				<li><strong>Projects</strong>: each space is a GitHub Project, which holds status, priority, sprints and points.</li>
 				<li><strong>Organisations (read only)</strong>: to list the organisations you can create spaces in.</li>
 			</ul>

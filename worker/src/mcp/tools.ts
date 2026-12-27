@@ -221,6 +221,7 @@ export const TOOLS: ToolDef[] = [
  * (worker/test/mcp/coverage.test.ts checks that every route is either here or behind a tool).
  */
 export const NOT_TOOLS: Partial<Record<RouteKey, string>> = {
+	'GET /auth/options': 'Which sign-in buttons the sign-in page shows.',
 	'GET /auth/login': 'Browser sign-in redirect to GitHub; an MCP connection has its own OAuth flow.',
 	'GET /auth/callback': 'GitHub sign-in callback (also ends the MCP connection flow); not an action.',
 	'POST /auth/logout': 'Ends the browser session; MCP connections are revoked on the Connected apps page instead.',

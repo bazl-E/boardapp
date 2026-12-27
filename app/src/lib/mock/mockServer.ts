@@ -57,6 +57,8 @@ export type HintListener = (sid: string, hint: LiveHint) => void;
 /** In-memory implementation of the shared route contract. One instance per page load. */
 export class MockServer {
 	signedIn = true;
+	/** This copy offers the sign-in with chosen repositories, and the person used it (GitHub App). */
+	chosenRepos = false;
 	/** Set by DELETE /me (tests check it). */
 	accountDeleted = false;
 	spaces = new Map<string, SpaceState>();
@@ -337,7 +339,8 @@ export class MockServer {
 			this.signedIn = false;
 			return null;
 		},
-		'GET /me': () => ({ user: clone(ME), scopes: ['repo', 'project', 'read:org'], orgs: [{ login: 'acme', avatarUrl: null, blocksApp: false }] }),
+		'GET /me': () => ({ user: clone(ME), scopes: ['repo', 'project', 'read:org'], orgs: [{ login: 'acme', avatarUrl: null, blocksApp: false }], access: this.chosenRepos ? { chosenRepos: true, installUrl: 'https://github.com/apps/example/installations/new' } : { chosenRepos: false, installUrl: null } }),
+		'GET /auth/options': () => ({ chooseRepos: this.chosenRepos }),
 		'GET /spaces': () => ({ spaces: [...this.spaces.values()].map((s) => clone(s.space)) }),
 		'GET /repos': ({ query }) => ({
 			repos: REPOS.filter((r) => (!query.owner || r.owner === query.owner) && (!query.q || r.name.includes(query.q))).map(clone)

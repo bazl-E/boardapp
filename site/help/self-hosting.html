@@ -61,7 +61,7 @@
     <aside class="toc" aria-label="On this page">
       <details open><summary>On this page</summary><div>
         <h2>On this page</h2>
-        <ol><li><a href="#overview">What you will set up</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#code">Fork or clone the code</a></li><li><a href="#cloudflare">Sign in to Cloudflare</a></li><li><a href="#d1">D1 database and migrations</a></li><li><a href="#kv">KV namespace</a></li><li><a href="#durable-object">Durable Object</a></li><li><a href="#oauth-app">GitHub OAuth app</a></li><li><a href="#secrets">Secrets and variables</a></li><li><a href="#push">Web push keys</a></li><li><a href="#email">Email (optional)</a></li><li><a href="#deploy">Deploy</a></li><li><a href="#webhooks">Webhooks or polling</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#custom-domain">Custom domain</a></li><li><a href="#site">The website's app address</a></li><li><a href="#updating">Updating to a new version</a></li><li><a href="#backups">Backups</a></li><li><a href="#troubleshooting">Troubleshooting</a></li></ol>
+        <ol><li><a href="#overview">What you will set up</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#code">Fork or clone the code</a></li><li><a href="#cloudflare">Sign in to Cloudflare</a></li><li><a href="#d1">D1 database and migrations</a></li><li><a href="#kv">KV namespace</a></li><li><a href="#durable-object">Durable Object</a></li><li><a href="#oauth-app">GitHub OAuth app</a></li><li><a href="#github-app">Optional: choose repositories</a></li><li><a href="#secrets">Secrets and variables</a></li><li><a href="#push">Web push keys</a></li><li><a href="#email">Email (optional)</a></li><li><a href="#deploy">Deploy</a></li><li><a href="#webhooks">Webhooks or polling</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#custom-domain">Custom domain</a></li><li><a href="#site">The website's app address</a></li><li><a href="#updating">Updating to a new version</a></li><li><a href="#backups">Backups</a></li><li><a href="#troubleshooting">Troubleshooting</a></li></ol>
         <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html" aria-current="page">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
       </div></details>
     </aside>
@@ -148,6 +148,34 @@ pnpm install</code></pre></div>
   <div class="callout"><b>One callback for everything</b><p>Connected AI assistants reuse the same callback: their GitHub authorization comes back to <code>/api/auth/callback</code> with a state that starts with <code>mcp.</code>, and the Worker tells the two apart. Do not register a second callback. Use a separate OAuth app for local development, with <code>http://localhost:8787/api/auth/callback</code>.</p></div>
 </section>
 
+<section id="github-app">
+  <h2>Optional: let people choose repositories (GitHub App)</h2>
+  <p>An OAuth app always gets every repository a person can reach; GitHub has no way to narrow that. A GitHub App can be limited to chosen repositories. If you register one, the sign-in page gets a second button, <strong>Choose which repositories</strong>. The usual sign-in stays as it is.</p>
+  <div class="callout warn"><b>What does not work with it</b><p>GitHub has no permission that lets a GitHub App reach the Projects of a personal account. Spaces are GitHub Projects, so with this sign-in people can use spaces of an organisation and boards of repositories, but not spaces in their personal account. An organisation owner has to install the app on the organisation, or approve it.</p></div>
+  <p>On GitHub: <strong>Settings</strong>, <strong>Developer settings</strong>, <strong>GitHub Apps</strong>, <strong>New GitHub App</strong>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>GitHub App name</td><td class="wrap-ok">Your own name; it must be free on GitHub</td></tr>
+      <tr><td>Homepage URL</td><td class="wrap-ok">Your app address</td></tr>
+      <tr><td>Callback URL</td><td class="wrap-ok">Your app address and <code>/api/auth/callback</code> (the same as the OAuth app's)</td></tr>
+      <tr><td>Expire user authorization tokens</td><td class="wrap-ok">On</td></tr>
+      <tr><td>Request user authorization (OAuth) during installation</td><td class="wrap-ok">Off</td></tr>
+      <tr><td>Setup URL</td><td class="wrap-ok">Your app address and <code>/spaces</code></td></tr>
+      <tr><td>Webhook, Active</td><td class="wrap-ok">Off</td></tr>
+      <tr><td>Repository permissions</td><td class="wrap-ok">Issues: read and write. Contents: read and write (attachments, creating a branch, linking a repository to a Project). Pull requests, Deployments, Checks and Commit statuses: read. Webhooks: read and write, only if you use GitHub webhooks. Metadata: read (GitHub adds it).</td></tr>
+      <tr><td>Organization permissions</td><td class="wrap-ok">Projects: read and write. Issue types: read and write. Members: read.</td></tr>
+      <tr><td>Where can this GitHub App be installed?</td><td class="wrap-ok">Any account, unless only you use this copy</td></tr>
+    </tbody>
+  </table></div>
+  <p>Create it, <strong>Generate a new client secret</strong>, and set three secrets. The slug is the last part of the app's public address, <code>github.com/apps/&lt;slug&gt;</code>:</p>
+  <div class="code"><pre><code>npx wrangler secret put GITHUB_APP_CLIENT_ID --env production
+npx wrangler secret put GITHUB_APP_CLIENT_SECRET --env production
+npx wrangler secret put GITHUB_APP_SLUG --env production</code></pre></div>
+  <p>The button appears once all three are set. To turn it off again, delete one of them; people who signed in this way then have to sign in again.</p>
+  <p>Before you offer it to others, check it with a test organisation: sign in with the second button, install the app on one repository, open a space of the organisation, move a card, add a comment and an attachment, and make sure a private repository you did not pick cannot be opened.</p>
+</section>
+
 <section id="secrets">
   <h2>Secrets and variables</h2>
   <p>Secrets are stored with <code>wrangler secret put</code>, which prompts for the value so it never lands in your shell history or in the repository. The first one asks whether to create the <code>boardapp</code> Worker: answer yes.</p>
@@ -162,6 +190,7 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
     <tbody>
       <tr><td><code>GITHUB_CLIENT_ID</code></td><td>secret</td><td class="wrap-ok">The OAuth app's client ID.</td></tr>
       <tr><td><code>GITHUB_CLIENT_SECRET</code></td><td>secret</td><td class="wrap-ok">The OAuth app's client secret: token exchange and refresh, and withdrawing access when someone deletes their account.</td></tr>
+      <tr><td><code>GITHUB_APP_CLIENT_ID</code>, <code>GITHUB_APP_CLIENT_SECRET</code>, <code>GITHUB_APP_SLUG</code></td><td>secret, optional</td><td class="wrap-ok">Signing in with <a href="#github-app">chosen repositories</a>. Off unless all three are set.</td></tr>
       <tr><td><code>SESSION_KEY</code></td><td>secret</td><td class="wrap-ok">32 random bytes, base64. The AES-256-GCM key that encrypts stored GitHub tokens and the short-lived sign-in cookies. Keep it stable: changing it signs everyone out.</td></tr>
       <tr><td><code>WEBHOOK_SECRET</code></td><td>secret</td><td class="wrap-ok">32 random bytes, hex. Checks the signature of GitHub webhook deliveries.</td></tr>
       <tr><td><code>VAPID_PUBLIC_KEY</code></td><td>secret</td><td class="wrap-ok">Web Push public key (base64url, uncompressed P-256 point).</td></tr>

@@ -42,6 +42,7 @@ export function implementedRoutes(): RouteKey[] {
 
 /** Routes that work without a session. */
 export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
+	'GET /auth/options',
 	'GET /auth/login',
 	'GET /auth/callback',
 	'POST /webhooks/github',

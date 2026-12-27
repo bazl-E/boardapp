@@ -39,7 +39,8 @@
 	let steps = $state<{ step: string; status: 'done' | 'skipped' | 'failed' | 'pending'; detail?: string }[]>([]);
 	let tick = $state(0);
 
-	const owners = $derived([ui.me?.user.login, ...(ui.me?.orgs ?? []).filter((o) => !o.blocksApp).map((o) => o.login)].filter(Boolean) as string[]);
+	// Signed in with chosen repositories, GitHub gives no access to the Projects of a personal account.
+	const owners = $derived([ui.me?.access.chosenRepos ? null : ui.me?.user.login, ...(ui.me?.orgs ?? []).filter((o) => !o.blocksApp).map((o) => o.login)].filter(Boolean) as string[]);
 	$effect(() => {
 		if (!owner && owners[0]) owner = owners[0];
 	});

@@ -117,10 +117,11 @@ export interface Connected {
 }
 
 /** The whole flow: register, sign in, consent, GitHub, code exchange. */
-export async function connect(o: { scopes?: string[]; spaces?: string[]; login?: string; approvals?: string } = {}): Promise<Connected> {
+export async function connect(o: { scopes?: string[]; spaces?: string[]; login?: string; approvals?: string; via?: 'app' } = {}): Promise<Connected> {
 	const clientId = await registerClient();
 	const { cookie, userId } = await signIn(o.login ?? 'alice', 'gho_browser_' + randomToken(4).replace(/[^a-z0-9]/gi, 'x'));
 	KNOWN_TOKENS.add(cookie.split('=')[1]!);
+	if (o.via) await env.DB.prepare('update sessions set via = ?1 where user_id = ?2').bind(o.via, userId).run();
 	const gid = (await env.DB.prepare('select github_id from users where id = ?1').bind(userId).first<{ github_id: number }>())!.github_id;
 	mockGitHubAuth(gid);
 	const verifier = randomToken(48);
@@ -142,6 +143,7 @@ export async function connect(o: { scopes?: string[]; spaces?: string[]; login?:
 	expect(post.status).toBe(302);
 	const gh = new URL(post.headers.get('location')!);
 	expect(gh.host).toBe('github.com');
+	expect([gh.searchParams.get('client_id'), gh.searchParams.has('scope')]).toEqual(o.via ? ['Iv1.app', false] : [(env as unknown as { GITHUB_CLIENT_ID: string }).GITHUB_CLIENT_ID, true]);
 	// The registered callback exactly: GitHub refused the sub-path /api/auth/callback/mcp on real use.
 	expect(new URL(gh.searchParams.get('redirect_uri')!).pathname).toBe('/api/auth/callback');
 	expect(gh.searchParams.get('state')).toMatch(/^mcp\./);

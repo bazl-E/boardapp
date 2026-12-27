@@ -21,5 +21,6 @@ export function signInError(code: string | null): string | null {
 	if (code === 'access_denied') return 'Sign-in was cancelled on GitHub. Try again when you are ready.';
 	if (code === 'state_expired') return 'Sign-in took too long or was started in another tab. Try again.';
 	if (code === 'exchange_failed') return 'GitHub did not accept the sign-in. Try again in a moment; if it keeps happening, the app\'s GitHub settings need checking.';
+	if (code === 'app_unavailable') return 'Signing in with chosen repositories is not set up on this copy of boardapp.';
 	return 'Sign-in did not finish. Try again.';
 }

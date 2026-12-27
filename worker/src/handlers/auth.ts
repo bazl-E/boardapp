@@ -5,6 +5,7 @@ import { decryptString, encryptString, randomToken, sha256B64url } from '../cryp
 import type { AppEnv } from '../env';
 import { HttpError } from '../errors';
 import { GitHub } from '../github';
+import { clientFor, githubAppOn, installUrl, type SignInVia } from '../github-app';
 import { implement } from '../routes';
 import { createSession, destroySession, GITHUB_TOKEN_URL, isLocalHttp, parseTokenResponse } from '../session';
 
@@ -24,6 +25,7 @@ interface OAuthState {
 	state: string;
 	verifier: string;
 	next: string;
+	via?: SignInVia;
 	exp: number;
 }
 
@@ -62,8 +64,14 @@ function timingSafeEqual(a: string, b: string): boolean {
 	return d === 0;
 }
 
+implement('GET /auth/options', async (c) => ({ chooseRepos: githubAppOn(c.env) }));
+
 implement('GET /auth/login', async (c, { query }) => {
-	const st: OAuthState = { state: randomToken(24), verifier: randomToken(48), next: safeNext(query.next), exp: Date.now() + STATE_TTL_MS };
+	const via: SignInVia = query.via === 'app' ? 'app' : 'oauth';
+	const client = clientFor(c.env, via);
+	// Never fall back to the wider sign-in when someone asked for the limited one.
+	if (!client) return c.redirect('/?error=app_unavailable', 302);
+	const st: OAuthState = { state: randomToken(24), verifier: randomToken(48), next: safeNext(query.next), via, exp: Date.now() + STATE_TTL_MS };
 	const challenge = await sha256B64url(st.verifier);
 	setCookie(c, oauthCookieName(c), await encryptString(JSON.stringify(st), c.env.SESSION_KEY, OAUTH_STATE_PURPOSE), {
 		path: '/',
@@ -73,9 +81,10 @@ implement('GET /auth/login', async (c, { query }) => {
 		maxAge: STATE_TTL_MS / 1000
 	});
 	const u = new URL(OAUTH_AUTHORIZE_URL);
-	u.searchParams.set('client_id', c.env.GITHUB_CLIENT_ID);
+	u.searchParams.set('client_id', client.id);
 	u.searchParams.set('redirect_uri', redirectUri(c));
-	u.searchParams.set('scope', OAUTH_SCOPES);
+	// A GitHub App has fixed permissions instead of scopes.
+	if (via === 'oauth') u.searchParams.set('scope', OAUTH_SCOPES);
 	u.searchParams.set('state', st.state);
 	u.searchParams.set('code_challenge', challenge);
 	u.searchParams.set('code_challenge_method', 'S256');
@@ -99,12 +108,15 @@ implement('GET /auth/callback', async (c, { query }) => {
 	}
 	if (st.exp < Date.now() || !timingSafeEqual(st.state, query.state!)) return signInFailed(c, 'state_expired', 'state expired or does not match');
 
+	const via: SignInVia = st.via === 'app' ? 'app' : 'oauth';
+	const client = clientFor(c.env, via);
+	if (!client) return signInFailed(c, 'exchange_failed', 'the GitHub App is not set up');
 	const res = await fetch(GITHUB_TOKEN_URL, {
 		method: 'POST',
 		headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
 		body: JSON.stringify({
-			client_id: c.env.GITHUB_CLIENT_ID,
-			client_secret: c.env.GITHUB_CLIENT_SECRET,
+			client_id: client.id,
+			client_secret: client.secret,
 			code: query.code,
 			redirect_uri: redirectUri(c),
 			code_verifier: st.verifier
@@ -125,7 +137,7 @@ implement('GET /auth/callback', async (c, { query }) => {
 		.bind(crypto.randomUUID(), ghUser.id, ghUser.login, ghUser.name, ghUser.avatar_url)
 		.first<{ id: string }>();
 	if (!row) throw new HttpError(500, 'internal', 'Could not save the user');
-	await createSession(c, { id: row.id, githubId: ghUser.id, login: ghUser.login, name: ghUser.name, avatarUrl: ghUser.avatar_url }, tokens);
+	await createSession(c, { id: row.id, githubId: ghUser.id, login: ghUser.login, name: ghUser.name, avatarUrl: ghUser.avatar_url }, tokens, via);
 	return c.redirect(safeNext(st.next), 302);
 });
 
@@ -134,7 +146,7 @@ implement('POST /auth/logout', async (c) => {
 	return null;
 });
 
-implement('GET /me', async (_c, { session }) => {
+implement('GET /me', async (c, { session }) => {
 	let orgs: { login: string; avatarUrl: string | null; blocksApp: boolean }[] = [];
 	try {
 		const list = await gh(session).rest<{ login: string; avatar_url: string | null }[]>('GET', '/user/orgs?per_page=100');
@@ -145,6 +157,7 @@ implement('GET /me', async (_c, { session }) => {
 	return {
 		user: { id: session.user.id, login: session.user.login, name: session.user.name, avatarUrl: session.user.avatarUrl },
 		scopes: session.scopes,
+		access: { chosenRepos: session.via === 'app', installUrl: session.via === 'app' ? installUrl(c.env) : null },
 		orgs
 	};
 });

@@ -179,8 +179,11 @@ const r = <P extends z.ZodTypeAny, Q extends z.ZodTypeAny, B extends z.ZodTypeAn
 	}) satisfies RouteDef;
 
 export const routes = {
-	/* ---- auth (5) ---- */
-	'GET /auth/login': r({ query: z.object({ next: z.string().optional() }), response: Redirect }),
+	/* ---- auth (6) ---- */
+	// chooseRepos: this copy also offers a sign-in limited to repositories the person picks on GitHub (a GitHub App).
+	'GET /auth/options': r({ response: z.object({ chooseRepos: z.boolean() }) }),
+	// via=app: that sign-in; anything else is the OAuth app.
+	'GET /auth/login': r({ query: z.object({ next: z.string().optional(), via: z.string().max(10).optional() }), response: Redirect }),
 	// error: GitHub sends `error=access_denied` (no code) when the user cancels (REV-33).
 	'GET /auth/callback': r({ query: z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional() }), response: Redirect }),
 	'POST /auth/logout': r({ response: NoContent }),

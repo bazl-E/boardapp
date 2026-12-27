@@ -3,6 +3,7 @@ import { MCP_SCOPES, MCP_SCOPE_TEXT, type McpScope } from '@boardapp/shared/mcp/
 import { decryptString, encryptString, randomToken, sha256B64url, sha256Hex } from '../crypto';
 import type { Env } from '../env';
 import { GitHub } from '../github';
+import { clientFor, type SignInVia } from '../github-app';
 import { OAUTH_AUTHORIZE_URL, OAUTH_SCOPES } from '../handlers/auth';
 import { MemoryLimiter } from '../ratelimit';
 import { GITHUB_TOKEN_URL, loadSession, parseTokenResponse } from '../session';
@@ -270,6 +271,8 @@ interface GitHubState {
 	scopes: McpScope[];
 	spaces: string[] | null;
 	approvals: 'browser' | 'chat';
+	/** The connection gets the same kind of GitHub access as the browser session that made it. */
+	via?: SignInVia;
 	exp: number;
 }
 
@@ -455,11 +458,13 @@ async function authorizePost(request: Request, env: McpEnv): Promise<Response> {
 		spaces = [...new Set(form.getAll('space').map(String))].filter((s) => /^[\w.:=+/-]{1,200}$/.test(s)).slice(0, 200);
 		if (!spaces.length) return bad('Pick at least one space, or every space.');
 	}
-	const gs: GitHubState = { state: MCP_STATE_PREFIX + randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, approvals: form.get('approvals') === 'chat' ? 'chat' : 'browser', exp: Date.now() + CONSENT_TTL_MS };
+	const gs: GitHubState = { state: MCP_STATE_PREFIX + randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, approvals: form.get('approvals') === 'chat' ? 'chat' : 'browser', via: session.via, exp: Date.now() + CONSENT_TTL_MS };
+	const client = clientFor(env, session.via);
+	if (!client) return bad('This way of signing in is not available any more. Sign out, sign in again and start again from the app.');
 	const gh = new URL(OAUTH_AUTHORIZE_URL);
-	gh.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
+	gh.searchParams.set('client_id', client.id);
 	gh.searchParams.set('redirect_uri', `${url(request).origin}${GH_CALLBACK_PATH}`);
-	gh.searchParams.set('scope', OAUTH_SCOPES);
+	if (session.via === 'oauth') gh.searchParams.set('scope', OAUTH_SCOPES);
 	gh.searchParams.set('state', gs.state);
 	gh.searchParams.set('code_challenge', await sha256B64url(gs.verifier));
 	gh.searchParams.set('code_challenge_method', 'S256');
@@ -489,10 +494,13 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 	const session = await browserSession(request, env);
 	if (!session || session.user.id !== st.userId) return bad('Sign in again and start again from the app.', 403);
 
+	const via: SignInVia = st.via === 'app' ? 'app' : 'oauth';
+	const client = clientFor(env, via);
+	if (!client) return bad('The connection state does not match. Start again from the app.');
 	const res = await fetch(GITHUB_TOKEN_URL, {
 		method: 'POST',
 		headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
-		body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${u.origin}${GH_CALLBACK_PATH}`, code_verifier: st.verifier })
+		body: JSON.stringify({ client_id: client.id, client_secret: client.secret, code, redirect_uri: `${u.origin}${GH_CALLBACK_PATH}`, code_verifier: st.verifier })
 	});
 	const tokenJson = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 	const tokens = res.ok ? parseTokenResponse(tokenJson) : null;
@@ -509,8 +517,8 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 	const helpers = env.OAUTH_PROVIDER!;
 	const grantId = crypto.randomUUID();
 	await env.DB.prepare(
-		`insert into mcp_grants (id, user_id, client_id, client_name, redirect_uri, scopes, spaces, token_ciphertext, refresh_ciphertext, token_expires_at, github_scopes, approvals)
-		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+		`insert into mcp_grants (id, user_id, client_id, client_name, redirect_uri, scopes, spaces, token_ciphertext, refresh_ciphertext, token_expires_at, github_scopes, approvals, via)
+		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`
 	)
 		.bind(
 			grantId,
@@ -524,7 +532,8 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 			tokens.refreshToken ? await encryptString(tokens.refreshToken, env.SESSION_KEY) : null,
 			tokens.expiresAt,
 			tokens.scopes.join(','),
-			st.approvals === 'chat' ? 'chat' : 'browser'
+			st.approvals === 'chat' ? 'chat' : 'browser',
+			via
 		)
 		.run();
 	const props: McpProps = { grantId, userId: st.userId };
