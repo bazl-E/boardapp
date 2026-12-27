@@ -19,7 +19,7 @@ import { Label, User } from './domain';
  * and In progress together; after that each column loads its own issues (`bucket` and `before`).
  *
  * A plain repository has no status field, so the column comes from the issue itself:
- * - Done: closed. Closed as not planned or as a duplicate is hidden unless "Show not planned" is on.
+ * - Done: closed. Closed as not planned or as a duplicate is there too, with a grey badge.
  * - In progress: open and assigned, or with a progress label (in progress, doing, wip, in review...).
  * - To do: every other open issue.
  */
@@ -217,10 +217,13 @@ export function repoColumn(i: Pick<RepoIssue, 'state' | 'assignees' | 'labels'>)
 	return 'todo';
 }
 
-/** Closed as not planned or as a duplicate: hidden from Done unless "Show not planned" is on. */
+/** Closed as not planned or as a duplicate: in Done with a grey badge. */
 export function closedNotPlanned(i: Pick<RepoIssue, 'state' | 'stateReason'>): boolean {
 	return i.state === 'CLOSED' && (i.stateReason === 'NOT_PLANNED' || i.stateReason === 'DUPLICATE');
 }
+
+/** The grey badge of an issue closed without being done (null for every other issue). */
+export const closedBadge = (i: Pick<RepoIssue, 'state' | 'stateReason'>): string | null => (closedNotPlanned(i) ? (i.stateReason === 'DUPLICATE' ? 'Duplicate' : 'Not planned') : null);
 
 export const bucketOf = (i: Pick<RepoIssue, 'state' | 'stateReason' | 'assignees' | 'labels'>): RepoBucket => (closedNotPlanned(i) ? 'notplanned' : repoColumn(i));
 

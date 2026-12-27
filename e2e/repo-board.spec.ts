@@ -22,8 +22,16 @@ test('RB-1 a repository opens as a board with To do, In progress and Done, and a
 	await expect(page.getByRole('link', { name: 'Open the APP space' })).toBeVisible();
 	await expect(column(page, 'To do').locator('[data-issue]')).toHaveCount(3);
 	await expect(column(page, 'In progress').locator('[data-issue]')).toHaveCount(3);
-	// Closed as not planned (#18) stays hidden until the Status filter asks for it.
+	// Closed as not planned (#18) is in Done with a grey badge, so the column, its header and the count line agree.
+	await expect(column(page, 'Done').locator('[data-issue]')).toHaveCount(3);
+	await expect(column(page, 'Done').locator('[data-col-count]')).toHaveText('3');
+	await expect(count(page)).toHaveText('Showing 6 of 6 open and 3 of 3 closed issues');
+	await expect(card(page, 18).getByText('Not planned')).toBeVisible();
+	await expect(card(page, 17).getByText('Not planned')).toHaveCount(0);
+	await pick(page, 'Done');
 	await expect(column(page, 'Done').locator('[data-issue]')).toHaveCount(2);
+	await expect(column(page, 'Done').locator('[data-col-count]')).toHaveText('2');
+	await pick(page, 'Done');
 	await pick(page, 'Closed as not planned');
 	await expect(column(page, 'Done').locator('[data-issue]')).toHaveCount(1);
 	await expect(card(page, 18)).toBeVisible();
@@ -214,7 +222,8 @@ test('RB-9 laid out like a space board: Group lanes, View fields, the List tab, 
 	// The List tab: the same issues as a table; a row opens the issue beside it.
 	await page.getByRole('link', { name: 'List' }).click();
 	await expect(page).toHaveURL(/\/gh\/acme\/app\?view=list$/);
-	await expect(page.getByTestId('repo-list').locator('tbody tr')).toHaveCount(9);
+	await expect(page.getByTestId('repo-list').locator('tbody tr')).toHaveCount(10);
+	await expect(page.getByTestId('repo-list').getByRole('row', { name: /Add a Slack integration/ })).toContainText('Not planned');
 	await page.getByTestId('repo-list').getByRole('link', { name: 'Export invoices as CSV' }).click();
 	await expect(page).toHaveURL(/\/gh\/acme\/app\/issues\/14\?view=list$/);
 	await expect(page.getByTestId('repo-issue-panel').getByRole('heading', { name: 'Export invoices as CSV' })).toBeVisible();

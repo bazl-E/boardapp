@@ -5,7 +5,7 @@
 	explains what moving needs.
 -->
 <script lang="ts">
-	import { closedNotPlanned, type RepoIssue } from '@boardapp/shared/repoBoard';
+	import { closedBadge, type RepoIssue } from '@boardapp/shared/repoBoard';
 	import Avatar from '#lib/ui/Avatar.svelte';
 	import ItemKey from '#lib/ui/ItemKey.svelte';
 	import LabelChip from '#lib/ui/LabelChip.svelte';
@@ -34,13 +34,13 @@
 	} = $props();
 
 	const shown = (f: RepoCardField) => !hide.includes(f);
-	const notPlanned = $derived(closedNotPlanned(issue));
+	const notPlanned = $derived(closedBadge(issue));
 	const closed = $derived(issue.state === 'CLOSED');
 	const aria = $derived(
 		[
 			`#${issue.number}`,
 			issue.title,
-			closed ? (notPlanned ? 'closed as not planned' : 'closed') : 'open',
+			closed ? (notPlanned ? `closed as ${notPlanned.toLowerCase()}` : 'closed') : 'open',
 			issue.assignees.length ? `assigned to ${issue.assignees.map((a) => a.name ?? a.login).join(' and ')}` : 'unassigned'
 		].join(', ')
 	);
@@ -75,7 +75,7 @@
 			<CircleCheck size={14} class="shrink-0 text-link" />
 		{/if}
 		<ItemKey itemKey={`#${issue.number}`} done={closed} />
-		{#if notPlanned}<span class="rounded-xs bg-btn-secondary px-1">Not planned</span>{/if}
+		{#if notPlanned}<span class="shrink-0 rounded-xs bg-btn-secondary px-1">{notPlanned}</span>{/if}
 		{#if issue.milestone && shown('milestone')}
 			<span class="flex min-w-0 items-center gap-0.5" title={`Milestone ${issue.milestone}`}><Milestone size={12} class="shrink-0" /><span class="truncate">{issue.milestone}</span></span>
 		{/if}
