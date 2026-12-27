@@ -13,3 +13,4 @@ export * from './merge';
 export * from './webLinks';
 export * from './worklog';
 export * from './repoBoard';
+export * from './tickets';

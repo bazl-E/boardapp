@@ -49,6 +49,7 @@ implement('DELETE /me', async (c, { session }) => {
 		// Rows that name the person without a foreign key: call records, and filters other people shared with them.
 		c.env.DB.prepare('delete from mcp_audit where user_id = ?1').bind(session.user.id),
 		c.env.DB.prepare('delete from saved_filter_shares where login = ?1').bind(session.user.login),
+		c.env.DB.prepare('update ticket_messages set login = null where login = ?1').bind(session.user.login),
 		c.env.DB.prepare('delete from users where id = ?1').bind(session.user.id)
 	]);
 	deleteCookie(c, cookieName(c), { path: '/', secure: !isLocalHttp(c) });

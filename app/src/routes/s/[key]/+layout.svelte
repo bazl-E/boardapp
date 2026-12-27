@@ -13,7 +13,7 @@
 	import { setSpaceCtx, ui } from '#lib/ui.svelte.js';
 	import { setTypeIcons } from '#lib/ui/typeIcons.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
-	import { Archive, ChartColumn, ChevronsLeft, Gauge, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
+	import { Archive, ChartColumn, ChevronsLeft, Gauge, ChevronsRight, Columns3, Copy, Ellipsis, ExternalLink, Eye, Inbox, LayoutTemplate, ListTodo, Palette, Paperclip, Pencil, Settings, Package, Puzzle, Share2, Star, Table2, Trash2, Users, X } from '@lucide/svelte';
 	import Menu from '#lib/ui/Menu.svelte';
 	import { fadeAlways, fadeQuick, fold, fromLeft, tabInk } from '#lib/ui/motion.js';
 	import { defaultTab, tabLabel, visibleTabs } from '#lib/settings/tabs.js';
@@ -121,6 +121,8 @@
 	const tabs = $derived([
 		...visibleTabs(space.data?.config).map((t) => ({ href: `/s/${key}/${t}`, label: tabLabel(space.data?.config, t), I: TAB_ICONS[t] })),
 		{ href: `/s/${key}/reports`, label: 'Reports', I: ChartColumn },
+		// Customer tickets: only on copies that turned them on, for people who can change the space.
+		...(ui.me?.tickets && space.data && space.data.viewerPermission !== 'read' ? [{ href: `/s/${key}/tickets`, label: 'Tickets', I: Inbox }] : []),
 		{ href: `/s/${key}/settings/details`, label: 'Space settings', I: Settings }
 	]);
 	const isCurrent = (href: string) => page.url.pathname === href || (href.endsWith('/settings/details') && page.url.pathname.startsWith(`/s/${key}/settings`));

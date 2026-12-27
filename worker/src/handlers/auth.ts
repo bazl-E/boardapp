@@ -8,6 +8,7 @@ import { GitHub } from '../github';
 import { clientFor, githubAppOn, installUrl, type SignInVia } from '../github-app';
 import { implement } from '../routes';
 import { createSession, destroySession, GITHUB_TOKEN_URL, isLocalHttp, parseTokenResponse } from '../session';
+import { ticketsOn } from './tickets';
 
 /** GitHub scopes asked for at sign-in. No user:email: nothing reads GitHub email addresses (email notifications use an address the person types and confirms). */
 export const OAUTH_SCOPES = 'repo project read:org read:user';
@@ -158,6 +159,7 @@ implement('GET /me', async (c, { session }) => {
 		user: { id: session.user.id, login: session.user.login, name: session.user.name, avatarUrl: session.user.avatarUrl },
 		scopes: session.scopes,
 		access: { chosenRepos: session.via === 'app', installUrl: session.via === 'app' ? installUrl(c.env) : null },
+		tickets: ticketsOn(c.env),
 		orgs
 	};
 });

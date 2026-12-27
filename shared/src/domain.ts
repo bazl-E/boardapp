@@ -22,7 +22,9 @@ export const Me = z.object({
 	scopes: z.array(z.string()),
 	orgs: z.array(z.object({ login: z.string(), avatarUrl: z.string().nullable().optional(), blocksApp: z.boolean() })),
 	/** chosenRepos: signed in with the GitHub App, which reaches only the repositories picked at `installUrl`. */
-	access: z.object({ chosenRepos: z.boolean(), installUrl: z.string().nullable() })
+	access: z.object({ chosenRepos: z.boolean(), installUrl: z.string().nullable() }),
+	/** This copy of boardapp has customer tickets turned on (TICKETS=on). */
+	tickets: z.boolean()
 });
 export type Me = z.infer<typeof Me>;
 

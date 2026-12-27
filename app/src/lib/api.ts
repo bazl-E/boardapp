@@ -7,6 +7,7 @@ import { installSpaceMock } from './settings/mock';
 import { installPlatformMock } from './mock/platform';
 import { installNavMock } from './shell/mock-nav';
 import { installRepoBoardMock } from './repo/mock';
+import { installTicketMock } from './tickets/mock';
 
 /**
  * Mock mode: `VITE_MOCK=1` at build or dev time, or `?mock=1` in the URL (remembered for the tab,
@@ -20,7 +21,7 @@ function mockFlag(): boolean {
 	const q = new URLSearchParams(location.search).get('mock');
 	try {
 		if (q === '1' || q === 'reset') sessionStorage.setItem('boardapp-mock', '1');
-		if (q === 'reset') (sessionStorage.removeItem(MOCK_DB), sessionStorage.removeItem('boardapp-mock-repos'));
+		if (q === 'reset') (sessionStorage.removeItem(MOCK_DB), sessionStorage.removeItem('boardapp-mock-repos'), sessionStorage.removeItem('boardapp-mock-ticket-db'));
 		if (q === '0') sessionStorage.removeItem('boardapp-mock');
 		return sessionStorage.getItem('boardapp-mock') === '1';
 	} catch {
@@ -35,6 +36,7 @@ if (mockServer) installSpaceMock(mockServer);
 if (mockServer) installPlatformMock(mockServer);
 if (mockServer) installNavMock(mockServer);
 if (mockServer) installRepoBoardMock(mockServer);
+if (mockServer) installTicketMock(mockServer);
 
 if (mockServer && typeof window !== 'undefined') {
 	// Handy in the console: __mock.failNext = 'POST /items/:iid/rank'
@@ -42,6 +44,7 @@ if (mockServer && typeof window !== 'undefined') {
 	try {
 		if (sessionStorage.getItem('boardapp-mock-signed-out') === '1') mockServer.signedIn = false;
 		if (sessionStorage.getItem('boardapp-mock-chosen-repos') === '1') mockServer.chosenRepos = true;
+		if (sessionStorage.getItem('boardapp-mock-tickets') === '1') mockServer.tickets = true;
 		const saved = sessionStorage.getItem(MOCK_DB);
 		if (saved) mockServer.restore(saved);
 	} catch {

@@ -35,6 +35,7 @@ import { automationRuleRouteShapes } from './automationRules';
 import { mergeRouteShapes } from './merge';
 import { worklogRouteShapes } from './worklog';
 import { repoBoardRouteShapes } from './repoBoard';
+import { ticketRouteShapes } from './tickets';
 
 /**
  * The API contract: one entry per route in architecture.md's API tables (67, each method counted).
@@ -502,7 +503,10 @@ export const routes = {
 	...mergeRouteShapes,
 	...worklogRouteShapes,
 	// Repository boards: any repository's issues as a board, without a space (repoBoard.ts).
-	...repoBoardRouteShapes
+	...repoBoardRouteShapes,
+
+	/* ---- customer tickets, optional (11, tickets.ts) ---- */
+	...ticketRouteShapes
 } as const;
 
 export type Routes = typeof routes;

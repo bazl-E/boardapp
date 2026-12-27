@@ -61,7 +61,7 @@
     <aside class="toc" aria-label="On this page">
       <details open><summary>On this page</summary><div>
         <h2>On this page</h2>
-        <ol><li><a href="#overview">What you will set up</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#code">Fork or clone the code</a></li><li><a href="#cloudflare">Sign in to Cloudflare</a></li><li><a href="#d1">D1 database and migrations</a></li><li><a href="#kv">KV namespace</a></li><li><a href="#durable-object">Durable Object</a></li><li><a href="#oauth-app">GitHub OAuth app</a></li><li><a href="#github-app">Optional: choose repositories</a></li><li><a href="#secrets">Secrets and variables</a></li><li><a href="#push">Web push keys</a></li><li><a href="#email">Email (optional)</a></li><li><a href="#deploy">Deploy</a></li><li><a href="#webhooks">Webhooks or polling</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#custom-domain">Custom domain</a></li><li><a href="#site">The website's app address</a></li><li><a href="#updating">Updating to a new version</a></li><li><a href="#backups">Backups</a></li><li><a href="#troubleshooting">Troubleshooting</a></li></ol>
+        <ol><li><a href="#overview">What you will set up</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#code">Fork or clone the code</a></li><li><a href="#cloudflare">Sign in to Cloudflare</a></li><li><a href="#d1">D1 database and migrations</a></li><li><a href="#kv">KV namespace</a></li><li><a href="#durable-object">Durable Object</a></li><li><a href="#oauth-app">GitHub OAuth app</a></li><li><a href="#github-app">Optional: choose repositories</a></li><li><a href="#secrets">Secrets and variables</a></li><li><a href="#push">Web push keys</a></li><li><a href="#email">Email (optional)</a></li><li><a href="#tickets">Customer tickets (optional)</a></li><li><a href="#deploy">Deploy</a></li><li><a href="#webhooks">Webhooks or polling</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#custom-domain">Custom domain</a></li><li><a href="#site">The website's app address</a></li><li><a href="#updating">Updating to a new version</a></li><li><a href="#backups">Backups</a></li><li><a href="#troubleshooting">Troubleshooting</a></li></ol>
         <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html" aria-current="page">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
       </div></details>
     </aside>
@@ -199,6 +199,7 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
       <tr><td><code>RESEND_API_KEY</code></td><td>secret, optional</td><td class="wrap-ok">Email through Resend. Without it email is off.</td></tr>
       <tr><td><code>MAIL_FROM</code></td><td>variable or secret, optional</td><td class="wrap-ok">The sender, for example <code>boardapp &lt;notifications@example.com&gt;</code>, on a domain verified at Resend.</td></tr>
       <tr><td><code>APP_URL</code></td><td>variable</td><td class="wrap-ok">Your public address, no trailing slash. Used for links in notifications and emails and for the MCP origin check.</td></tr>
+      <tr><td><code>TICKETS</code></td><td>variable, optional</td><td class="wrap-ok"><code>on</code> turns <a href="#tickets">customer tickets</a> on. Unset or anything else: off.</td></tr>
       <tr><td><code>MAIL_PROVIDER</code></td><td>variable</td><td class="wrap-ok"><code>resend</code> in production; <code>log</code> keeps mail in D1 for local development; unset turns email off.</td></tr>
       <tr><td><code>DEV_MODE</code></td><td>local only</td><td class="wrap-ok"><code>1</code> in <code>.dev.vars</code> for local development. Never set it in production: the deploy script refuses to run if it finds it.</td></tr>
     </tbody>
@@ -235,6 +236,27 @@ node scripts/gen-keys.mjs webhook | npx wrangler secret put WEBHOOK_SECRET --env
     <li>Set <code>MAIL_FROM</code> (with <code>BOARDAPP_MAIL_FROM</code> when you deploy, or under <code>env.production.vars</code>). <code>MAIL_PROVIDER</code> is already <code>resend</code> in <code>env.production</code>.</li>
   </ol>
   <p>If the key or the sender is missing, the app says email is off and keeps working. Every message carries a one-click unsubscribe link, and mail only goes to addresses their owners confirmed.</p>
+</section>
+
+<section id="tickets">
+  <h2>Customer tickets (optional)</h2>
+  <p>People without a GitHub account can write to your team through a form. Tickets, with the names and email addresses customers choose to give, are kept in your own D1 database. This is off until you turn it on, and it is off on the hosted copy.</p>
+  <ol>
+    <li>Turn it on for your copy: <code>npx wrangler secret put TICKETS --env production</code>, and enter <code>on</code>. Locally, put <code>TICKETS=on</code> in <code>.dev.vars</code>.</li>
+    <li>In a space, a space admin opens <strong>Tickets</strong>, <strong>Set up the form</strong>, and gives the form's address to customers.</li>
+    <li>Link each ticket to an issue: pick one, or create one from the ticket. boardapp does not copy the customer's message into the issue, because the repository may be public.</li>
+  </ol>
+  <div class="tbl"><table>
+    <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+    <tbody>
+      <tr><td>Who can read tickets</td><td class="wrap-ok">Everyone who can change the space on GitHub (write access to the Project). People who can only read it, also when the Project is public, see none.</td></tr>
+      <tr><td>What a customer can open</td><td class="wrap-ok">Their own ticket, with a private link shown after sending. Anyone who has the link can read and write in that ticket, and a lost link cannot be recovered. The page never shows the issue, the repository or who answered.</td></tr>
+      <tr><td>Notifications</td><td class="wrap-ok">None yet, on either side: the team looks at the Tickets tab, the customer at the private page.</td></tr>
+      <tr><td>Spam</td><td class="wrap-ok">Limits: about 5 messages a minute from one address, 60 new tickets an hour and 1,000 open tickets per space, 5,000 characters a message. There is no CAPTCHA. Someone who sends enough spam can use up the hourly limit for real customers; close the form or add a Cloudflare rate limiting rule for <code>/api/support/*</code>.</td></tr>
+      <tr><td>Deletion</td><td class="wrap-ok">A space admin can delete a ticket at any time. Closed tickets are deleted 180 days after closing, and all of them when the space is removed from boardapp. D1 recovery copies last up to 30 days longer.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout warn"><b>You hold other people's data</b><p>With tickets on, you keep personal data of your customers. Tell them so in your own privacy notice, and delete a ticket when its customer asks. To turn tickets off, run <code>npx wrangler secret delete TICKETS --env production</code>: every ticket page and form stops answering, and the stored tickets stay until you delete them.</p></div>
 </section>
 
 <section id="deploy">

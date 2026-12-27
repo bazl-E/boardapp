@@ -59,6 +59,8 @@ export class MockServer {
 	signedIn = true;
 	/** This copy offers the sign-in with chosen repositories, and the person used it (GitHub App). */
 	chosenRepos = false;
+	/** This copy has customer tickets turned on (TICKETS=on). */
+	tickets = false;
 	/** Set by DELETE /me (tests check it). */
 	accountDeleted = false;
 	spaces = new Map<string, SpaceState>();
@@ -339,7 +341,7 @@ export class MockServer {
 			this.signedIn = false;
 			return null;
 		},
-		'GET /me': () => ({ user: clone(ME), scopes: ['repo', 'project', 'read:org'], orgs: [{ login: 'acme', avatarUrl: null, blocksApp: false }], access: this.chosenRepos ? { chosenRepos: true, installUrl: 'https://github.com/apps/example/installations/new' } : { chosenRepos: false, installUrl: null } }),
+		'GET /me': () => ({ user: clone(ME), scopes: ['repo', 'project', 'read:org'], orgs: [{ login: 'acme', avatarUrl: null, blocksApp: false }], access: this.chosenRepos ? { chosenRepos: true, installUrl: 'https://github.com/apps/example/installations/new' } : { chosenRepos: false, installUrl: null }, tickets: this.tickets }),
 		'GET /auth/options': () => ({ chooseRepos: this.chosenRepos }),
 		'GET /spaces': () => ({ spaces: [...this.spaces.values()].map((s) => clone(s.space)) }),
 		'GET /repos': ({ query }) => ({

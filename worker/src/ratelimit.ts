@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv, RateLimitBinding } from './env';
-import { errorJson } from './errors';
+import { errorJson, HttpError } from './errors';
 
 /**
  * API rate limits:
@@ -21,7 +21,8 @@ import { errorJson } from './errors';
 export const LIMITS = {
 	session: 120,
 	ip: 60,
-	signin: 20
+	signin: 20,
+	ticket: 5
 } as const;
 export const WINDOW_MS = 60_000;
 
@@ -73,6 +74,13 @@ async function check(binding: RateLimitBinding | undefined, key: string, limit: 
 
 function clientIp(c: Context<AppEnv>): string | null {
 	return c.req.header('cf-connecting-ip') ?? null;
+}
+
+/** Messages from people without an account (ticket forms): a few a minute per address, on top of the limits above. */
+export async function limitTickets(c: Context<AppEnv>): Promise<void> {
+	const ip = clientIp(c);
+	const wait = ip ? memoryLimiter.hit(`ticket:${ip}`, LIMITS.ticket) : 0;
+	if (wait) throw new HttpError(429, 'too_many_requests', 'Too many messages. Wait a moment and try again.', wait);
 }
 
 /** Runs after `sessionMiddleware`, so the session id is known. */
