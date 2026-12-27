@@ -1,10 +1,10 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { grantLimiter } from '../../src/mcp/server';
+import { canRemove, grantLimiter } from '../../src/mcp/server';
 import { TOOLS } from '../../src/mcp/tools';
 import { issue, project, seedSpace } from '../fixtures';
 import { mockGitHub } from '../helpers';
-import { callTool, connect, errCode, GRANT_GH_TOKEN, rpc } from './harness';
+import { callApproved, callTool, connect, errCode, GRANT_GH_TOKEN, rpc } from './harness';
 
 /**
  * End to end through the real `/mcp` endpoint: a connection made with the real OAuth flow (register, consent,
@@ -27,7 +27,7 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
 		for (const d of TOOLS) {
 			const t = tools.find((x) => x.name === d.name)!;
-			expect([t.annotations.readOnlyHint, t.annotations.destructiveHint], d.name).toEqual([d.scope === 'read', !!d.destructive || !!d.destructiveWhen]);
+			expect([t.annotations.readOnlyHint, t.annotations.destructiveHint], d.name).toEqual([d.scope === 'read', canRemove(d)]);
 		}
 	});
 
@@ -50,7 +50,7 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		expect((stars.stars as { targetId: string }[]).map((s) => s.targetId).sort()).toEqual(['I_1', sid].sort());
 		expect(errCode(await callTool(c.accessToken, 'unstar', { sid, body: { kind: 'item', targetId: 'I_1' } }))).toBe('ok');
 
-		// Saved filters: create, change, delete (delete needs confirm).
+		// Saved filters: create, change, delete (delete needs an approval).
 		const created = await callTool(c.accessToken, 'create_saved_filter', { body: { name: 'My bugs', query: 'type = Bug', spaceId: sid } });
 		expect(errCode(created), JSON.stringify(created.structuredContent)).toBe('ok');
 		const fid = result(created).id as string;
@@ -58,7 +58,7 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		const preview = await callTool(c.accessToken, 'delete_saved_filter', { body: { id: fid } });
 		expect((result(preview) as { preview: boolean }).preview).toBe(true);
 		expect(await env.DB.prepare('select 1 as x from saved_filters where id = ?1').bind(fid).first()).not.toBeNull();
-		expect(errCode(await callTool(c.accessToken, 'delete_saved_filter', { body: { id: fid }, confirm: true }))).toBe('ok');
+		expect(errCode(await callApproved(c, 'delete_saved_filter', { body: { id: fid } }))).toBe('ok');
 		expect(await env.DB.prepare('select 1 as x from saved_filters where id = ?1').bind(fid).first()).toBeNull();
 
 		// A private dashboard: save, list, delete.
@@ -66,7 +66,7 @@ describe('MCP end to end: new tools through /mcp with a test grant', () => {
 		expect(errCode(await callTool(c.accessToken, 'save_dashboard', { sid, did: 'mine', body: dash }))).toBe('ok');
 		const dl = result(await callTool(c.accessToken, 'dashboard_list', { sid }));
 		expect(dl.dashboards).toContainEqual({ id: 'mine', name: { untrusted_text: 'My view' }, shared: false, widgets: 1, widgetKinds: ['burndown'] });
-		expect(errCode(await callTool(c.accessToken, 'delete_dashboard', { sid, did: 'mine', confirm: true }))).toBe('ok');
+		expect(errCode(await callApproved(c, 'delete_dashboard', { sid, did: 'mine' }))).toBe('ok');
 		expect(await env.DB.prepare('select 1 as x from dashboards where id = ?1 and user_id = ?2').bind('mine', c.userId).first()).toBeNull();
 
 		// Notification preferences round trip; notification rules and templates read.

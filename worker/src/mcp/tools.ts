@@ -8,7 +8,7 @@ import type { McpScope } from '@boardapp/shared/mcp/types';
  *
  * - `scope`: the grant scope the tool needs (read < write < admin).
  * - `space`: 'required' when the tool acts inside a space (checked against the grant's allow-list).
- * - `destructive`: needs `confirm: true`; without it the tool only says what would happen.
+ * - `destructive`: needs an approval for the exact call (approvals.ts); without it the tool only says what would happen.
  */
 export interface ToolDef {
 	name: string;
@@ -22,7 +22,7 @@ export interface ToolDef {
 	/** Accepts a `body` object (validated by the route's own schema). */
 	body?: boolean;
 	destructive?: boolean;
-	/** Destructive only for some bodies (deleting options or labels, moving items to another space): then it needs `confirm` too. */
+	/** Destructive only for some bodies (deleting options or labels, moving items to another space): then it needs an approval too. */
 	destructiveWhen?: (body: Record<string, unknown>) => boolean;
 	/** Custom runner name in server.ts instead of the plain route call. */
 	custom?: 'upload' | 'download' | 'summary' | 'report' | 'dashboards' | 'rules' | 'history' | 'stars';
@@ -167,10 +167,10 @@ export const TOOLS: ToolDef[] = [
 	t('edit_component', 'PATCH /spaces/:sid/components', 'write', 'Edit a component', 'Edit a component.', W),
 	t('mark_notifications_read', 'POST /notifications/read', 'write', 'Mark notifications read', 'body.ids or body.all: true.', W),
 
-	// ---- destructive (write scope, confirm required)
+	// ---- destructive (write scope, approval required)
 	t('complete_sprint', 'POST /spaces/:sid/sprints/:spid/complete', 'write', 'Complete a sprint', 'Complete a sprint; open items go to body.destination (backlog, new, or a sprint id).', D),
 	t('archive_item', 'POST /items/:iid/archive', 'write', 'Archive an item', 'Archive an item (it can be restored).', D),
-	t('merge_items', 'POST /spaces/:sid/merge', 'write', 'Merge items', 'Merge body.mergeIds (1 to 10) into body.keepId: the kept item gets their descriptions (each under a heading with its key), labels and assignees, their sub-items and links (blocks, is blocked by, relates, clones, causes) move to it, it gets one comment listing what was merged, and the others are closed as duplicates of it. First call with body.dryRun: true (changes nothing, needs no confirm) to get the plan and show it to the person. After they agree, send confirm: true with body.step = 0 and every `next` the response gives until next is null (one step per call).', D),
+	t('merge_items', 'POST /spaces/:sid/merge', 'write', 'Merge items', 'Merge body.mergeIds (1 to 10) into body.keepId: the kept item gets their descriptions (each under a heading with its key), labels and assignees, their sub-items and links (blocks, is blocked by, relates, clones, causes) move to it, it gets one comment listing what was merged, and the others are closed as duplicates of it. First call with body.dryRun: true (changes nothing, needs no approval) to get the plan and show it to the person. Then call with body.step = 0; the approval you get covers every step of this merge: send it with step 0 and with every `next` the response gives until next is null (one step per call).', D),
 	t('remove_child', 'DELETE /items/:iid/children/:cid', 'write', 'Remove a sub-task link', 'Detach a sub-task from its parent.', { destructive: true }),
 	t('remove_blocked_by', 'DELETE /items/:iid/blocked-by', 'write', 'Remove a blocking link', 'Remove a blocked-by link.', D),
 	t('remove_watcher', 'DELETE /items/:iid/watchers', 'write', 'Remove a watcher', 'body.login: who stops watching.', D),
@@ -183,11 +183,11 @@ export const TOOLS: ToolDef[] = [
 	t('delete_attachment', 'DELETE /items/:iid/attachments/:id', 'write', 'Delete an attachment', 'Delete an attachment.', { destructive: true }),
 
 	// ---- admin
-	t('update_space_config', 'PATCH /spaces/:sid/config', 'admin', 'Change space settings', 'Change space and board settings (columns, workflow, card layout...). body: { rev, patch }.', W),
+	t('update_space_config', 'PATCH /spaces/:sid/config', 'admin', 'Change space settings', 'Change space and board settings (columns, workflow, card layout...). body: { rev, patch }. Dropping an entry of a list (a board, a dashboard, a column...) needs approval.', W),
 	t('set_statuses', 'PUT /spaces/:sid/statuses', 'admin', 'Set workflow statuses', 'Replace the status list (board columns); items on a removed status move to body.moves[id].', { ...W, destructive: true }),
-	t('set_priorities', 'PUT /spaces/:sid/priorities', 'admin', 'Set priorities', 'Replace the priority list. body.deletes names the priorities to remove (items lose that value); removing needs confirm.', { ...W, destructiveWhen: (b) => Array.isArray(b.deletes) && b.deletes.length > 0 }),
-	t('set_labels', 'PUT /spaces/:sid/labels', 'admin', 'Set labels', 'Create, rename, recolor or delete labels in every repository of the space (body.ops). A delete removes the label from every issue and needs confirm.', { ...W, destructiveWhen: (b) => Array.isArray(b.ops) && b.ops.some((o) => (o as { op?: unknown } | null)?.op === 'delete') }),
-	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space.', W),
+	t('set_priorities', 'PUT /spaces/:sid/priorities', 'admin', 'Set priorities', 'Replace the priority list. body.deletes names the priorities to remove (items lose that value); removing needs approval.', { ...W, destructiveWhen: (b) => Array.isArray(b.deletes) && b.deletes.length > 0 }),
+	t('set_labels', 'PUT /spaces/:sid/labels', 'admin', 'Set labels', 'Create, rename, recolor or delete labels in every repository of the space (body.ops). A delete removes the label from every issue and needs approval.', { ...W, destructiveWhen: (b) => Array.isArray(b.ops) && b.ops.some((o) => (o as { op?: unknown } | null)?.op === 'delete') }),
+	t('set_space_repos', 'PUT /spaces/:sid/repos', 'admin', 'Set space repositories', 'Repositories linked to the space (body.repoIds: the whole list). Dropping one needs approval.', W),
 	t('create_custom_field', 'POST /spaces/:sid/fields', 'admin', 'Create a custom field', 'Create a custom field: dataType TEXT, NUMBER, DATE or SINGLE_SELECT (with options), or a kind of our own (paragraph, checkbox, url, people, labels with optional choices, formula with formula like "{Story points} * 2", cascade with tree { parent: [children] }, timestamp).', W),
 	t('edit_custom_field', 'PATCH /spaces/:sid/fields/:fid', 'admin', 'Edit a custom field', 'Rename a custom field or change its options, formula, dependent dropdown tree or label choices.', { ...W, destructiveWhen: (b) => Array.isArray(b.deletes) && b.deletes.length > 0 }),
 	t('list_automation_rules', 'GET /spaces/:sid/automation-rules', 'admin', 'List automation rules', 'Automation rules of the space (when an event happens, if a query matches, then act), with who changed them last.'),

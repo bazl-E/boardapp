@@ -113,7 +113,7 @@
       <tr><td class="wrap-ok">A log of what a space's automation did</td><td class="wrap-ok">So the space's people can see why a card moved.</td></tr>
       <tr><td class="wrap-ok">Browser push subscriptions</td><td class="wrap-ok">To send notifications to the browsers you allowed.</td></tr>
       <tr><td class="wrap-ok">An email address you type and confirm, your email settings, and a record of each email sent (address, subject and outcome, not the text)</td><td class="wrap-ok">Only if you turn on email.</td></tr>
-      <tr><td class="wrap-ok">Connected AI assistants: name, permissions, their own encrypted GitHub token, and a record of their calls (tool, ids and field names, not the values)</td><td class="wrap-ok">So the assistant works, and you can see what it did and revoke it.</td></tr>
+      <tr><td class="wrap-ok">Connected AI assistants: name, permissions, their own encrypted GitHub token, and a record of their calls (tool, ids and field names, not the values). When an assistant asks to delete or remove something: what it asked for, with titles, and your answer</td><td class="wrap-ok">So the assistant works, and you can see what it did and revoke it.</td></tr>
       <tr><td class="wrap-ok">Technical logs: address requested (search text can be part of it), time, result, errors, browser details, and network details that can include your IP address</td><td class="wrap-ok">To find faults and stop abuse. IP addresses are also counted in memory for about a minute to limit the number of requests.</td></tr>
     </tbody>
   </table></div>
@@ -158,6 +158,7 @@
       <tr><td class="wrap-ok">Sessions and their GitHub token</td><td class="wrap-ok">Until you sign out, after 7 days without use, or 30 days after sign-in, whichever comes first. The record is then deleted by the next daily cleanup.</td></tr>
       <tr><td class="wrap-ok">Notifications, view history, records of assistant calls</td><td class="wrap-ok">90 days</td></tr>
       <tr><td class="wrap-ok">Connected assistants</td><td class="wrap-ok">Until you revoke them; the GitHub token is deleted at once and the rest 90 days later.</td></tr>
+      <tr><td class="wrap-ok">An assistant's requests to delete or remove something</td><td class="wrap-ok">They expire after 10 minutes and are deleted by the next daily cleanup.</td></tr>
       <tr><td class="wrap-ok">Email records and automation logs</td><td class="wrap-ok">30 days</td></tr>
       <tr><td class="wrap-ok">Technical logs</td><td class="wrap-ok">Up to 7 days</td></tr>
       <tr><td class="wrap-ok">Your settings, lists and email address</td><td class="wrap-ok">Until you change or delete them, or delete your account</td></tr>

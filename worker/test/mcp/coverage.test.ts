@@ -5,7 +5,7 @@ import { grantLimiter } from '../../src/mcp/server';
 import { NOT_TOOLS, TOOLS } from '../../src/mcp/tools';
 import { issue, itemsPage, PID, project, seedSpace } from '../fixtures';
 import { mockGitHub } from '../helpers';
-import { callTool, connect, errCode } from './harness';
+import { callApproved, callTool, connect, errCode } from './harness';
 
 afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => grantLimiter.reset());
@@ -162,7 +162,7 @@ describe('MCP space-limited connections: the new tools stay inside the chosen sp
 		const subs = result(await callTool(conn.accessToken, 'list_filter_subscriptions'));
 		expect((subs.subscriptions as { id: string }[]).map((s) => s.id)).toEqual(['s_in']);
 		expect(errCode(await callTool(conn.accessToken, 'unsubscribe_filter', { id: 's_out', confirm: true }))).toBe('space_not_allowed');
-		expect(errCode(await callTool(conn.accessToken, 'unsubscribe_filter', { id: 's_in', confirm: true }))).toBe('ok');
+		expect(errCode(await callApproved(conn, 'unsubscribe_filter', { id: 's_in' }))).toBe('ok');
 
 		// Saved templates are copies of other spaces: built-in ones only. Muted spaces: allowed ones only.
 		await env.DB.prepare("insert into space_templates (id, user_id, name, description, body) values ('t1', ?1, 'Copy', null, '{}')").bind(conn.userId).run();

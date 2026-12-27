@@ -24,7 +24,9 @@ export const McpGrantView = z.object({
 	spaces: z.array(z.string()).nullable(),
 	createdAt: z.string(),
 	lastUsedAt: z.string().nullable(),
-	revokedAt: z.string().nullable()
+	revokedAt: z.string().nullable(),
+	/** Where the person approves deletions: on a boardapp page, or in the chat with the assistant. */
+	approvals: z.enum(['browser', 'chat'])
 });
 export type McpGrantView = z.infer<typeof McpGrantView>;
 

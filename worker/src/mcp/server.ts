@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { CallToolRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, UrlElicitationRequiredError, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { routes, type RouteKey } from '@boardapp/shared/api';
 import { MCP_SCOPES, scopeAllows, type McpScope } from '@boardapp/shared/mcp/types';
 import { Hono } from 'hono';
@@ -13,6 +13,7 @@ import '../handlers';
 import { MemoryLimiter } from '../ratelimit';
 import { redactText, redactValue } from '../redact';
 import { registerRoutes } from '../routes';
+import { APPROVAL_TTL_MS, approvalUrl, describeCall, parseDetails, requestApproval, takeApproval, type ApprovalRow, type Read } from './approvals';
 import { audit, callsToday, getGrant, grantSession, splitList, type GrantRow } from './grants';
 import type { Dashboard, Item, Sprint, StatusOption, WorkingDays } from '@boardapp/shared/domain';
 import { defaultBurndownSprint, sprintBurndown } from '@boardapp/shared/reports/burndown';
@@ -158,6 +159,11 @@ const Id = z.string().min(1).max(200).regex(/^[\w.:=+/-]+$/, 'Unexpected charact
 const QueryObj = z.record(z.string().max(40), z.string().max(2000)).refine((o) => Object.keys(o).length <= 20, 'Too many query keys');
 const BodyObj = z.record(z.string().max(80), z.unknown());
 
+/** Settings tools that replace a whole list: destructive when the new list drops an entry (dropsEntries). */
+const LIST_TOOLS = new Set(['set_space_repos', 'update_space_config']);
+/** The tool can delete or remove something, always or for some calls. */
+export const canRemove = (d: ToolDef): boolean => !!d.destructive || !!d.destructiveWhen || LIST_TOOLS.has(d.name);
+
 export function inputShape(d: ToolDef) {
 	const shape: Record<string, z.ZodType> = {};
 	for (const p of pathParams(d.route)) shape[p] = p === 'n' ? z.union([z.number().int().positive(), z.string().regex(/^\d{1,9}$/)]) : Id;
@@ -166,7 +172,7 @@ export function inputShape(d: ToolDef) {
 	if (d.query) shape.query = QueryObj.optional();
 	if (d.body) shape.body = BodyObj.optional().describe("Fields for the action, checked by the app's own rules.");
 	for (const a of d.args ?? []) shape[a] = Id.describe(a === 'did' ? 'Dashboard id (from dashboard_list).' : 'Rule id (from list_automation_rules).');
-	if (d.destructive || d.destructiveWhen) shape.confirm = z.boolean().optional().describe('Must be true to really do it. Without it the tool only describes what would happen.');
+	if (canRemove(d)) shape.approval = z.string().regex(/^[\w-]{16,64}$/).optional().describe('The approval id from the first call. Leave it out at first: the tool then only describes what would happen and returns one.');
 	if (d.custom === 'upload') {
 		shape.name = z.string().min(1).max(200);
 		shape.contentType = z.string().max(100).regex(/^[\w.+-]+\/[\w.+-]+$/);
@@ -182,7 +188,7 @@ export function summarize(d: ToolDef, args: Record<string, unknown>): string {
 		.map((k) => `${k}=${String(args[k]).slice(0, 60)}`);
 	const body = args.body && typeof args.body === 'object' ? `fields: ${Object.keys(args.body).slice(0, 12).join(',')}` : '';
 	const extra = d.custom === 'upload' ? `upload ${String(args.contentType)} ${Math.floor((String(args.contentBase64 ?? '').length * 3) / 4)} bytes` : '';
-	return [ids.join(' '), body, extra, args.confirm === true ? 'confirmed' : ''].filter(Boolean).join('; ');
+	return [ids.join(' '), body, extra, args.approval !== undefined ? 'with approval' : ''].filter(Boolean).join('; ');
 }
 
 /** Puts the space id where the route expects it (path, query or body), only when the route's schema takes it. */
@@ -214,7 +220,9 @@ const grantedScopes = (cc: McpCallContext, grant: GrantRow): string[] => splitLi
 
 export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown): Promise<CallToolResult> {
 	const { env, ctx } = cc;
-	const parsed = inputShape(d).safeParse(rawArgs ?? {});
+	// `confirm` was the old way to go ahead; a client that remembers the old tool list may still send it. It decides nothing.
+	const { confirm: _confirm, ...sent } = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>;
+	const parsed = inputShape(d).safeParse(sent);
 	if (!parsed.success) return fail('invalid', 'Invalid arguments', parsed.error.issues.slice(0, 10).map((i) => ({ path: i.path.join('.'), message: i.message })));
 	const args = parsed.data as Record<string, unknown>;
 	if (d.custom !== 'upload' && JSON.stringify(args).length > MAX_ARGS_JSON) return fail('too_large', 'Arguments are too large');
@@ -245,7 +253,7 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	if ((await callsToday(env, grant.id)) >= MCP_LIMITS.perDay) return fail('too_many_requests', 'Daily call limit reached for this connection.');
 
 	const summary = summarize(d, args);
-	// A merge dry run only reads (it returns the plan to show the person), so it needs no confirm.
+	// A merge dry run only reads (it returns the plan to show the person), so it needs no approval.
 	const dryRun = d.name === 'merge_items' && (args.body as { dryRun?: unknown } | undefined)?.dryRun === true;
 	const bodyObj = (args.body && typeof args.body === 'object' ? args.body : {}) as Record<string, unknown>;
 	const session = await grantSession(env, grant);
@@ -264,14 +272,22 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 	}
 
 	// Only after the space check: a call outside the chosen spaces is refused, never previewed.
-	const destructive = !!d.destructive || !!d.destructiveWhen?.(bodyObj);
-	if (destructive && args.confirm !== true && !dryRun) {
-		await audit(env, grant, d.name, summary, 'preview');
-		return ok(`Nothing was changed. "${d.title}" would run with: ${summary || 'no arguments'}. Call again with confirm: true to do it, after the person agreed.`, {
-			preview: true,
-			tool: d.name,
-			wouldChange: summary
-		});
+	const read = async (key: RouteKey, params: Record<string, string>, query: Record<string, string> = {}): Promise<unknown> => {
+		const res = await callRoute(env, ctx, session, key, params, query, undefined);
+		return res.ok ? res.json() : null;
+	};
+	const destructive = !!d.destructive || !!d.destructiveWhen?.(bodyObj) || (LIST_TOOLS.has(d.name) && (await dropsEntries(d, bodyObj, sid!, read)));
+	if (destructive && !dryRun) {
+		const got = await takeApproval(env, grant, d, args);
+		if (!got.ok) {
+			if (got.code !== 'none' && !got.pending) {
+				await audit(env, grant, d.name, summary, got.code);
+				return fail(got.code, got.message);
+			}
+			const row = got.pending ?? (await requestApproval(env, grant, d, args, () => describeCall(d, args, namedItemIds(d, args), read).catch(() => [{ label: 'Call', value: summary }])));
+			await audit(env, grant, d.name, summary, 'preview');
+			return askFirst(env, grant, d, row);
+		}
 	}
 
 	let result: CallToolResult;
@@ -288,6 +304,46 @@ export async function runTool(cc: McpCallContext, d: ToolDef, rawArgs: unknown):
 		/* auditing must not hide the result */
 	}
 	return result;
+}
+
+/** The answer to a destructive call without an approval: what would happen, and how the person says yes. */
+function askFirst(env: Env, grant: GrantRow, d: ToolDef, row: ApprovalRow): CallToolResult {
+	const browser = grant.approvals !== 'chat';
+	const url = approvalUrl(env, row.id);
+	// The client can open the page for the person itself; it repeats the call once they are done.
+	if (browser && grant.url_elicitation)
+		throw new UrlElicitationRequiredError([{ mode: 'url', elicitationId: row.id, url, message: `Approve "${d.title}" on boardapp. Nothing is changed until you do.` }], 'Nothing was changed. The person has to approve this on the boardapp page first.');
+	const minutes = APPROVAL_TTL_MS / 60_000;
+	const how = browser
+		? `The person must approve it themselves: give them this link and wait for them to say it is done: ${url} . Then call again with exactly the same arguments and approval: "${row.id}".`
+		: `Show the person exactly what would happen and ask. Only if they agree, call again with exactly the same arguments and approval: "${row.id}".`;
+	return ok(`Nothing was changed. "${d.title}" needs approval. ${how} The approval is for this change only, works once and lasts ${minutes} minutes.`, {
+		preview: true,
+		tool: d.name,
+		approval: row.id,
+		...(browser ? { approveUrl: url } : {}),
+		expiresAt: row.expires_at,
+		wouldChange: parseDetails(row.details).map((x) => ({ what: x.label, detail: x.value }))
+	});
+}
+
+/** True when a settings call leaves out something the space has now: a linked repository, or an entry of a settings list. */
+async function dropsEntries(d: ToolDef, body: Record<string, unknown>, sid: string, read: Read): Promise<boolean> {
+	const space = (await read('GET /spaces/:sid', { sid })) as { config: Record<string, unknown>; repos: { id: string }[] } | null;
+	if (!space) return true; // cannot tell: ask
+	if (d.name === 'set_space_repos') return Array.isArray(body.repoIds) && space.repos.some((r) => !(body.repoIds as unknown[]).includes(r.id));
+	const patch = (body.patch && typeof body.patch === 'object' ? body.patch : {}) as Record<string, unknown>;
+	const idOf = (x: unknown) => (x && typeof x === 'object' ? ((x as Record<string, unknown>).id ?? (x as Record<string, unknown>).name ?? JSON.stringify(x)) : x);
+	const drops = (have: unknown, next: unknown): boolean => {
+		if (Array.isArray(have)) {
+			if (!Array.isArray(next)) return have.length > 0;
+			const kept = new Map(next.map((x) => [idOf(x), x]));
+			return have.some((x) => !kept.has(idOf(x)) || drops(x, kept.get(idOf(x))));
+		}
+		if (have && typeof have === 'object') return !next || typeof next !== 'object' || Object.entries(have).some(([k, v]) => v !== undefined && v !== null && (!(k in next) || drops(v, (next as Record<string, unknown>)[k])));
+		return false;
+	};
+	return Object.entries(patch).some(([k, v]) => drops(space.config[k], v));
 }
 
 const ITEM_ID_KEYS = ['childId', 'issueId', 'itemId', 'afterItemId', 'beforeItemId', 'keepId', 'parentId', 'duplicateOf'];
@@ -835,7 +891,7 @@ export function buildServer(cc: McpCallContext): McpServer {
 			instructions:
 				'Board app tools: spaces, boards, backlog, items, comments, history, work log, sprints, versions, components, attachments, reports, dashboards, notifications, saved filters, stars, templates, notification and automation rules. ' +
 				UNTRUSTED_NOTE +
-				(canChange ? ' Tools marked destructive need confirm: true; ask the person first.' : ' This connection is read-only: it has no tools that change anything.')
+				(canChange ? ' Tools marked destructive need an approval: the first call changes nothing, says what would happen and returns an approval id; show that to the person and follow the answer. Never approve for them.' : ' This connection is read-only: it has no tools that change anything.')
 		}
 	);
 	for (const d of TOOLS) {
@@ -845,9 +901,9 @@ export function buildServer(cc: McpCallContext): McpServer {
 			d.name,
 			{
 				title: d.title,
-				description: `${d.description} Needs the ${scopeText(d.scope)} scope.${d.destructive ? ' Destructive: pass confirm: true only after the person agreed.' : d.destructiveWhen ? ' Some changes are destructive (see above): those need confirm: true, only after the person agreed.' : ''} ${UNTRUSTED_NOTE}`,
+				description: `${d.description} Needs the ${scopeText(d.scope)} scope.${d.destructive ? ' Destructive: the first call changes nothing and asks for an approval of that exact change.' : canRemove(d) ? ' Some changes are destructive (see above): for those the first call changes nothing and asks for an approval of that exact change.' : ''} ${UNTRUSTED_NOTE}`,
 				inputSchema: inputShape(d),
-				annotations: { title: d.title, readOnlyHint: readOnly, destructiveHint: !!d.destructive || !!d.destructiveWhen, idempotentHint: readOnly, openWorldHint: false }
+				annotations: { title: d.title, readOnlyHint: readOnly, destructiveHint: canRemove(d), idempotentHint: readOnly, openWorldHint: false }
 			},
 			async (args: unknown) => runTool(cc, d, args)
 		);
@@ -871,6 +927,17 @@ export function originAllowed(req: Request, env: Env): boolean {
 	}
 }
 
+/** Requests are separate (no MCP session), so what the client said at `initialize` is kept on the connection. */
+async function rememberElicitation(request: Request, env: Env, grant: GrantRow): Promise<void> {
+	if (Number(request.headers.get('content-length') ?? 0) > MAX_ARGS_JSON) return;
+	const body = (await request.clone().json().catch(() => null)) as { method?: unknown; params?: { capabilities?: { elicitation?: { url?: unknown } } } } | null;
+	if (body?.method !== 'initialize') return;
+	const can = body.params?.capabilities?.elicitation?.url ? 1 : 0;
+	if (can === grant.url_elicitation) return;
+	grant.url_elicitation = can;
+	await env.DB.prepare('update mcp_grants set url_elicitation = ?1 where id = ?2').bind(can, grant.id).run();
+}
+
 export async function handleMcp(request: Request, env: Env, ctx: ExecutionContext & { props?: McpProps; auth?: { scope: string[] } }): Promise<Response> {
 	const props = ctx.props;
 	if (!props?.grantId) return Response.json({ error: 'invalid_token' }, { status: 401 });
@@ -882,6 +949,7 @@ export async function handleMcp(request: Request, env: Env, ctx: ExecutionContex
 		});
 	if (request.method === 'GET' || request.method === 'DELETE') return new Response(null, { status: 405, headers: { allow: 'POST' } });
 	const tokenScopes = (ctx.auth?.scope ?? []).filter((s) => (MCP_SCOPES as readonly string[]).includes(s));
+	await rememberElicitation(request, env, grant);
 	const cc: McpCallContext = { env, ctx, grant, tokenScopes };
 	const server = buildServer(cc);
 	const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

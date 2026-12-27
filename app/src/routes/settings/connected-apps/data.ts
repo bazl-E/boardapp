@@ -2,8 +2,8 @@ import type { McpAuditView, McpGrantView } from '@boardapp/shared/mcp/types';
 import { MOCK } from '#lib/api.js';
 
 /**
- * Connected apps (AI assistants connected over MCP, site/help/mcp.html). These two calls are outside the
- * typed route contract: `GET /api/mcp/grants` and `POST /api/mcp/grants/:id/revoke`.
+ * Connected apps (AI assistants connected over MCP, site/help/mcp.html). These calls are outside the
+ * typed route contract: `GET /api/mcp/grants`, `POST /api/mcp/grants/:id/revoke` and `POST /api/mcp/grants/:id/approvals`.
  */
 export interface ConnectedApps {
 	grants: McpGrantView[];
@@ -14,8 +14,8 @@ const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60_000).toISOString();
 let mockData: ConnectedApps = {
 	grants: [
-		{ id: 'g1', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', scopes: ['read', 'write'], spaces: null, createdAt: iso(60 * 26), lastUsedAt: iso(4), revokedAt: null },
-		{ id: 'g2', clientName: 'Report helper', redirectUri: 'https://helper.example/oauth/callback', scopes: ['read'], spaces: ['sp-web'], createdAt: iso(60 * 24 * 9), lastUsedAt: null, revokedAt: null }
+		{ id: 'g1', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', scopes: ['read', 'write'], spaces: null, createdAt: iso(60 * 26), lastUsedAt: iso(4), revokedAt: null, approvals: 'browser' },
+		{ id: 'g2', clientName: 'Report helper', redirectUri: 'https://helper.example/oauth/callback', scopes: ['read'], spaces: ['sp-web'], createdAt: iso(60 * 24 * 9), lastUsedAt: null, revokedAt: null, approvals: 'browser' }
 	],
 	audit: [
 		{ grantId: 'g1', clientName: 'Claude Code', tool: 'update_item', summary: 'iid=I_12 sid=sp-web; fields: title', result: 'ok', at: iso(4) },
@@ -44,4 +44,13 @@ export async function revokeConnectedApp(id: string): Promise<void> {
 		return;
 	}
 	await send(`/api/mcp/grants/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+}
+
+/** Where the person approves this app's deletions: on a boardapp page, or in the chat. */
+export async function setApprovals(id: string, mode: McpGrantView['approvals']): Promise<void> {
+	if (MOCK) {
+		mockData = { ...mockData, grants: mockData.grants.map((g) => (g.id === id ? { ...g, approvals: mode } : g)) };
+		return;
+	}
+	await send(`/api/mcp/grants/${encodeURIComponent(id)}/approvals`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
 }

@@ -117,7 +117,7 @@ export interface Connected {
 }
 
 /** The whole flow: register, sign in, consent, GitHub, code exchange. */
-export async function connect(o: { scopes?: string[]; spaces?: string[]; login?: string } = {}): Promise<Connected> {
+export async function connect(o: { scopes?: string[]; spaces?: string[]; login?: string; approvals?: string } = {}): Promise<Connected> {
 	const clientId = await registerClient();
 	const { cookie, userId } = await signIn(o.login ?? 'alice', 'gho_browser_' + randomToken(4).replace(/[^a-z0-9]/gi, 'x'));
 	KNOWN_TOKENS.add(cookie.split('=')[1]!);
@@ -137,6 +137,7 @@ export async function connect(o: { scopes?: string[]; spaces?: string[]; login?:
 		form.set('spacemode', 'some');
 		for (const s of o.spaces) form.append('space', s);
 	} else form.set('spacemode', 'all');
+	if (o.approvals) form.set('approvals', o.approvals);
 	const post = await send('/oauth/authorize', { method: 'POST', headers: { cookie: cookieHeader(jar), 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() });
 	expect(post.status).toBe(302);
 	const gh = new URL(post.headers.get('location')!);
@@ -191,3 +192,21 @@ export async function callTool(accessToken: string, name: string, args: Record<s
 }
 
 export const errCode = (r: ToolResult) => r.structuredContent?.error?.code ?? (r.isError ? 'error' : 'ok');
+
+/** The approval request a destructive call answered with. */
+export const approvalOf = (r: ToolResult): { approval: string; approveUrl?: string } => r.structuredContent!.result as { approval: string; approveUrl?: string };
+
+/** The person's answer on the approval page, in their signed-in browser. */
+export async function answer(cookie: string, id: string, action: 'approve' | 'decline' = 'approve'): Promise<Response> {
+	const page = await send(`/oauth/approve/${id}`, { headers: { cookie } });
+	expect(page.status).toBe(200);
+	const csrf = /name="csrf" value="([^"]+)"/.exec(await page.text())![1]!;
+	return send(`/oauth/approve/${id}`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ csrf, action }).toString() });
+}
+
+/** A destructive call the whole way: ask, the person approves in the browser, call again with the approval. */
+export async function callApproved(c: Pick<Connected, 'accessToken' | 'cookie'>, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+	const { approval } = approvalOf(await callTool(c.accessToken, name, args));
+	expect((await answer(c.cookie, approval)).status).toBe(200);
+	return callTool(c.accessToken, name, { ...args, approval });
+}
