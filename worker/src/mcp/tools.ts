@@ -247,7 +247,19 @@ export const NOT_TOOLS: Partial<Record<RouteKey, string>> = {
 	'GET /gh/:owner/:repo/issues/:n': 'Reads one issue for the repository board view; inside a space, get_item reads issues.',
 	'POST /gh/:owner/:repo/issues': 'Opens an issue from the repository board view; inside a space, create_item does this.',
 	'PATCH /gh/:owner/:repo/issues/:n': 'Card moves on the repository board view (close, reopen, assign); inside a space, the item tools do this.',
-	'POST /gh/:owner/:repo/issues/:n/comments': 'Comments from the repository board view; inside a space, add_comment does this.'
+	'POST /gh/:owner/:repo/issues/:n/comments': 'Comments from the repository board view; inside a space, add_comment does this.',
+	// Customer tickets (off unless TICKETS=on): text from strangers next to personal data, a poor thing to hand to an assistant.
+	'GET /spaces/:sid/ticket-form': "The ticket form's settings; browser only, like the tickets.",
+	'PUT /spaces/:sid/ticket-form': "Opens a public form; a person decides that in the browser.",
+	'GET /spaces/:sid/tickets': "Lists customers' tickets: personal data and untrusted text, browser only.",
+	'GET /spaces/:sid/tickets/:tid': "Reads a customer's messages: personal data and untrusted text, browser only.",
+	'PATCH /spaces/:sid/tickets/:tid': "Links or closes a ticket; browser only, like reading it.",
+	'POST /spaces/:sid/tickets/:tid/messages': "Writes to a customer; only a person does that.",
+	'DELETE /spaces/:sid/tickets/:tid': "Deletes a ticket for good; only a person, in the browser.",
+	'GET /support/forms/:fid': "The public form for customers without an account.",
+	'POST /support/forms/:fid/tickets': "A customer sends the public form.",
+	'POST /support/ticket': "A customer reads their ticket with the secret from their link.",
+	'POST /support/ticket/messages': "A customer writes in their ticket with the secret from their link."
 };
 
 /** Path parameters of a route key, in order (`:sid`, `:iid`...). */

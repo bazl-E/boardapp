@@ -193,7 +193,7 @@ Playwright serves a mock build on port 4174 by default. To use another port, wri
 | `e2e/` | Playwright specs |
 | `site/` | The public website and help desk (static HTML) |
 | `scripts/` | `deploy.sh` (production deploy with checks), `gen-keys.mjs` (secrets), `github-setup.sh` (repository settings) |
-| `docs/` | Docs for maintainers, such as [docs/github-setup.md](docs/github-setup.md) |
+| `docs/` | Docs for maintainers: [docs/github-setup.md](docs/github-setup.md), and the design of customer tickets with the plan for crash reports and chat, [docs/customer-support.md](docs/customer-support.md) |
 | `wrangler.jsonc` | Worker config: assets, D1, KV, Durable Object, cron, and the `production` environment |
 
 Every API route is declared once in `shared/src/api.ts`. The Worker implements it with

@@ -32,6 +32,8 @@ export interface Env {
 	BREVO_API_KEY?: string;
 	/** Sender, e.g. `boardapp <notifications@example.com>` (a domain verified at Resend). */
 	MAIL_FROM?: string;
+	/** `on` turns customer tickets on (handlers/tickets.ts). Anything else, or unset: off, and their routes answer 404. */
+	TICKETS?: string;
 	/**
 	 * Optional Workers Rate Limiting bindings (free, see the self-hosting guide, "Rate limits"). Without them the Worker counts
 	 * requests per isolate in memory (ratelimit.ts).

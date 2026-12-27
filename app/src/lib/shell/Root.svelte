@@ -43,13 +43,15 @@
 	const signedOut = $derived(me.error instanceof ApiRequestError && me.error.status === 401);
 	// Repository boards (/gh/owner/repo) open signed out too: public repositories, read-only (lib/repo).
 	const isPublic = $derived(page.url.pathname.startsWith('/gh/'));
+	// Ticket forms and customers' own tickets: for people without an account, so nothing of the app around them.
+	const isSupport = $derived(page.url.pathname.startsWith('/support/'));
 
 	$effect(() => {
 		ui.me = me.data ?? null;
 	});
 	$effect(() => {
 		// Email confirm and unsubscribe links work signed out (the signed token is the proof).
-		if (signedOut && !isSignIn && !isPublic && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
+		if (signedOut && !isSignIn && !isPublic && !isSupport && !page.url.pathname.startsWith('/email/')) goto(`/?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
 	});
 
 	// A lazy chunk of an older build failed to load: reload once (guarded against loops).
@@ -67,12 +69,12 @@
 	});
 
 	function onKey(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k' && !isSignIn && me.data) {
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k' && !isSignIn && !isSupport && me.data) {
 			e.preventDefault();
 			paletteOpen = !paletteOpen;
 			return;
 		}
-		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || isSignIn || !me.data) return;
+		if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || isSignIn || isSupport || !me.data) return;
 		if (document.querySelector('[role="dialog"]')) return;
 		if (e.key === 'c') {
 			e.preventDefault();
@@ -94,7 +96,7 @@
 	</div>
 {/if}
 
-{#if isSignIn}
+{#if isSignIn || isSupport}
 	{@render children()}
 {:else if me.isPending}
 	<div class="flex min-h-screen items-center justify-center text-muted" aria-busy="true">Loading…</div>

@@ -10,8 +10,8 @@ const compiled = Object.keys(routes).map((key) => {
 	return { key, method, re, names };
 });
 
-/** Routes that answer signed out, as on the Worker (routes.ts PUBLIC_ROUTES): repository boards. */
-const PUBLIC = new Set(['GET /auth/options', 'GET /gh/:owner/:repo', 'GET /gh/:owner/:repo/issues', 'GET /gh/:owner/:repo/issues/:n']);
+/** Routes that answer signed out, as on the Worker (routes.ts PUBLIC_ROUTES): repository boards and ticket forms. */
+const PUBLIC = new Set(['GET /auth/options', 'GET /gh/:owner/:repo', 'GET /gh/:owner/:repo/issues', 'GET /gh/:owner/:repo/issues/:n', 'GET /support/forms/:fid', 'POST /support/forms/:fid/tickets', 'POST /support/ticket', 'POST /support/ticket/messages']);
 
 const json = (status: number, data: unknown) =>
 	new Response(data === null ? null : JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });

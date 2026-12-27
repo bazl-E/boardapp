@@ -28,3 +28,4 @@ import './automation-rules';
 import './nav';
 import './worklog';
 import './repo-board';
+import './tickets';

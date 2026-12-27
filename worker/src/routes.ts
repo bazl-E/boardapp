@@ -51,7 +51,12 @@ export const PUBLIC_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
 	// Repository boards read public repositories signed out (handlers/repo-board.ts); signed in, the session is used.
 	'GET /gh/:owner/:repo',
 	'GET /gh/:owner/:repo/issues',
-	'GET /gh/:owner/:repo/issues/:n'
+	'GET /gh/:owner/:repo/issues/:n',
+	// Customers of a ticket form have no account (handlers/tickets.ts); 404 unless TICKETS=on.
+	'GET /support/forms/:fid',
+	'POST /support/forms/:fid/tickets',
+	'POST /support/ticket',
+	'POST /support/ticket/messages'
 ]);
 /** Mutating routes that skip the `X-Boardapp: 1` check (called by GitHub, not the browser). */
 export const NO_CSRF_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /webhooks/github', 'POST /email/unsubscribe']);

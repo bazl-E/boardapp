@@ -1,3 +1,4 @@
+import { TICKET_KEEP_DAYS } from '@boardapp/shared/tickets';
 import { Hono } from 'hono';
 import { ZodError } from 'zod';
 import type { AppEnv, Env } from './env';
@@ -64,6 +65,7 @@ export async function cleanup(env: Env, now = new Date()): Promise<void> {
 		env.DB.prepare('delete from mcp_audit where at < ?1').bind(days(90)),
 		env.DB.prepare('delete from mcp_approvals where expires_at < ?1').bind(now.toISOString()),
 		env.DB.prepare('delete from mcp_grants where revoked_at < ?1').bind(days(90)),
+		env.DB.prepare('delete from tickets where closed_at < ?1').bind(days(TICKET_KEEP_DAYS)),
 		env.DB.prepare('delete from item_views where viewed_at < ?1').bind(days(90)),
 		env.DB.prepare('delete from email_messages where created_at < ?1').bind(days(30)),
 		// github.com change notifications (github-notify.ts): handled event ids and the app's own writes.
