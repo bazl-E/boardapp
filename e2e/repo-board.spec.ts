@@ -1,7 +1,7 @@
 // Repository boards (/gh/owner/repo): any GitHub repository's issues as a board. The website forwards
 // boardapp.example.com/owner/repo here. Mock repositories (app/src/lib/repo/mock.ts): acme/app (public, in the APP
 // space, you are admin), octo/hello (public, read-only for you), acme/web (private), acme/quiet (issues off),
-// acme/big (230 open and 120 closed issues, pages of 100).
+// acme/big (230 open and 120 closed issues, pages of 100), acme/backlog (160 open; the 7 in progress are the oldest).
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 
@@ -160,14 +160,20 @@ test('RB-8 a big repository: real totals, Load more page by page, and search and
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Clear filters' }).click();
 
-	// Load more: one page at a time, in To do and In progress (open) and Done (closed).
-	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
-	await expect(total).toHaveText('Showing 200 of 230 open and 100 of 120 closed issues');
-	await column(page, 'In progress').getByRole('button', { name: 'Load more open issues' }).click();
-	await expect(total).toHaveText('Showing 230 of 230 open and 100 of 120 closed issues');
-	await expect(page.getByRole('button', { name: 'Load more open issues' })).toHaveCount(0);
+	// Load more: each column loads its own issues and leaves the others as they are.
+	const cards = (name: string) => column(page, name).locator('[data-issue]');
+	const more = (name: string) => column(page, name).getByRole('button', { name: `Load more, ${name}` });
+	await more('To do').click();
+	await expect(cards('To do')).toHaveCount(173);
+	await expect(cards('In progress')).toHaveCount(25);
+	await expect(total).toHaveText('Showing 198 of 230 open and 100 of 120 closed issues');
+	await expect(more('To do')).toHaveCount(0);
 	await expect(card(page, 7)).toBeVisible();
-	await column(page, 'Done').getByRole('button', { name: 'Load more closed issues' }).click();
+	await more('In progress').click();
+	await expect(cards('In progress')).toHaveCount(57);
+	await expect(cards('To do')).toHaveCount(173);
+	await expect(total).toHaveText('Showing 230 of 230 open and 100 of 120 closed issues');
+	await more('Done').click();
 	await expect(total).toHaveText('Showing 230 of 230 open and 120 of 120 closed issues');
 	await expect(page.getByRole('button', { name: /^Load more/ })).toHaveCount(0);
 
@@ -251,9 +257,36 @@ test('RB-11 column headers show GitHub\'s full count per column, and follow a mo
 	await expect(head('Done')).toHaveText('101 of 121');
 
 	// Once every card of a column is loaded, the header is just the number.
-	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
-	await expect(head('In progress')).toHaveText('50 of 57');
-	await column(page, 'To do').getByRole('button', { name: 'Load more open issues' }).click();
-	await expect(head('In progress')).toHaveText('57');
+	await column(page, 'To do').getByRole('button', { name: 'Load more, To do' }).click();
 	await expect(head('To do')).toHaveText('172');
+	await expect(head('In progress')).toHaveText('25 of 57');
+	await column(page, 'In progress').getByRole('button', { name: 'Load more, In progress' }).click();
+	await expect(head('In progress')).toHaveText('57');
+});
+
+test('RB-12 a column whose issues are all older than the first page loads its own, not the next To do cards', async ({ page }) => {
+	await page.goto('/gh/acme/backlog');
+	// acme/backlog: the newest 100 open issues are all To do; #1 to #7 are assigned and the oldest.
+	await expect(column(page, 'In progress').locator('[data-issue]')).toHaveCount(7);
+	await expect(column(page, 'In progress').locator('[data-col-count]')).toHaveText('7');
+	await expect(column(page, 'In progress').getByRole('button', { name: /^Load more/ })).toHaveCount(0);
+	await expect(column(page, 'To do').locator('[data-issue]')).toHaveCount(100);
+	await expect(column(page, 'To do').locator('[data-col-count]')).toHaveText('100 of 153');
+
+	// In lanes, each column still has its own button.
+	await page.getByRole('button', { name: 'Group' }).click();
+	await page.getByRole('menuitemradio', { name: 'Assignee' }).click();
+	await expect(page.getByRole('button', { name: /^Load more/ })).toHaveText(['Load more']);
+	await page.getByRole('button', { name: 'Load more, To do' }).click();
+	await expect(count(page)).toHaveText('Showing 160 of 160 open and 0 of 0 closed issues');
+	await expect(page.getByRole('button', { name: /^Load more/ })).toHaveCount(0);
+});
+
+test('RB-13 the List tab loads more of the open or closed list, and a column goes on from there', async ({ page }) => {
+	await page.goto('/gh/acme/big?view=list');
+	await page.getByRole('button', { name: 'Load more open issues' }).click();
+	await expect(count(page)).toHaveText('Showing 200 of 230 open and 100 of 120 closed issues');
+	await page.getByRole('link', { name: 'Board', exact: true }).click();
+	await column(page, 'To do').getByRole('button', { name: 'Load more, To do' }).click();
+	await expect(column(page, 'To do').locator('[data-col-count]')).toHaveText('173');
 });

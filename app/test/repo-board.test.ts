@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoIssue, RepoIssuePage } from '@boardapp/shared/repoBoard';
 import {
+	bucketsShown,
 	bucketTotals,
 	canMove,
 	columns,
 	columnTotal,
 	facetCounts,
+	withColumns,
 	filterIssues,
 	issueFromRest,
 	listCounts,
@@ -105,7 +107,7 @@ describe('repository board helpers', () => {
 	});
 
 	const pages = (...ps: Partial<RepoIssuePage>[]): IssuePages => ({
-		pages: ps.map((p) => ({ issues: [], total: null, nextPage: null, capped: false, buckets: null, ...p })),
+		pages: ps.map((p) => ({ issues: [], total: null, nextPage: null, capped: false, nextBefore: null, buckets: null, ...p })),
 		pageParams: ps.map((_, k) => k + 1)
 	});
 
@@ -116,6 +118,19 @@ describe('repository board helpers', () => {
 		expect(all.map((i) => i.number).sort()).toEqual([1, 2, 3]);
 		expect(all.find((i) => i.number === 2)!.state).toBe('CLOSED');
 		expect(mergePages(undefined, undefined)).toEqual([]);
+	});
+
+	it("a column's own pages join its list: one card per issue, the list's totals kept", () => {
+		const open = pages({ issues: [issue(5), issue(4)], total: 5, buckets: { todo: 3, inprogress: 2 }, nextBefore: '2026-12-04T00:00:00Z' });
+		const more = { pages: pages({ issues: [issue(4), issue(1, { assignees: [{ login: 'ann' }] })] }).pages, pageParams: ['2026-12-04T00:00:00Z'] };
+		const all = withColumns(open, undefined, more);
+		expect(mergePages(all).map((i) => i.number)).toEqual([5, 4, 1]);
+		expect(listCounts(all, undefined).open).toEqual({ loaded: 3, total: 5 });
+		expect(bucketTotals(all, undefined, mergePages(all), new Map(mergePages(all).map((i) => [i.number, i.assignees.length ? 'inprogress' : 'todo'])))).toMatchObject({ todo: 3, inprogress: 2 });
+		expect(withColumns(undefined, more)).toBeUndefined();
+		expect(bucketsShown('inprogress', [])).toEqual(['inprogress']);
+		expect(bucketsShown('inprogress', ['todo'])).toEqual([]);
+		expect(bucketsShown('done', ['notplanned', 'done'])).toEqual(['done', 'notplanned']);
 	});
 
 	it('counts: loaded and GitHub totals per state; a change made here moves one between the totals', () => {
