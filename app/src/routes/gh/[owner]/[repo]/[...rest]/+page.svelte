@@ -78,6 +78,7 @@
 		REPO_COLUMNS,
 		REPO_SEARCH_MAX,
 		applyRepoWrite,
+		closedBadge,
 		repoMove,
 		repoMoveText,
 		type RepoColumn,
@@ -755,7 +756,7 @@
 											<td class="max-w-md border-b border-line px-2 py-1.5">
 												<a class="line-clamp-1 hover:underline" href={`${base}/issues/${i.number}${keep}`} data-issue={i.number} onclick={(e) => (e.stopPropagation(), openIssue(i.number, e))}>{i.title}</a>
 											</td>
-											<td class="border-b border-line px-2 py-1.5"><StatusLozenge status={statusOf(i)} /></td>
+											<td class="border-b border-line px-2 py-1.5">{#if closedBadge(i)}<span class="rounded-xs bg-btn-secondary px-1.5 text-xs whitespace-nowrap text-muted">{closedBadge(i)}</span>{:else}<StatusLozenge status={statusOf(i)} />{/if}</td>
 											<td class="border-b border-line px-2 py-1.5">
 												{#if i.assignees.length}<span class="flex items-center gap-1.5"><Avatar user={i.assignees[0]} size={20} /><span class="truncate">{i.assignees[0]!.login}</span>{#if i.assignees.length > 1}<span class="text-xs text-muted">+{i.assignees.length - 1}</span>{/if}</span>{:else}<span class="text-muted">Unassigned</span>{/if}
 											</td>

@@ -287,8 +287,8 @@ export function bucketWords(b: RepoBucket, progress: string[]): string {
 
 /**
  * Column totals from GitHub's search, for a list with more than one page: To do is open, nobody assigned and no
- * progress label (In progress is the rest of the open ones); closed as not planned or as a duplicate is the part of
- * the closed ones that Done leaves out. `labels` are the repository's label names, for its progress labels.
+ * progress label (In progress is the rest of the open ones); closed as not planned or as a duplicate is counted apart
+ * from the other closed ones, for the Status filter. `labels` are the repository's label names, for its progress labels.
  */
 async function bucketsFromSearch(env: Env, session: Session | null, owner: string, repo: string, f: RepoIssueQuery, total: number, labels: () => Promise<string[]>): Promise<RepoBuckets | null> {
 	try {

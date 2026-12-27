@@ -51,7 +51,7 @@ describe('repository board helpers', () => {
 		expect(['none', 'read', 'triage', undefined].some((p) => canMove(p as never))).toBe(false);
 	});
 
-	it('filters on the loaded cards: people, labels, milestones and authors (any of each), status; not planned hidden unless chosen', () => {
+	it('filters on the loaded cards: people, labels, milestones and authors (any of each), status; not planned counts as closed unless Status leaves it out', () => {
 		const list = [
 			issue(1, { title: 'Fix login', labels: [{ name: 'bug', color: 'ff0000' }], milestone: 'v1', author: { login: 'zoe' } }),
 			issue(2, { assignees: [{ login: 'ann' }] }),
@@ -59,16 +59,16 @@ describe('repository board helpers', () => {
 			issue(4, { state: 'CLOSED', stateReason: 'COMPLETED', assignees: [{ login: 'Bob' }] })
 		];
 		const nums = (f: Partial<typeof NO_FILTER>) => filterIssues(list, { ...NO_FILTER, ...f }).map((i) => i.number);
-		expect(nums({})).toEqual([1, 2, 4]);
+		expect(nums({})).toEqual([1, 2, 3, 4]);
 		expect(nums({ statuses: ['notplanned'] })).toEqual([3]);
 		expect(nums({ statuses: ['todo', 'done'] })).toEqual([1, 4]);
 		expect(nums({ assignees: ['ann', 'bob'] })).toEqual([2, 4]);
-		expect(nums({ assignees: ['-'] })).toEqual([1]);
+		expect(nums({ assignees: ['-'] })).toEqual([1, 3]);
 		expect(nums({ labels: ['BUG'] })).toEqual([1]);
-		expect(nums({ milestones: ['-'] })).toEqual([2, 4]);
+		expect(nums({ milestones: ['-'] })).toEqual([2, 3, 4]);
 		expect(nums({ authors: ['zoe'], milestones: ['v1'] })).toEqual([1]);
 		// Search text is GitHub's: it matches bodies and comments too, so the loaded cards are not checked again.
-		expect(nums({ q: 'nothing here' })).toEqual([1, 2, 4]);
+		expect(nums({ q: 'nothing here' })).toEqual([1, 2, 3, 4]);
 	});
 
 	it('what goes to GitHub: search text once typing paused, lists sorted (one cache entry per choice); Status picks the lists read', () => {
@@ -129,6 +129,7 @@ describe('repository board helpers', () => {
 		expect(bucketTotals(all, undefined, mergePages(all), new Map(mergePages(all).map((i) => [i.number, i.assignees.length ? 'inprogress' : 'todo'])))).toMatchObject({ todo: 3, inprogress: 2 });
 		expect(withColumns(undefined, more)).toBeUndefined();
 		expect(bucketsShown('inprogress', [])).toEqual(['inprogress']);
+		expect(bucketsShown('done', [])).toEqual(['done', 'notplanned']);
 		expect(bucketsShown('inprogress', ['todo'])).toEqual([]);
 		expect(bucketsShown('done', ['notplanned', 'done'])).toEqual(['done', 'notplanned']);
 	});
@@ -144,14 +145,15 @@ describe('repository board helpers', () => {
 		expect(listCounts(pages({ issues: [issue(1)] }), undefined)).toEqual({ open: { loaded: 1, total: null }, closed: { loaded: 0, total: null } });
 	});
 
-	it('column totals: GitHub\'s per column, moved by changes made on the page; Done adds not planned when it is shown', () => {
+	it('column totals: GitHub\'s per column, moved by changes made on the page; Done holds not planned too, unless Status leaves one out', () => {
 		const open = pages({ issues: [issue(1), issue(2, { assignees: [{ login: 'ann' }] })], total: 18602, buckets: { todo: 1698, inprogress: 16904 } });
 		const closed = pages({ issues: [issue(9, { state: 'CLOSED' })], total: 242377, buckets: { done: 186241, notplanned: 56136 } });
 		const origins: Origins = new Map();
 		for (const l of [open, closed]) for (const p of l.pages) recordOrigins(origins, p);
 		const t0 = bucketTotals(open, closed, mergePages(open, closed), origins);
 		expect(t0).toEqual({ todo: 1698, inprogress: 16904, done: 186241, notplanned: 56136 });
-		expect(columnTotal('done', t0, [])).toBe(186241);
+		expect(columnTotal('done', t0, [])).toBe(242377);
+		expect(columnTotal('done', t0, ['done'])).toBe(186241);
 		expect(columnTotal('done', t0, ['done', 'notplanned'])).toBe(242377);
 		expect(columnTotal('done', t0, ['notplanned'])).toBe(56136);
 		expect(columnTotal('todo', t0, ['done'])).toBe(0);

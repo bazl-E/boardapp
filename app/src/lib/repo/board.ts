@@ -2,7 +2,6 @@ import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/svelte-query
 import type { User } from '@boardapp/shared';
 import {
 	bucketOf,
-	closedNotPlanned,
 	repoColumn,
 	type RepoBucket,
 	type RepoColumn,
@@ -125,9 +124,9 @@ export function bucketTotals(open: IssuePages | undefined, closed: IssuePages | 
 	return t;
 }
 
-/** The buckets a column shows under the Status filter: Done holds the done issues and, when shown, those closed as not planned. */
+/** The buckets a column shows under the Status filter: Done holds the done issues and those closed as not planned. */
 export function bucketsShown(c: RepoColumn, statuses: RepoBucket[]): RepoBucket[] {
-	return ((c === 'done' ? ['done', 'notplanned'] : [c]) as RepoBucket[]).filter((b) => (statuses.length ? statuses.includes(b) : b !== 'notplanned'));
+	return ((c === 'done' ? ['done', 'notplanned'] : [c]) as RepoBucket[]).filter((b) => !statuses.length || statuses.includes(b));
 }
 
 /** A column's total under the Status filter. */
@@ -155,7 +154,7 @@ export function issueFromRest(rest: string | undefined): number | null {
 	return m ? Number(m[1]) : null;
 }
 
-/** Where a card counts for the Status filter: its column, or closed as not planned (hidden unless asked for). */
+/** Where a card counts for the Status filter: its column, or closed as not planned (in Done, with a grey badge). */
 export { bucketOf, type RepoBucket };
 export const BUCKETS: { id: RepoBucket; name: string }[] = [
 	{ id: 'todo', name: 'To do' },
@@ -172,7 +171,7 @@ export interface RepoFilter {
 	labels: string[];
 	milestones: string[];
 	authors: string[];
-	/** Empty: every column, without issues closed as not planned. */
+	/** Empty: every issue. */
 	statuses: RepoBucket[];
 }
 
@@ -196,7 +195,7 @@ export function filterIssues(issues: RepoIssue[], f: RepoFilter): RepoIssue[] {
 	const authors = f.authors.map(lc);
 	return issues.filter(
 		(i) =>
-			(f.statuses.length ? f.statuses.includes(bucketOf(i)) : !closedNotPlanned(i)) &&
+			(!f.statuses.length || f.statuses.includes(bucketOf(i))) &&
 			(!people.length || (people.includes('-') && !i.assignees.length) || i.assignees.some((a) => people.includes(lc(a.login)))) &&
 			(!labels.length || i.labels.some((l) => labels.includes(lc(l.name)))) &&
 			(!miles.length || (miles.includes('-') && !i.milestone) || (!!i.milestone && miles.includes(lc(i.milestone)))) &&
