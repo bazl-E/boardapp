@@ -15,6 +15,7 @@
 	import { fadeQuick, flipMs } from '#lib/ui/motion.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { liveSearch } from '#lib/liveUrl.js';
 	import { api } from '#lib/api.js';
 	import { fmtDate, timeAgo } from '#lib/board.js';
 	import { decodeFilter } from '#lib/filterUrl.js';
@@ -60,7 +61,7 @@
 	const groupBy = $derived((GROUP_BYS.find((g) => g.id === page.url.searchParams.get('group'))?.id ?? 'none') as GroupBy);
 	const nest = $derived(page.url.searchParams.get('nest') === '1');
 	function setParam(k: string, v: string | null) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		if (v) sp.set(k, v);
 		else sp.delete(k);
 		goto(`?${sp}`, { replace: true, reset: false });
@@ -214,8 +215,8 @@
 		widths = { ...n.widths };
 		rules = [...(n.rules ?? [])];
 		if (params) {
-			const sp = applyViewParams(new URLSearchParams(page.url.search), n);
-			if (sp.toString() !== new URLSearchParams(page.url.search).toString()) goto(`?${sp}`, { replace: true, reset: false });
+			const sp = applyViewParams(new URLSearchParams(liveSearch(page.url)), n);
+			if (sp.toString() !== new URLSearchParams(liveSearch(page.url)).toString()) goto(`?${sp}`, { replace: true, reset: false });
 		}
 	}
 	// Open on the saved view (own, else the space's). Its sort and grouping apply unless the link names its own.
@@ -310,7 +311,7 @@
 		writeSort(nextSort(sort, col));
 	}
 	function writeSort(next: Sort | null) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		const v = encodeSort(next);
 		if (v) sp.set('sort', v);
 		else sp.delete('sort');
@@ -344,7 +345,7 @@
 	const selectedN = $derived(page.url.searchParams.get('item'));
 	const panelItem = $derived(selectedN ? all.find((i) => String(i.number) === selectedN) : undefined);
 	function openPanel(it: Item) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}
@@ -354,7 +355,7 @@
 		openPanel(it);
 	}
 	function closePanel() {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.delete('item');
 		const qs = sp.toString();
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });

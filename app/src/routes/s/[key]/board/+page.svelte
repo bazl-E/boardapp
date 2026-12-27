@@ -11,6 +11,7 @@
 	import { DRAG_MS, PIN_MS, addPin, applyPins, dragTargets, columnAllowed, hitContainer, prefersReducedMotion, trackPointer, zoneIndexAt, zonesFor, type Pin } from '#lib/board/drag.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { liveSearch } from '#lib/liveUrl.js';
 	import { api } from '#lib/api.js';
 	import { afterItemIdFor, compileMiniQuery, fmtDate, groupByColumn, resolveDropStatus, sprintEnd, wipState } from '#lib/board.js';
 	import { hideDoneDays, kanbanSplit, pickSprint, splitOldDone } from '#lib/board/kanban.js';
@@ -71,7 +72,7 @@
 	const sprintPick = $derived(pickSprint(space.sprints, scrum && !!board.parallelSprints, page.url.searchParams.get('sprint')));
 	const sprint = $derived(sprintPick.current);
 	function pickSprintId(id: string) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('sprint', id);
 		goto(`?${sp}`, { replace: true, reset: false });
 	}
@@ -207,7 +208,7 @@
 	});
 	const recentShown = $derived(recentLanes.filter((m) => modes.includes(m)));
 	function setLaneMode(m: string) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		const cfg = laneModeFor(board, null);
 		if (m === cfg) sp.delete('lanes');
 		else sp.set('lanes', m);
@@ -232,7 +233,7 @@
 	const differs = $derived(viewDiff(current, saved).length > 0);
 	/** Board URL with the saved view's filters and grouping, keeping the other params (item, sprint). */
 	function savedViewUrl(): string {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		for (const p of [...FILTER_PARAMS, 'lanes']) sp.delete(p);
 		for (const [k, v] of new URLSearchParams(saved.filter)) sp.set(k, v);
 		const qs = sp.toString();
@@ -525,12 +526,12 @@
 	function open(it: Item, e: MouseEvent) {
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
 		e.preventDefault();
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}
 	function openN(it: Item) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}
@@ -572,7 +573,7 @@
 		}
 	}
 	function closePanel() {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.delete('item');
 		const qs = sp.toString();
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });

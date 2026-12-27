@@ -48,6 +48,10 @@ pnpm build
 npx playwright test --reporter=line
 ```
 
+`scripts/ci-local.sh [commit]` runs the same checks as CI on a clean copy of a commit, with the Node version of
+`ci.yml`. Maintainers use it before a merge while GitHub Actions is unavailable, and put the result in the pull
+request. It does not run CodeQL.
+
 - Add or update a unit test next to the code you change (`shared/test`, `app/test`, `worker/test`).
 - Worker tests run inside workerd with a mocked GitHub; they never call the real GitHub and need no secrets.
 - UI behaviour gets a Playwright spec in `e2e/` against the mock. If port 4174 is busy, write another port to the

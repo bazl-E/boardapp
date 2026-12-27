@@ -46,7 +46,7 @@ representative at an event.
 
 ## Reporting
 
-Report unacceptable behaviour to the maintainers at **[conduct contact to be set by the owner]**. Every report will
+Report unacceptable behaviour to the maintainers at **support@pizazoo.com**. Every report will
 be reviewed and investigated quickly and fairly.
 
 All maintainers must respect the privacy and safety of the person who reports.
