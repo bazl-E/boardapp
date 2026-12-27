@@ -15,7 +15,8 @@ import { Label, User } from './domain';
  *
  * Issues load a page at a time (open and closed separately, newest update first) with GitHub's real totals, so a
  * repository of any size works: a request never reads more than one page. Search, label and assignee filters run on
- * GitHub, so they find matches among all the issues, not only the loaded ones.
+ * GitHub, so they find matches among all the issues, not only the loaded ones. The first page of open issues fills To do
+ * and In progress together; after that each column loads its own issues (`bucket` and `before`).
  *
  * A plain repository has no status field, so the column comes from the issue itself:
  * - Done: closed. Closed as not planned or as a duplicate is hidden unless "Show not planned" is on.
@@ -148,9 +149,19 @@ export const RepoIssueFilter = z.object({
 });
 export type RepoIssueFilter = z.infer<typeof RepoIssueFilter>;
 
+/** Where an issue counts: its column, or closed as not planned (or as a duplicate). */
+export const RepoBucket = z.enum(['todo', 'inprogress', 'done', 'notplanned']);
+export type RepoBucket = z.infer<typeof RepoBucket>;
+/** The list (open or closed issues) that holds a bucket. */
+export const bucketState = (b: RepoBucket): RepoIssueState => (b === 'todo' || b === 'inprogress' ? 'open' : 'closed');
+
 export const RepoIssueQuery = RepoIssueFilter.extend({
 	state: RepoIssueState,
-	page: z.coerce.number().int().min(1).max(100_000)
+	page: z.coerce.number().int().min(1).max(100_000),
+	/** Load more in one column: only that part of the list (with `before`). */
+	bucket: RepoBucket.optional(),
+	/** Load more in one column: issues last updated at this time or earlier (the last answer's `nextBefore`). `page` stays 1. */
+	before: z.string().datetime().optional()
 });
 export type RepoIssueQuery = z.infer<typeof RepoIssueQuery>;
 
@@ -169,6 +180,8 @@ export const RepoIssuePage = z.object({
 	nextPage: z.number().int().nullable(),
 	/** GitHub's search stopped at REPO_SEARCH_MAX results: the rest need a narrower search. */
 	capped: z.boolean(),
+	/** Where a column's Load more goes on (`before`): this page's last update time; null when there is nothing after it. */
+	nextBefore: z.string().nullable(),
 	/** The total per column (first page only; null when GitHub's search did not say). */
 	buckets: RepoBuckets.nullable()
 });
@@ -208,6 +221,8 @@ export function repoColumn(i: Pick<RepoIssue, 'state' | 'assignees' | 'labels'>)
 export function closedNotPlanned(i: Pick<RepoIssue, 'state' | 'stateReason'>): boolean {
 	return i.state === 'CLOSED' && (i.stateReason === 'NOT_PLANNED' || i.stateReason === 'DUPLICATE');
 }
+
+export const bucketOf = (i: Pick<RepoIssue, 'state' | 'stateReason' | 'assignees' | 'labels'>): RepoBucket => (closedNotPlanned(i) ? 'notplanned' : repoColumn(i));
 
 /**
  * The change that moves an issue to column `to` for the signed-in person `me` (null: it is there already).

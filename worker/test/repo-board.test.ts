@@ -151,7 +151,7 @@ describe('repository boards: pages of issues', () => {
 		const gh = lists(name, [gi(1), gi(2, { assignees: [{ login: 'bob', avatar_url: null }] }), gi(3, { pull_request: {} })], [gi(4, { state: 'closed', state_reason: 'completed' })], { open: 18593, closed: 242374 });
 		const open = await page(`/api/gh/acme/${name}/issues?state=open&page=1`);
 		// Every match is on this page: the column totals are counted here, without another search.
-		expect(open).toEqual({ issues: expect.any(Array), total: 18593, nextPage: null, capped: false, buckets: { todo: 1, inprogress: 1 } });
+		expect(open).toEqual({ issues: expect.any(Array), total: 18593, nextPage: null, capped: false, nextBefore: null, buckets: { todo: 1, inprogress: 1 } });
 		expect(open.issues.map((i) => [i.number, repoColumn(i)])).toEqual([[1, 'todo'], [2, 'inprogress']]);
 		const closed = await page(`/api/gh/acme/${name}/issues?state=closed&page=1`);
 		expect(closed.total).toBe(242374);
@@ -172,6 +172,51 @@ describe('repository boards: pages of issues', () => {
 		expect((gh.calls as RestCall[]).filter((c) => c.path.includes('page=3')).map((c) => c.path)).toEqual([expect.stringMatching(/^\/repos\/acme\/.*state=open.*&page=3$/)]);
 		// The total, then the To do total (more than a page of issues); later pages ask neither.
 		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(2);
+	});
+
+	it("a column's Load more reads that column only, from where the loaded cards end", async () => {
+		const name = uniq();
+		const item = (n: number, updated_at: string, extra = {}) => gi(n, { updated_at, repository_url: `https://api.github.com/repos/acme/${name}`, ...extra });
+		const gh = mockGitHub()
+			.on('GET', new RegExp(`^/repos/acme/${name}/labels`), [{ name: 'bug' }, { name: 'WIP' }])
+			.on('GET', new RegExp(`^/repos/acme/${name}/issues\\?`), () => Array.from({ length: 100 }, (_, i) => gi(200 - i, { updated_at: i === 99 ? '2026-11-20T00:00:00Z' : '2026-12-02T00:00:00Z', ...(i === 99 ? { pull_request: {} } : {}) })))
+			.on('GET', /^\/search\/issues/, (c: unknown) => (decodeURIComponent((c as RestCall).path).includes('per_page=100') ? { total_count: 150, items: [item(5, '2026-11-02T00:00:00Z', { assignees: [{ login: 'ann' }] }), item(4, '2026-11-01T00:00:00Z', { assignees: [{ login: 'ann' }] })] } : { total_count: 755, items: [] }));
+		// The first page says where the next cards start: the last entry's update time, pull requests included.
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=1`)).toMatchObject({ nextPage: 2, nextBefore: '2026-11-20T00:00:00Z' });
+		const before = '&before=2026-11-20T00:00:00Z';
+		const more = await page(`/api/gh/acme/${name}/issues?state=open&page=1&bucket=inprogress${before}`);
+		expect(more).toMatchObject({ total: null, nextPage: null, buckets: null, nextBefore: '2026-11-01T00:00:00Z' });
+		expect(more.issues.map((i) => [i.number, repoColumn(i)])).toEqual([[5, 'inprogress'], [4, 'inprogress']]);
+		await page(`/api/gh/acme/${name}/issues?state=open&page=1&bucket=todo${before}`);
+		await page(`/api/gh/acme/${name}/issues?state=closed&page=1&bucket=done${before}`);
+		await page(`/api/gh/acme/${name}/issues?state=closed&page=1&bucket=notplanned${before}`);
+		await page(`/api/gh/acme/${name}/issues?state=closed&page=1${before}`);
+		const qs = (gh.calls as RestCall[]).filter((c) => c.path.includes('per_page=100&page=1&advanced')).map((c) => decodeURIComponent(c.path).replace(/^.*?q=|&sort.*$/g, ''));
+		expect(qs).toEqual([
+			`repo:acme/${name} is:issue is:open (assignee:* OR label:"WIP") updated:<=2026-11-20T00:00:00Z`,
+			`repo:acme/${name} is:issue is:open no:assignee -label:"WIP" updated:<=2026-11-20T00:00:00Z`,
+			`repo:acme/${name} is:issue is:closed -reason:"not planned" -reason:duplicate updated:<=2026-11-20T00:00:00Z`,
+			`repo:acme/${name} is:issue is:closed (reason:"not planned" OR reason:duplicate) updated:<=2026-11-20T00:00:00Z`,
+			`repo:acme/${name} is:issue is:closed updated:<=2026-11-20T00:00:00Z`
+		]);
+	});
+
+	it("a column's pages end with the last match, always move on, keep the filters, and refuse a column of the other list", async () => {
+		const name = uniq();
+		const same = '2026-11-01T00:00:00Z';
+		let total = 2;
+		const gh = mockGitHub()
+			.on('GET', new RegExp(`^/repos/acme/${name}/labels`), [])
+			.on('GET', /^\/search\/issues/, () => ({ total_count: total, items: [gi(2, { updated_at: same, assignees: [{ login: 'ann' }], repository_url: `https://api.github.com/repos/acme/${name}` }), gi(1, { updated_at: same, assignees: [{ login: 'ann' }], repository_url: `https://api.github.com/repos/acme/${name}` })] }));
+		const url = `/api/gh/acme/${name}/issues?state=open&page=1&bucket=inprogress&labels=${encodeURIComponent('["bug"]')}&before=${same}`;
+		expect((await page(url)).nextBefore).toBeNull();
+		expect(decodeURIComponent((gh.calls.at(-1) as RestCall).path)).toContain(`is:open label:"bug" assignee:* updated:<=${same}&`);
+		// A whole page changed in the same second: step past it rather than reading it again for ever.
+		total = 300;
+		expect((await page(`${url}&q=crash`)).nextBefore).toBe('2026-10-31T23:59:59Z');
+		for (const q of ['state=open&bucket=done', 'state=closed&bucket=todo', 'state=open&bucket=nope']) expect((await call(`/api/gh/acme/${name}/issues?${q}&page=1&before=${same}`)).status, q).toBe(400);
+		expect((await call(`/api/gh/acme/${name}/issues?state=open&page=1&bucket=todo&before=${encodeURIComponent('x repo:evil/x')}`)).status).toBe(400);
+		expect((await call(`/api/gh/acme/${name}/issues?state=open&page=1&bucket=todo`)).status).toBe(400);
 	});
 
 	it('a busy GitHub search leaves the total out instead of failing the page', async () => {
@@ -207,7 +252,7 @@ describe('repository boards: pages of issues', () => {
 		expect(decodeURIComponent((gh.calls[0] as RestCall).path)).toContain(`q=repo:acme/${name} is:issue is:open crash on start&sort=updated&order=desc&per_page=100&page=1&advanced_search=true`);
 		// Page 10 is the last one GitHub's search gives.
 		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=10&q=crash`)).toMatchObject({ nextPage: null, capped: true });
-		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=11&q=crash`)).toEqual({ issues: [], total: null, nextPage: null, capped: true, buckets: null });
+		expect(await page(`/api/gh/acme/${name}/issues?state=open&page=11&q=crash`)).toEqual({ issues: [], total: null, nextPage: null, capped: true, nextBefore: null, buckets: null });
 		// The first page's search, its To do total (after the repository's labels), and page 10.
 		expect((gh.calls as RestCall[]).filter((c) => c.path.startsWith('/search'))).toHaveLength(3);
 	});

@@ -5,7 +5,8 @@
 
 	It looks and works like a space board: the sidebar (signed in), a header with Board and List tabs, the filter bar
 	(search, people, Filter, Group, View), collapsible columns or swimlanes, Create at the bottom of To do, full screen.
-	Open and closed issues load a page at a time with GitHub's real totals; search and the filters run on GitHub's
+	Open and closed issues load a page at a time with GitHub's real totals, and each column's Load more reads that
+	column's issues only; search and the filters run on GitHub's
 	search, so they reach every issue, not only the loaded ones.
 -->
 <script lang="ts">
@@ -32,7 +33,9 @@
 	import {
 		boardKey,
 		bucketOf,
+		bucketsShown,
 		bucketTotals,
+		columnKey,
 		columnTotal,
 		BUCKETS,
 		canMove,
@@ -64,6 +67,7 @@
 		shortDate,
 		snapshotLists,
 		toggleIn,
+		withColumns,
 		type IssuePages,
 		type ListCount,
 		type RepoFilter,
@@ -150,6 +154,14 @@
 	}
 	let filtersOpen = $state(false); // phones: the filters fold behind a button
 
+	/** The filters of a list, as the request's query string takes them. */
+	const filterParams = (f: typeof serverFilter) => ({
+		q: f.q,
+		...Object.fromEntries((['assignees', 'labels', 'milestones', 'authors'] as const).filter((k) => f[k]).map((k) => [k, JSON.stringify(f[k])]))
+	});
+	/** Whether a column loaded more next to this list: its cards start where the list ended, so the list is not read again. */
+	const columnsLoaded = (list: readonly unknown[]) => qc.getQueriesData<IssuePages<string>>({ queryKey: [...list, 'column'] }).some(([, d]) => !!d);
+
 	/** One state's issues, a page at a time. While a new filter loads, the cards of the last one stay (same repository only). */
 	const listOf = (state: RepoIssueState) =>
 		createInfiniteQuery<RepoIssuePage, Error, IssuePages, ReturnType<typeof listKey>, number>(() => ({
@@ -159,12 +171,7 @@
 				const read = (p: number) =>
 					api('GET /gh/:owner/:repo/issues', {
 						params: { owner: o, repo: r },
-						query: {
-							state,
-							page: p,
-							q: f.q,
-							...Object.fromEntries((['assignees', 'labels', 'milestones', 'authors'] as const).filter((k) => f[k]).map((k) => [k, JSON.stringify(f[k])]))
-						}
+						query: { state, page: p, ...filterParams(f) }
 					});
 				let res = await read(pageParam);
 				// Cards closed (or reopened) here have left this list on GitHub, so its later issues moved up a place each:
@@ -182,25 +189,57 @@
 					leftAt.set(k, left);
 				}
 				recordOrigins(originsOf(o, r), res);
+				// Read from the start again: what the columns loaded began where the old first page ended.
+				if (pageParam === 1) void qc.resetQueries({ queryKey: [...queryKey, 'column'] });
 				return res;
 			},
 			initialPageParam: 1,
 			getNextPageParam: (last) => last.nextPage ?? undefined,
-			staleTime: 60_000,
+			staleTime: (query) => (columnsLoaded(query.queryKey) ? Infinity : 60_000),
 			enabled: need[state],
 			placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === owner.toLowerCase() && prevQuery.queryKey[2] === repo.toLowerCase() ? prev : undefined)
 		}));
 	const openList = listOf('open');
 	const closedList = listOf('closed');
+
+	/** Done cards come from the closed list; To do and In progress from the open one. */
+	const listFor = (c: RepoColumn) => (c === 'done' ? closedList : openList);
+	const stateFor = (c: RepoColumn): RepoIssueState => (c === 'done' ? 'closed' : 'open');
+	/** What a column's Load more reads: that column's issues, from where the loaded cards end. Runs only when asked. */
+	const moreOf = (c: RepoColumn) =>
+		createInfiniteQuery<RepoIssuePage, Error, IssuePages<string>, ReturnType<typeof columnKey>, string>(() => {
+			const shows = bucketsShown(c, filter.statuses);
+			const bucket = shows.length === 1 ? shows[0]! : null;
+			const [o, r, f] = [owner, repo, serverFilter];
+			return {
+				queryKey: columnKey(listKey(o, r, stateFor(c), f), c, bucket),
+				queryFn: async ({ pageParam }) => {
+					const res = await api('GET /gh/:owner/:repo/issues', {
+						params: { owner: o, repo: r },
+						query: { state: stateFor(c), page: 1, ...(bucket ? { bucket } : {}), before: pageParam, ...filterParams(f) }
+					});
+					recordOrigins(originsOf(o, r), res);
+					return res;
+				},
+				initialPageParam: listFor(c).data?.pages.at(-1)?.nextBefore ?? '',
+				getNextPageParam: (last) => last.nextBefore ?? undefined,
+				staleTime: Infinity,
+				enabled: false
+			};
+		});
+	const todoMore = moreOf('todo');
+	const progressMore = moreOf('inprogress');
+	const doneMore = moreOf('done');
+	const moreFor = (c: RepoColumn) => (c === 'todo' ? todoMore : c === 'inprogress' ? progressMore : doneMore);
 	// A list the Status filter leaves out is not read, and its old cards are not shown.
-	const openData = $derived(need.open ? openList.data : undefined);
-	const closedData = $derived(need.closed ? closedList.data : undefined);
+	const openData = $derived(need.open ? withColumns(openList.data, todoMore.data, progressMore.data) : undefined);
+	const closedData = $derived(need.closed ? withColumns(closedList.data, doneMore.data) : undefined);
 	const issues = $derived(mergePages(openData, closedData));
 	const count = $derived(listCounts(openData, closedData));
 	const listsPending = $derived((need.open && openList.isPending) || (need.closed && closedList.isPending));
 	const listError = $derived(need.open && !openList.data ? openList.error : need.closed && !closedList.data ? closedList.error : null);
 	const searching = $derived(((need.open && openList.isPlaceholderData) || (need.closed && closedList.isPlaceholderData)) && (openList.isFetching || closedList.isFetching));
-	const capped = $derived([openData, closedData].some((d) => d?.pages.at(-1)?.capped));
+	const capped = $derived((need.open && openList.data?.pages.at(-1)?.capped) || (need.closed && closedList.data?.pages.at(-1)?.capped));
 
 	const shown = $derived(filterIssues(issues, filter));
 	const cols = $derived(columns(shown));
@@ -239,13 +278,36 @@
 		return `Showing ${parts.join(' and ')} issues${filtered ? ' that match' : ''}`;
 	});
 
-	/** Done cards come from the closed list; To do and In progress from the open one. */
-	const listFor = (c: RepoColumn) => (c === 'done' ? closedList : openList);
-	const stateFor = (c: RepoColumn): RepoIssueState => (c === 'done' ? 'closed' : 'open');
-	const hasMore = (c: RepoColumn) => need[stateFor(c)] && listFor(c).hasNextPage;
+	/** A column can load more: GitHub counts more than its cards (or did not say) and its own pages go on. */
+	function hasMore(c: RepoColumn): boolean {
+		const list = listFor(c);
+		if (!need[stateFor(c)] || list.isPlaceholderData || !bucketsShown(c, filter.statuses).length) return false;
+		if (columnTotal(c, totals, filter.statuses) != null && colTotal(c) == null) return false;
+		const more = moreFor(c);
+		return more.data ? more.hasNextPage : list.data?.pages.at(-1)?.nextBefore != null;
+	}
 	async function loadMore(c: RepoColumn) {
-		const r = await listFor(c).fetchNextPage();
-		if (r.isError) toastError(r.error, `More ${stateFor(c)} issues did not load`);
+		const r = await moreFor(c).fetchNextPage();
+		if (r.isError) toastError(r.error, `More ${colName(c)} issues did not load`);
+	}
+	const colName = (c: RepoColumn) => REPO_COLUMNS.find((x) => x.id === c)!.name;
+	/** An empty column that GitHub counts issues in (all older than the first page) loads them without being asked. */
+	$effect(() => {
+		if (tab !== 'board' || listsPending || searching) return;
+		for (const { id } of REPO_COLUMNS) {
+			const more = moreFor(id);
+			if (!cols[id].length && colTotal(id) != null && !more.data && !more.isFetching && !more.isError && hasMore(id)) void loadMore(id);
+		}
+	});
+
+	/* The List tab shows both columns of the open issues together, so it loads the lists themselves. */
+	const listMore = (s: RepoIssueState) => {
+		const c = count[s];
+		return need[s] && (s === 'open' ? openList : closedList).hasNextPage && (c.total == null || c.loaded < c.total);
+	};
+	async function loadMoreRows(s: RepoIssueState) {
+		const r = await (s === 'open' ? openList : closedList).fetchNextPage();
+		if (r.isError) toastError(r.error, `More ${s} issues did not load`);
 	}
 
 	/* ---------- view: grouping, column size, card fields (this browser) ---------- */
@@ -478,18 +540,16 @@
 
 {#snippet more(c: RepoColumn)}
 	{#if hasMore(c)}
-		<li class="pt-1">
-			<button class="btn btn-subtle btn-sm w-full" onclick={() => loadMore(c)} disabled={listFor(c).isFetchingNextPage}>
-				{listFor(c).isFetchingNextPage ? 'Loading…' : `Load more ${stateFor(c)} issues`}
-			</button>
-		</li>
+		<button class="btn btn-subtle btn-sm w-full" aria-label={`Load more, ${colName(c)}`} onclick={() => loadMore(c)} disabled={moreFor(c).isFetching}>
+			{moreFor(c).isFetching ? 'Loading…' : 'Load more'}
+		</button>
 	{/if}
 {/snippet}
 
 {#snippet moreRow()}
 	<div class="flex gap-2 pt-2">
-		{#if hasMore('todo')}<button class="btn btn-subtle btn-sm" onclick={() => loadMore('todo')} disabled={openList.isFetchingNextPage}>{openList.isFetchingNextPage ? 'Loading…' : 'Load more open issues'}</button>{/if}
-		{#if hasMore('done')}<button class="btn btn-subtle btn-sm" onclick={() => loadMore('done')} disabled={closedList.isFetchingNextPage}>{closedList.isFetchingNextPage ? 'Loading…' : 'Load more closed issues'}</button>{/if}
+		{#if listMore('open')}<button class="btn btn-subtle btn-sm" onclick={() => loadMoreRows('open')} disabled={openList.isFetchingNextPage}>{openList.isFetchingNextPage ? 'Loading…' : 'Load more open issues'}</button>{/if}
+		{#if listMore('closed')}<button class="btn btn-subtle btn-sm" onclick={() => loadMoreRows('closed')} disabled={closedList.isFetchingNextPage}>{closedList.isFetchingNextPage ? 'Loading…' : 'Load more closed issues'}</button>{/if}
 	</div>
 {/snippet}
 
@@ -749,7 +809,11 @@
 								{:else}
 									<p class="p-6 text-muted">No issues match the filters.</p>
 								{/each}
-								{@render moreRow()}
+								{#if REPO_COLUMNS.some((c) => hasMore(c.id))}
+									<div class="flex gap-2 pt-2">
+										{#each REPO_COLUMNS as c (c.id)}<div class="{colClass} shrink-0">{@render more(c.id)}</div>{/each}
+									</div>
+								{/if}
 							</div>
 						</div>
 					{:else}
@@ -778,13 +842,15 @@
 											{#each cols[c.id] as i (i.number)}
 												<li>{@render card(i)}</li>
 											{:else}
-												{#if movable && !filtered}
+												{#if hasMore(c.id)}
+													<li class="px-1 py-2 text-sm text-muted">{moreFor(c.id).isFetching ? 'Loading older issues…' : 'The issues here are older than the ones loaded.'}</li>
+												{:else if movable && !filtered}
 													<li class="flex h-12 items-center justify-center rounded-sm border border-dashed border-line text-sm text-muted {dragN != null ? 'invisible' : ''}">Drop work here</li>
 												{:else}
 													<li class="px-1 py-2 text-sm text-muted">{filtered ? 'No issues match.' : emptyText[c.id]}</li>
 												{/if}
 											{/each}
-											{@render more(c.id)}
+											{#if hasMore(c.id)}<li class="pt-1">{@render more(c.id)}</li>{/if}
 										</ul>
 										{#if c.id === 'todo' && viewer?.signedIn}
 											<div class="px-2 pb-2">

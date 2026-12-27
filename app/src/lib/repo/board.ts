@@ -1,6 +1,17 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/svelte-query';
 import type { User } from '@boardapp/shared';
-import { closedNotPlanned, repoColumn, type RepoColumn, type RepoIssue, type RepoIssueFilter, type RepoIssuePage, type RepoIssueState, type RepoPermission } from '@boardapp/shared/repoBoard';
+import {
+	bucketOf,
+	closedNotPlanned,
+	repoColumn,
+	type RepoBucket,
+	type RepoColumn,
+	type RepoIssue,
+	type RepoIssueFilter,
+	type RepoIssuePage,
+	type RepoIssueState,
+	type RepoPermission
+} from '@boardapp/shared/repoBoard';
 import { MOCK, signInUrl } from '#lib/api.js';
 
 /** Repository boards (/gh/owner/repo): helpers for the page. The rules live in shared/src/repoBoard.ts. */
@@ -12,8 +23,17 @@ export const listPrefix = (owner: string, repo: string) => ['gh-list', owner.toL
 export const listKey = (owner: string, repo: string, state: RepoIssueState, f: RepoIssueFilter) =>
 	[...listPrefix(owner, repo), state, f.q ?? '', ...[f.assignees, f.labels, f.milestones, f.authors].map((l) => (l ?? []).join('\n'))] as const;
 
-/** The pages of one list, as the infinite query keeps them. */
-export type IssuePages = InfiniteData<RepoIssuePage, number>;
+/** What a column's Load more has read, next to the list its first cards came from (`list` is that list's key). */
+export const columnKey = (list: ReturnType<typeof listKey>, c: RepoColumn, bucket: RepoBucket | null) => [...list, 'column', c, bucket ?? 'all'] as const;
+
+/** The pages of one list, as the infinite query keeps them (`P`: a page number, or for a column the time it starts at). */
+export type IssuePages<P = number> = InfiniteData<RepoIssuePage, P>;
+type AnyPages = IssuePages<number> | IssuePages<string>;
+
+/** A list with the pages its columns loaded on their own. The list's first page stays first: it holds the totals. */
+export function withColumns(list: IssuePages | undefined, ...cols: (IssuePages<string> | undefined)[]): IssuePages | undefined {
+	return list && { ...list, pages: [...list.pages, ...cols.flatMap((c) => c?.pages ?? [])] };
+}
 
 /** Change issues in every loaded page of the repository's lists (a move, a new comment). */
 export function patchIssues(qc: QueryClient, owner: string, repo: string, fn: (i: RepoIssue) => RepoIssue): void {
@@ -29,7 +49,7 @@ export function restoreLists(qc: QueryClient, snap: [QueryKey, IssuePages | unde
 }
 
 /** The open and closed lists as one set of cards. An issue read in both (it moved between reads) keeps its newest copy. */
-export function mergePages(...lists: (IssuePages | undefined)[]): RepoIssue[] {
+export function mergePages(...lists: (AnyPages | undefined)[]): RepoIssue[] {
 	const by = new Map<number, RepoIssue>();
 	for (const l of lists)
 		for (const p of l?.pages ?? [])
@@ -105,12 +125,15 @@ export function bucketTotals(open: IssuePages | undefined, closed: IssuePages | 
 	return t;
 }
 
-/** A column's total under the Status filter: Done holds the done issues and, when shown, those closed as not planned. */
+/** The buckets a column shows under the Status filter: Done holds the done issues and, when shown, those closed as not planned. */
+export function bucketsShown(c: RepoColumn, statuses: RepoBucket[]): RepoBucket[] {
+	return ((c === 'done' ? ['done', 'notplanned'] : [c]) as RepoBucket[]).filter((b) => (statuses.length ? statuses.includes(b) : b !== 'notplanned'));
+}
+
+/** A column's total under the Status filter. */
 export function columnTotal(c: RepoColumn, t: Record<RepoBucket, number | null>, statuses: RepoBucket[]): number | null {
-	const shown = (b: RepoBucket) => (statuses.length ? statuses.includes(b) : b !== 'notplanned');
 	let sum = 0;
-	for (const b of (c === 'done' ? ['done', 'notplanned'] : [c]) as RepoBucket[]) {
-		if (!shown(b)) continue;
+	for (const b of bucketsShown(c, statuses)) {
 		const n = t[b];
 		if (n == null) return null;
 		sum += n;
@@ -133,8 +156,7 @@ export function issueFromRest(rest: string | undefined): number | null {
 }
 
 /** Where a card counts for the Status filter: its column, or closed as not planned (hidden unless asked for). */
-export type RepoBucket = RepoColumn | 'notplanned';
-export const bucketOf = (i: RepoIssue): RepoBucket => (closedNotPlanned(i) ? 'notplanned' : repoColumn(i));
+export { bucketOf, type RepoBucket };
 export const BUCKETS: { id: RepoBucket; name: string }[] = [
 	{ id: 'todo', name: 'To do' },
 	{ id: 'inprogress', name: 'In progress' },

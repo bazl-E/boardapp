@@ -1,4 +1,4 @@
-import { closedNotPlanned, issueNumberQuery, repoColumn, REPO_PAGE_SIZE, type RepoBoard, type RepoBuckets, type RepoComment, type RepoInfo, type RepoIssue, type RepoIssueDetail, type RepoIssuePage, type RepoPermission } from '@boardapp/shared/repoBoard';
+import { bucketOf, closedNotPlanned, issueNumberQuery, repoColumn, REPO_PAGE_SIZE, type RepoBoard, type RepoBuckets, type RepoComment, type RepoInfo, type RepoIssue, type RepoIssueDetail, type RepoIssuePage, type RepoPermission } from '@boardapp/shared/repoBoard';
 import { MockError, type MockServer } from '../mock/mockServer';
 import { renderMarkdown } from '../mock/markdown';
 import { ME, USERS } from '../mock/seed';
@@ -12,6 +12,7 @@ type Route = (i: { params: Record<string, string>; query: Record<string, string>
  * - acme/web: private: signed out it is "not found or private".
  * - acme/quiet: public with issues turned off.
  * - acme/big: public, 230 open and 120 closed issues, for loading more pages; signed in you can write.
+ * - acme/backlog: public, 160 open issues; the 7 in progress are the oldest, so the first page has none of them.
  * Anything else is not found. Changes survive a reload within the tab, like the rest of the mock.
  */
 interface MockRepo {
@@ -119,6 +120,17 @@ function seed(): Record<string, MockRepo> {
 				});
 			}),
 			comments: {}
+		},
+		'acme/backlog': {
+			info: info('acme', 'backlog', { description: 'Many open issues, few of them picked up.' }),
+			space: null,
+			permission: 'write',
+			issues: Array.from({ length: 160 }, (_, k) => {
+				const n = k + 1;
+				const when = new Date(Date.UTC(2026, 9, 1) + n * 3_600_000).toISOString();
+				return issue('acme/backlog', n, `Backlog issue ${n}`, { createdAt: when, updatedAt: when, assignees: n <= 7 ? [U('sam-ortiz')] : [] });
+			}),
+			comments: {}
 		}
 	};
 }
@@ -190,9 +202,9 @@ export function installRepoBoardMock(server: MockServer): void {
 			return { done: all.length - notplanned, notplanned };
 		};
 		const n = issueNumberQuery(query.q);
-		if (n != null) {
+		if (n != null && !query.before) {
 			const one = page === 1 ? list.filter((i) => i.number === n) : [];
-			return { issues: one.map(strip), total: one.length, nextPage: null, capped: false, buckets: buckets(one) };
+			return { issues: one.map(strip), total: one.length, nextPage: null, capped: false, nextBefore: null, buckets: buckets(one) };
 		}
 		const q = query.q?.trim().toLowerCase();
 		if (q) list = list.filter((i) => `${i.title}\n${i.body}`.toLowerCase().includes(q));
@@ -204,8 +216,14 @@ export function installRepoBoardMock(server: MockServer): void {
 		if (miles.length) list = list.filter((i) => (miles.includes('-') && !i.milestone) || (!!i.milestone && miles.includes(i.milestone.toLowerCase())));
 		if (authors.length) list = list.filter((i) => !!i.author && authors.includes(i.author.login.toLowerCase()));
 		list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		// Load more in one column: its own issues, from the time where the loaded cards end.
+		if (query.before) {
+			const from = list.filter((i) => i.updatedAt <= query.before! && (!query.bucket || bucketOf(i) === query.bucket));
+			const part = from.slice(0, REPO_PAGE_SIZE);
+			return { issues: part.map(strip), total: null, nextPage: null, capped: false, nextBefore: from.length > part.length ? part.at(-1)!.updatedAt : null, buckets: null };
+		}
 		const end = page * REPO_PAGE_SIZE;
-		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false, buckets: buckets(list) };
+		return { issues: list.slice(end - REPO_PAGE_SIZE, end).map(strip), total: page === 1 ? list.length : null, nextPage: end < list.length ? page + 1 : null, capped: false, nextBefore: end < list.length ? list[end - 1]!.updatedAt : null, buckets: buckets(list) };
 	};
 	r['GET /gh/:owner/:repo/issues/:n'] = ({ params }): RepoIssueDetail => {
 		const m = find(params.owner!, params.repo!);
