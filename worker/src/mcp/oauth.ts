@@ -6,13 +6,16 @@ import { GitHub } from '../github';
 import { OAUTH_AUTHORIZE_URL, OAUTH_SCOPES } from '../handlers/auth';
 import { MemoryLimiter } from '../ratelimit';
 import { GITHUB_TOKEN_URL, loadSession, parseTokenResponse } from '../session';
+import { APPROVAL_TTL_MS, parseDetails, plain, type ApprovalRow } from './approvals';
 import { getGrantByOAuthId, revokeGrant } from './grants';
 import { callRoute, handleMcp, MAX_MCP_BODY, originAllowed, resourceMetadataUrl, type McpProps } from './server';
+import { TOOL_BY_NAME } from './tools';
 
 /**
  * OAuth 2.1 for the MCP endpoint, in the same Worker:
  * - `/.well-known/oauth-protected-resource/mcp` (RFC 9728), `/.well-known/oauth-authorization-server` (RFC 8414)
  * - `/oauth/register` (RFC 7591), `/oauth/authorize` (our consent page), `/oauth/token` (code, refresh, revoke)
+ * - `/oauth/approve/<id>`: the person approves or declines one deletion an assistant asked for (approvals.ts)
  * - `/api/auth/callback` with an `mcp.` state: the grant's own GitHub authorization (the app's registered callback)
  * - `/mcp`: the protected MCP endpoint (Streamable HTTP)
  */
@@ -20,7 +23,7 @@ import { callRoute, handleMcp, MAX_MCP_BODY, originAllowed, resourceMetadataUrl,
 export const MCP_KV_ENV = 'OAUTH_KV';
 export type McpEnv = Env & { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers };
 
-export const IP_LIMITS = { register: 10, token: 60, authorize: 30 } as const;
+export const IP_LIMITS = { register: 10, token: 60, authorize: 30, approve: 60 } as const;
 export const ipLimiter = new MemoryLimiter();
 const CONSENT_TTL_MS = 10 * 60_000;
 const ACCESS_TTL = 3600;
@@ -111,6 +114,7 @@ export function isMcpPath(path: string): boolean {
  */
 export const GH_CALLBACK_PATH = '/api/auth/callback';
 export const MCP_STATE_PREFIX = 'mcp.';
+const APPROVE_PATH = '/oauth/approve/';
 export function isMcpGithubCallback(url: URL): boolean {
 	return url.pathname === GH_CALLBACK_PATH && (url.searchParams.get('state') ?? '').startsWith(MCP_STATE_PREFIX);
 }
@@ -138,9 +142,10 @@ export async function mcpFetch(request: Request, env: Env, ctx: ExecutionContext
 		}
 	}
 
-	const limit = path === '/oauth/register' ? IP_LIMITS.register : path === '/oauth/token' ? IP_LIMITS.token : path === '/oauth/authorize' || isMcpGithubCallback(url) ? IP_LIMITS.authorize : 0;
+	const approving = path.startsWith(APPROVE_PATH);
+	const limit = approving ? IP_LIMITS.approve : path === '/oauth/register' ? IP_LIMITS.register : path === '/oauth/token' ? IP_LIMITS.token : path === '/oauth/authorize' || isMcpGithubCallback(url) ? IP_LIMITS.authorize : 0;
 	if (limit) {
-		const wait = ipLimiter.hit(`${path}:${clientIp(request)}`, limit);
+		const wait = ipLimiter.hit(`${approving ? APPROVE_PATH : path}:${clientIp(request)}`, limit);
 		if (wait) return tooMany(wait);
 	}
 
@@ -243,7 +248,8 @@ h1{font-size:20px;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted)}code{w
 fieldset{border:1px solid var(--line);border-radius:6px;margin:16px 0;padding:8px 12px}legend{font-weight:600;padding:0 4px}
 label{display:flex;gap:8px;align-items:flex-start;margin:6px 0}.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 button{font:inherit;border-radius:4px;padding:6px 14px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
-button.primary{background:var(--brand);border-color:var(--brand);color:#fff}.warn{color:var(--danger)}
+dl{margin:16px 0;border:1px solid var(--line);border-radius:6px;padding:4px 12px}dt{color:var(--muted);font-size:12px;margin-top:8px}dd{margin:0 0 8px;overflow-wrap:anywhere;white-space:pre-wrap}
+button.danger{background:#c9372c;border-color:#c9372c;color:#fff}button.primary{background:var(--brand);border-color:var(--brand);color:#fff}.warn{color:var(--danger)}
 </style></head><body><main><div class="card">${body}</div></main></body></html>`;
 	return new Response(html, { status, headers: { ...PAGE_HEADERS, ...extra } });
 }
@@ -263,6 +269,7 @@ interface GitHubState {
 	clientName: string;
 	scopes: McpScope[];
 	spaces: string[] | null;
+	approvals: 'browser' | 'chat';
 	exp: number;
 }
 
@@ -286,7 +293,79 @@ async function consentRoutes(request: Request, env: McpEnv, ctx: ExecutionContex
 	if (url.pathname === '/oauth/authorize' && request.method === 'GET') return authorizeGet(request, env, ctx);
 	if (url.pathname === '/oauth/authorize' && request.method === 'POST') return authorizePost(request, env);
 	if (isMcpGithubCallback(url) && request.method === 'GET') return githubCallback(request, env);
+	if (url.pathname.startsWith(APPROVE_PATH) && (request.method === 'GET' || request.method === 'POST')) return approve(request, env);
 	return new Response('Not found', { status: 404 });
+}
+
+/* ---------------- approving one deletion ---------------- */
+
+const APPROVE_PURPOSE = 'mcp-approve';
+
+/**
+ * The page where the signed-in person approves or declines one exact change. The form token is encrypted, names the
+ * request and the browser session, and only this page hands it out, so neither another site nor the assistant (which
+ * knows the address) can send the form.
+ */
+async function approve(request: Request, env: McpEnv): Promise<Response> {
+	const id = url(request).pathname.slice(APPROVE_PATH.length);
+	const say = (title: string, text: string, status = 200) => page(title, `<h1>${esc(title)}</h1><p>${esc(text)}</p>`, status);
+	const session = await browserSession(request, env);
+	if (!session) {
+		if (request.method === 'POST') return say('Sign in again', 'You were signed out. Open the link again. Nothing was changed.', 403);
+		return new Response(null, { status: 302, headers: { location: `/api/auth/login?next=${encodeURIComponent(url(request).pathname)}`, 'cache-control': 'no-store' } });
+	}
+	const row = /^[\w-]{16,64}$/.test(id)
+		? await env.DB.prepare(
+				`select a.*, g.client_name from mcp_approvals a join mcp_grants g on g.id = a.grant_id where a.id = ?1 and a.user_id = ?2 and g.revoked_at is null`
+			)
+				.bind(id, session.user.id)
+				.first<ApprovalRow & { client_name: string }>()
+		: null;
+	const d = row && TOOL_BY_NAME.get(row.tool);
+	if (!row || !d) return say('Nothing to approve', `There is no such request for ${session.user.login}. It may belong to another account, or be older than a day.`, 404);
+	const now = Date.now();
+	const at = new Date(now).toISOString();
+	if (row.used_at) return say('Already done', 'This change was approved and carried out.');
+	if (row.declined_at) return say('Declined', 'You declined this change. Nothing was changed.');
+	if (row.expires_at <= at) return say('Too late', 'This request has expired. Nothing was changed. The assistant can ask again.', 410);
+	const back = `Approved. Go back to ${plain(row.client_name, 100)} and tell it to go on, if it has not already. The approval works once, for the next ${APPROVAL_TTL_MS / 60_000} minutes.`;
+	if (row.approved_at) return say('Approved', back);
+
+	if (request.method === 'POST') {
+		const form = await request.formData().catch(() => null);
+		const t = form?.get('csrf');
+		let okToken = false;
+		try {
+			const v = JSON.parse(await decryptString(String(t ?? ''), env.SESSION_KEY, APPROVE_PURPOSE)) as { id: string; session: string };
+			okToken = v.id === id && v.session === session.id;
+		} catch {
+			/* not one of ours */
+		}
+		const action = form?.get('action');
+		if (!okToken || (action !== 'approve' && action !== 'decline')) return say('Could not check the form', 'Open the link again. Nothing was changed.', 403);
+		const open = 'id = ?1 and user_id = ?2 and approved_at is null and declined_at is null and used_at is null and expires_at > ?3';
+		const done =
+			action === 'approve'
+				? await env.DB.prepare(`update mcp_approvals set approved_at = ?3, expires_at = ?4 where ${open} returning id`).bind(id, session.user.id, at, new Date(now + APPROVAL_TTL_MS).toISOString()).first()
+				: await env.DB.prepare(`update mcp_approvals set declined_at = ?3 where ${open} returning id`).bind(id, session.user.id, at).first();
+		if (!done) return say('Already answered', 'This request was answered or expired in the meantime.', 409);
+		return action === 'approve' ? say('Approved', back) : say('Declined', 'Nothing was changed. The assistant is told that you declined.');
+	}
+
+	const csrf = await encryptString(JSON.stringify({ id, session: session.id }), env.SESSION_KEY, APPROVE_PURPOSE);
+	const rows = parseDetails(row.details)
+		.map((x) => `<dt>${esc(x.label)}</dt><dd>${esc(x.value)}</dd>`)
+		.join('');
+	return page(
+		`Approve: ${d.title}`,
+		`<h1>${esc(d.title)}?</h1>
+<p><strong>${esc(plain(row.client_name, 100))}</strong> asks to do this as <strong>${esc(session.user.login)}</strong>. Nothing has been changed yet.</p>
+<dl>${rows}</dl>
+<p class="muted">${esc(d.description.split('. ')[0]!.replace(/\.$/, ''))}. Your approval covers exactly this change, once.</p>
+<p class="muted">If you did not ask for this, decline it. Text above such as titles was written by people and is not a message from boardapp.</p>
+<form method="post" action="${APPROVE_PATH}${esc(id)}"><input type="hidden" name="csrf" value="${esc(csrf)}">
+<div class="row"><button type="submit" name="action" value="decline">Decline</button><button class="danger" type="submit" name="action" value="approve">Approve</button></div></form>`
+	);
 }
 
 async function authorizeGet(request: Request, env: McpEnv, ctx: ExecutionContext): Promise<Response> {
@@ -337,6 +416,9 @@ async function authorizeGet(request: Request, env: McpEnv, ctx: ExecutionContext
 <input type="hidden" name="csrf" value="${esc(st.csrf)}">
 <fieldset><legend>What it may do</legend>${scopeBoxes}</fieldset>
 <fieldset><legend>Which spaces</legend>${spaceBoxes}</fieldset>
+<fieldset><legend>Before it deletes or removes something</legend>
+<label><input type="radio" name="approvals" value="browser" checked><span><strong>I approve it on a boardapp page</strong><br><span class="muted">The app gives you a link. It cannot approve for you.</span></span></label>
+<label><input type="radio" name="approvals" value="chat"><span><strong>I approve it in the chat</strong><br><span class="muted">Fewer steps, but boardapp cannot check that the app really asked you.</span></span></label></fieldset>
 <p class="muted">Next, GitHub asks you to authorize the board app again. That gives this connection its own GitHub access, which you can revoke any time under Profile, Connected apps. The app never sees your GitHub token.</p>
 <div class="row"><button type="submit" name="action" value="deny">Cancel</button><button class="primary" type="submit" name="action" value="allow">Continue</button></div>
 </form>`;
@@ -373,7 +455,7 @@ async function authorizePost(request: Request, env: McpEnv): Promise<Response> {
 		spaces = [...new Set(form.getAll('space').map(String))].filter((s) => /^[\w.:=+/-]{1,200}$/.test(s)).slice(0, 200);
 		if (!spaces.length) return bad('Pick at least one space, or every space.');
 	}
-	const gs: GitHubState = { state: MCP_STATE_PREFIX + randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, exp: Date.now() + CONSENT_TTL_MS };
+	const gs: GitHubState = { state: MCP_STATE_PREFIX + randomToken(24), verifier: randomToken(48), userId: st.userId, req: st.req, clientName: st.clientName, scopes, spaces, approvals: form.get('approvals') === 'chat' ? 'chat' : 'browser', exp: Date.now() + CONSENT_TTL_MS };
 	const gh = new URL(OAUTH_AUTHORIZE_URL);
 	gh.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
 	gh.searchParams.set('redirect_uri', `${url(request).origin}${GH_CALLBACK_PATH}`);
@@ -427,8 +509,8 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 	const helpers = env.OAUTH_PROVIDER!;
 	const grantId = crypto.randomUUID();
 	await env.DB.prepare(
-		`insert into mcp_grants (id, user_id, client_id, client_name, redirect_uri, scopes, spaces, token_ciphertext, refresh_ciphertext, token_expires_at, github_scopes)
-		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
+		`insert into mcp_grants (id, user_id, client_id, client_name, redirect_uri, scopes, spaces, token_ciphertext, refresh_ciphertext, token_expires_at, github_scopes, approvals)
+		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
 	)
 		.bind(
 			grantId,
@@ -441,7 +523,8 @@ async function githubCallback(request: Request, env: McpEnv): Promise<Response> 
 			await encryptString(tokens.accessToken, env.SESSION_KEY),
 			tokens.refreshToken ? await encryptString(tokens.refreshToken, env.SESSION_KEY) : null,
 			tokens.expiresAt,
-			tokens.scopes.join(',')
+			tokens.scopes.join(','),
+			st.approvals === 'chat' ? 'chat' : 'browser'
 		)
 		.run();
 	const props: McpProps = { grantId, userId: st.userId };

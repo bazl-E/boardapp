@@ -6,7 +6,7 @@ import { grantLimiter } from '../../src/mcp/server';
 import { pathParams, TOOLS, type ToolDef } from '../../src/mcp/tools';
 import { config, issue, itemsPage, PID, project, seedSpace } from '../fixtures';
 import { mockGitHub } from '../helpers';
-import { callTool, connect, errCode, GRANT_GH_REFRESH, GRANT_GH_TOKEN, rpc, seen, send, type Connected } from './harness';
+import { callApproved, callTool, connect, errCode, GRANT_GH_REFRESH, GRANT_GH_TOKEN, rpc, seen, send, type Connected } from './harness';
 
 /** Records GitHub calls; by default every GitHub call is refused with 403 (so nothing can change). */
 function stubGitHub(reply?: (url: URL, req: Request) => Response) {
@@ -14,11 +14,14 @@ function stubGitHub(reply?: (url: URL, req: Request) => Response) {
 	vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
 		const req = new Request(input as RequestInfo, init);
 		const url = new URL(req.url);
-		calls.push(`${req.method} ${url.host}${url.pathname}`);
+		const mutation = /"query":"\s*mutation/.test(await req.clone().text());
+		calls.push(`${mutation ? 'MUTATION' : req.method} ${url.host}${url.pathname}`);
 		return reply ? reply(url, req) : Response.json({ message: 'Must have push access to this repository.' }, { status: 403 });
 	});
 	return calls;
 }
+
+const isWrite = (call: string) => call.startsWith('MUTATION') || !/^(GET|POST api\.github\.com\/graphql)/.test(call);
 
 const ALLOWED = 'PVT_allowed';
 const OTHER = 'PVT_other';
@@ -260,24 +263,23 @@ describe('MCP protocol and input', () => {
 		expect((await rpc(c.accessToken, 'tools/list', {}, { origin: 'http://localhost:8787' })).status).toBe(200);
 	});
 
-	it('destructive tools without confirm make no changes (no GitHub call)', async () => {
+	it('destructive tools without an approval make no changes (GitHub is only read, to say what would happen)', async () => {
 		const calls = stubGitHub();
 		const destructive = TOOLS.filter((d) => d.destructive);
 		expect(destructive.length).toBeGreaterThanOrEqual(12);
 		for (const d of destructive) {
 			const a = argsFor(d);
-			delete a.confirm;
 			const r = await callTool(c.accessToken, d.name, a);
 			expect(errCode(r), d.name).toBe('ok');
 			expect((r.structuredContent!.result as { preview: boolean }).preview, d.name).toBe(true);
 			expect(r.content[0]!.text).toContain('Nothing was changed');
 		}
-		expect(calls).toEqual([]);
+		expect(calls.filter(isWrite)).toEqual([]);
 	});
 });
 
 describe('MCP list replacing tools ask first when they would remove something', () => {
-	it('label deletes, priority and option removals, status list changes and bulk moves preview without confirm', async () => {
+	it('label deletes, priority and option removals, status list changes and bulk moves ask for an approval', async () => {
 		const c2 = await connect({ scopes: ['admin'] });
 		const sid = await seedSpace(c2.userId);
 		const calls = stubGitHub();
@@ -293,10 +295,10 @@ describe('MCP list replacing tools ask first when they would remove something', 
 			expect(errCode(r), name).toBe('ok');
 			expect((r.structuredContent!.result as { preview?: boolean }).preview, name).toBe(true);
 		}
-		expect(calls).toEqual([]);
+		expect(calls.filter(isWrite)).toEqual([]);
 	});
 
-	it('a label create or a plain field change still runs without confirm', async () => {
+	it('a label create or a plain field change still runs without an approval', async () => {
 		const c2 = await connect({ scopes: ['admin'] });
 		const sid = await seedSpace(c2.userId);
 		stubGitHub();
@@ -576,7 +578,7 @@ describe('MCP round 4 tools: burndown, dashboards, automation rules', () => {
 		expect(gh.calls.filter((x) => (x.kind === 'graphql' ? /^\s*mutation/.test(x.query) : x.method !== 'GET'))).toEqual([]);
 	});
 
-	it('admin tools create, update, dry-run and delete automation rules through the route; delete needs confirm', async () => {
+	it('admin tools create, update, dry-run and delete automation rules through the route; delete needs an approval', async () => {
 		c = await connect({ scopes: ['admin'] });
 		const sid = await seedSpace(c.userId);
 		await env.DB.prepare('delete from automation_rules where space_id = ?1').bind(sid).run();
@@ -600,7 +602,7 @@ describe('MCP round 4 tools: burndown, dashboards, automation rules', () => {
 		const preview = await callTool(c.accessToken, 'delete_automation_rule', { sid, ruleId: 'r1' });
 		expect((preview.structuredContent!.result as { preview: boolean }).preview).toBe(true);
 		expect(await stored()).toHaveLength(1);
-		expect(errCode(await callTool(c.accessToken, 'delete_automation_rule', { sid, ruleId: 'r1', confirm: true }))).toBe('ok');
+		expect(errCode(await callApproved(c, 'delete_automation_rule', { sid, ruleId: 'r1' }))).toBe('ok');
 		expect(await stored()).toEqual([]);
 		const audit = await env.DB.prepare('select tool, summary from mcp_audit where grant_id = ?1 order by id').bind(c.grantId).all<{ tool: string; summary: string }>();
 		expect(audit.results.find((a) => a.tool === 'update_automation_rule')!.summary).toContain('ruleId=r1');
@@ -680,7 +682,7 @@ describe('MCP rate limits and audit retention', () => {
 });
 
 describe('MCP bulk merge (row 110)', () => {
-	it('merge_items is a destructive write tool in a space; without confirm only a dry run reaches GitHub', async () => {
+	it('merge_items is a destructive write tool in a space; without an approval nothing is written to GitHub', async () => {
 		const d = TOOLS.find((t) => t.name === 'merge_items')!;
 		expect(d.route).toBe('POST /spaces/:sid/merge');
 		expect(d.scope).toBe('write');
@@ -694,7 +696,8 @@ describe('MCP bulk merge (row 110)', () => {
 			.graphql('MergeRead', { nodes: [{ id: 'I_1', body: '', url: 'u1', parent: null }, { id: 'I_2', body: 'x', url: 'u2', parent: null }] });
 		const preview = await callTool(conn.accessToken, 'merge_items', { sid, body: { keepId: 'I_1', mergeIds: ['I_2'], step: 0 } });
 		expect((preview.structuredContent!.result as { preview: boolean }).preview).toBe(true);
-		expect(gh.calls).toEqual([]);
+		expect(gh.ops()).not.toContain('MergeRead');
+		gh.calls.length = 0;
 
 		const dry = await callTool(conn.accessToken, 'merge_items', { sid, body: { keepId: 'I_1', mergeIds: ['I_2'], dryRun: true } });
 		expect(errCode(dry), JSON.stringify(dry)).toBe('ok');

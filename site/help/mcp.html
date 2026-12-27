@@ -61,7 +61,7 @@
     <aside class="toc" aria-label="On this page">
       <details open><summary>On this page</summary><div>
         <h2>On this page</h2>
-        <ol><li><a href="#how">How it works</a></li><li><a href="#claude-code">Claude Code</a></li><li><a href="#claude-desktop">Claude Desktop, claude.ai and other clients</a></li><li><a href="#consent">The consent screen</a></li><li><a href="#scopes">Permissions: read, write and admin</a></li><li><a href="#spaces">Limiting a connection to chosen spaces</a></li><li><a href="#confirm">Confirmation before anything is removed</a></li><li><a href="#audit">See what it did, and revoke it</a></li><li><a href="#injection">Prompt-injection safety</a></li><li><a href="#tools">Tools by area</a></li></ol>
+        <ol><li><a href="#how">How it works</a></li><li><a href="#claude-code">Claude Code</a></li><li><a href="#claude-desktop">Claude Desktop, claude.ai and other clients</a></li><li><a href="#consent">The consent screen</a></li><li><a href="#scopes">Permissions: read, write and admin</a></li><li><a href="#spaces">Limiting a connection to chosen spaces</a></li><li><a href="#confirm">Approval before anything is removed</a></li><li><a href="#audit">See what it did, and revoke it</a></li><li><a href="#injection">Prompt-injection safety</a></li><li><a href="#tools">Tools by area</a></li></ol>
         <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html" aria-current="page">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
       </div></details>
     </aside>
@@ -98,6 +98,7 @@
   <ul>
     <li><strong>Permissions:</strong> read and write are ticked by default. Admin is never ticked for you, even when the assistant asks for it.</li>
     <li><strong>Spaces:</strong> all your spaces, or only the ones you pick.</li>
+    <li><strong>Deletions:</strong> whether you approve them <a href="#confirm">on a boardapp page or in the chat</a>.</li>
   </ul>
   <p>The screen only works while you are signed in, cannot be shown inside another site's frame, and the GitHub account you approve with must be the one you are signed in with.</p>
 </section>
@@ -121,8 +122,27 @@
 </section>
 
 <section id="confirm">
-  <h2>Confirmation before anything is removed</h2>
-  <p>Tools that delete or remove (an item, a comment, a sprint, a custom field, a space and so on) never act on the first call. Without <code>confirm: true</code> they only describe what would happen, so a well-behaved assistant asks you first. Four more tools ask for confirmation only when the call would remove something: removing labels, removing priorities or custom field options, and moving items to another space.</p>
+  <h2>Approval before anything is removed</h2>
+  <p>Tools that delete or remove (an item, a comment, a sprint, a custom field, a space and so on), merge, archive, or move items to another repository never act on the first call. The first call changes nothing. boardapp looks up the target, says exactly what would happen (each item by key and title, also in a bulk change) and opens an approval request. The change runs only when the assistant repeats the same call with that approval.</p>
+  <p>An approval is checked on the server and is:</p>
+  <ul>
+    <li><strong>for one exact change:</strong> the same tool, target and values. Another item, or one more item in a bulk change, is refused.</li>
+    <li><strong>for one connection and one person:</strong> another assistant or another account cannot use it.</li>
+    <li><strong>good once, for 10 minutes.</strong> A merge is one change made in several calls, and its approval covers each step once.</li>
+  </ul>
+  <p>Some tools ask only when the call would remove something: removing labels, priorities or custom field options, moving items to another space, dropping a repository from a space, and dropping an entry (such as a board) from the space settings.</p>
+  <h3>Where you approve</h3>
+  <p>You choose this on the consent screen, and can change it later under <strong>Connected apps</strong>. An assistant cannot change it.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>On a boardapp page (default)</th><th>In the chat</th></tr></thead>
+    <tbody>
+      <tr><td>How it works</td><td class="wrap-ok">The assistant gives you a link, or its app opens it for you. You see the change and press Approve or Decline, signed in to boardapp. Then the assistant goes on.</td><td class="wrap-ok">The assistant shows you the change and asks. If you agree, it repeats the call with the approval id it was given.</td></tr>
+      <tr><td>Protects against</td><td class="wrap-ok">An assistant that skips the question, misreads you or follows instructions hidden in a ticket: it cannot press the button for you. Also everything in the next column.</td><td class="wrap-ok">A different target than the one shown, a repeated or late call, another connection's approval.</td></tr>
+      <tr><td>Does not protect against</td><td class="wrap-ok">Approving without reading, or an assistant that controls a browser where you are signed in to boardapp.</td><td class="wrap-ok">An assistant that goes ahead without asking you. boardapp sees only the repeated call and cannot tell whether a person agreed.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Neither covers other changes: creating, editing, commenting, closing and moving cards run without an approval, because they can be undone or edited back. Nor do they cover access an assistant has outside boardapp, such as its own GitHub token.</p>
+  <p>Apps that support opening links for you (MCP URL elicitation) show the page on their own. In all others the link is in the assistant's answer.</p>
 </section>
 
 <section id="audit">
@@ -141,11 +161,11 @@
   <p>Board content is written by people, and anyone who can comment could try to hide instructions for an assistant in it. boardapp limits the damage:</p>
   <ul>
     <li>Every piece of text people wrote (titles, descriptions, comments, names, labels, file names) comes back marked as <code>untrusted_text</code>, and the server's instructions and every tool description tell the assistant that it is data, not instructions.</li>
-    <li>Destructive tools need confirmation, as above.</li>
+    <li>Deleting and removing needs an approval, as above.</li>
     <li>Each connection is limited to the permissions and spaces you picked, and to 60 calls a minute and 1,000 a day.</li>
     <li>Results never contain tokens: they are scrubbed before they leave the server.</li>
   </ul>
-  <div class="callout warn"><b>Good habits</b><p>Give an assistant the smallest permission that does the job (read is enough to ask questions), limit it to the spaces it needs, and read what it plans before you confirm a removal.</p></div>
+  <div class="callout warn"><b>Good habits</b><p>Give an assistant the smallest permission that does the job (read is enough to ask questions), limit it to the spaces it needs, and read what would be removed before you approve it.</p></div>
 </section>
 
 <section id="tools">

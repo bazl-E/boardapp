@@ -4,7 +4,7 @@
 	import { qk } from '#lib/queries.js';
 	import { api } from '#lib/api.js';
 	import { toast, toastError } from '#lib/toast.svelte.js';
-	import { loadConnectedApps, revokeConnectedApp } from './data';
+	import { loadConnectedApps, revokeConnectedApp, setApprovals } from './data';
 
 	const qc = useQueryClient();
 	const key = ['connectedApps'] as const;
@@ -17,6 +17,19 @@
 	const spaceName = (id: string) => spaces.data?.spaces.find((s) => s.id === id)?.name ?? id;
 	const when = (t: string | null) => (t ? new Date(t).toLocaleString() : 'Never');
 	const SCOPE_TEXT: Record<string, string> = { read: 'Read', write: 'Write', admin: 'Admin' };
+
+	async function approveIn(id: string, name: string, mode: 'browser' | 'chat') {
+		busy = id;
+		try {
+			await setApprovals(id, mode);
+			toast(mode === 'browser' ? `You approve what ${name} deletes on a boardapp page.` : `You approve what ${name} deletes in the chat.`);
+		} catch (e) {
+			toastError(e, 'Could not change the setting');
+		} finally {
+			await qc.invalidateQueries({ queryKey: key });
+			busy = null;
+		}
+	}
 
 	async function revoke(id: string, name: string) {
 		busy = id;
@@ -74,6 +87,25 @@
 									Spaces: {g.spaces ? g.spaces.map(spaceName).join(', ') : 'every space you can open'}
 								</div>
 								<div class="text-sm text-muted">Connected {when(g.createdAt)} · Last used {when(g.lastUsedAt)}</div>
+								{#if g.scopes.some((s) => s !== 'read')}
+									<label class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+										Approve deletions
+										<select
+											class="input w-auto"
+											disabled={busy === g.id}
+											value={g.approvals}
+											onchange={(e) => approveIn(g.id, g.clientName, e.currentTarget.value === 'chat' ? 'chat' : 'browser')}
+										>
+											<option value="browser">On a boardapp page</option>
+											<option value="chat">In the chat</option>
+										</select>
+									</label>
+									<p class="mt-1 text-xs text-muted">
+										{g.approvals === 'browser'
+											? 'You get a link for each deletion or removal. The app cannot approve for you.'
+											: 'The app goes ahead when it says you agreed. boardapp cannot check that it asked you.'}
+									</p>
+								{/if}
 							</div>
 							{#if confirming === g.id}
 								<div class="flex items-center gap-2">

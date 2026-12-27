@@ -85,7 +85,7 @@ More detail on [the compare page](https://boardapp.alcovetasks.com/compare#githu
 - Notifications: in-app inbox, browser push, optional email and daily digests
 - Automation: pull request rules, smart commits and custom rules, always visible on GitHub
 - Import from a CSV file (for example the CSV export of Jira); CSV exports of lists, search and reports
-- MCP server with 127 tools, a consent screen, confirmation before anything is removed, and an audit list
+- MCP server with 127 tools, a consent screen, approval of each exact deletion or removal, and an audit list
 
 ## Limits
 

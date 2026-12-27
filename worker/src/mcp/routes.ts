@@ -8,6 +8,7 @@ import { oauthHelpers } from './oauth';
  * Browser API for the Connected apps page (session cookie, `X-Boardapp: 1` on writes, like every route):
  *   GET  /api/mcp/grants             the person's grants and their newest 100 audit rows
  *   POST /api/mcp/grants/:id/revoke  revoke now (the next MCP call or refresh is refused)
+ *   POST /api/mcp/grants/:id/approvals  { mode }: where the person approves deletions (approvals.ts)
  * Never returns a token.
  */
 export function registerMcpRoutes(api: Hono<AppEnv>): void {
@@ -30,7 +31,8 @@ export function registerMcpRoutes(api: Hono<AppEnv>): void {
 				spaces: g.spaces === null ? null : splitList(g.spaces),
 				createdAt: g.created_at,
 				lastUsedAt: g.last_used_at,
-				revokedAt: g.revoked_at
+				revokedAt: g.revoked_at,
+				approvals: g.approvals === 'chat' ? 'chat' : 'browser'
 			})),
 			audit: auditRows.results.map((a) => ({ grantId: a.grant_id, clientName: a.client_name, tool: a.tool, summary: a.summary, result: a.result, at: a.at }))
 		});
@@ -43,6 +45,17 @@ export function registerMcpRoutes(api: Hono<AppEnv>): void {
 		const g = await c.env.DB.prepare('select * from mcp_grants where id = ?1 and user_id = ?2').bind(c.req.param('id'), s.user.id).first<GrantRow>();
 		if (!g) throw new HttpError(404, 'not_found', 'No such connection');
 		await revokeGrant({ ...c.env, OAUTH_PROVIDER: oauthHelpers(c.env) }, g);
+		return c.json({ ok: true });
+	});
+
+	api.post('/mcp/grants/:id/approvals', async (c) => {
+		if (c.req.header('x-boardapp') !== '1') throw new HttpError(403, 'csrf', 'Missing X-Boardapp header');
+		const s = c.get('session');
+		if (!s) throw unauthorized();
+		const mode = ((await c.req.json().catch(() => null)) as { mode?: unknown } | null)?.mode;
+		if (mode !== 'browser' && mode !== 'chat') throw new HttpError(400, 'invalid', 'mode must be browser or chat');
+		const r = await c.env.DB.prepare('update mcp_grants set approvals = ?1 where id = ?2 and user_id = ?3 and revoked_at is null returning id').bind(mode, c.req.param('id'), s.user.id).first();
+		if (!r) throw new HttpError(404, 'not_found', 'No such connection');
 		return c.json({ ok: true });
 	});
 }

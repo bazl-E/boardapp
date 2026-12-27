@@ -29,6 +29,20 @@ test.describe('MCP connected apps', () => {
 		await expect(page.getByText('Revoked (1)')).toBeVisible();
 	});
 
+	test('MCP-UI-4 where deletions are approved can be changed, and a read-only app has no such setting', async ({ page }) => {
+		await page.goto('/settings/connected-apps');
+		const grants = page.getByTestId('grants');
+		const item = grants.getByRole('listitem').filter({ hasText: 'Claude Code' });
+		const pick = item.getByLabel('Approve deletions');
+		await expect(pick).toHaveValue('browser');
+		await expect(item).toContainText('The app cannot approve for you.');
+		await pick.selectOption('chat');
+		await expect(page.getByText('You approve what Claude Code deletes in the chat.')).toBeVisible();
+		await expect(item).toContainText('boardapp cannot check that it asked you.');
+		await expect(pick).toHaveValue('chat');
+		await expect(grants.getByRole('listitem').filter({ hasText: 'Report helper' }).getByLabel('Approve deletions')).toHaveCount(0);
+	});
+
 	test('MCP-UI-3 works at phone width without horizontal page scroll', async ({ page }) => {
 		await page.setViewportSize({ width: 375, height: 800 });
 		await page.goto('/settings/connected-apps');

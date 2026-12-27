@@ -19,6 +19,10 @@ export interface GrantRow {
 	created_at: string;
 	last_used_at: string | null;
 	revoked_at: string | null;
+	/** Where the person approves deletions and removals: `browser` or `chat` (approvals.ts). */
+	approvals: string;
+	/** The client opens links for the person (MCP URL elicitation), as it said at `initialize`. */
+	url_elicitation: number;
 }
 
 export const splitList = (s: string | null): string[] => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
