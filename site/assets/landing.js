@@ -509,7 +509,8 @@
     const input = $('swap-input');
     const msg = $('swap-msg');
     const hint = msg.innerHTML;
-    const REPO = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:issues|pull)\/(\d{1,8}))?(?:[/?#].*)?$/;
+    // A pasted link (https, git@ or ssh, any page of the repository) or just owner/repo.
+    const REPO = /^(?:(?:(?:https?|ssh):\/\/)?(?:git@)?(?:www\.)?github\.com[/:])?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/(?!\.{1,2}(?:[/?#]|$))([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:issues|pull)\/(\d{1,8}))?(?:[/?#].*)?$/;
     swapForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const m = REPO.exec(input.value.trim());

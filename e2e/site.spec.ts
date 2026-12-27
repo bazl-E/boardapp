@@ -115,6 +115,46 @@ test('repository paths forward to the app board; the site own folders and other 
 	for (const p of ['/', '/acme', '/help/mcp', '/assets/site.css', '/-bad/repo', '/acme/..', '/settings/profile']) expect(repoTarget(p), p).toBeNull();
 });
 
+test('see any repository as a board: the box is on the first screen and takes a link or owner/repo', async ({ page }) => {
+	for (const [width, height] of [[1280, 800], [375, 812]] as const) {
+		await page.setViewportSize({ width, height });
+		await open(page, '/');
+		const box = page.getByLabel('See any GitHub repository as a board');
+		await expect(box).toHaveCount(1);
+		await expect(box, `${width}px`).toBeInViewport({ ratio: 1 });
+		await expect(page.getByRole('button', { name: 'Open board' }), `${width}px`).toBeInViewport({ ratio: 1 });
+		expect((await box.boundingBox())!.height, `${width}px`).toBeGreaterThanOrEqual(44);
+	}
+	const cases: [string, string][] = [
+		['sveltejs/kit', '/sveltejs/kit'],
+		['https://github.com/sveltejs/kit', '/sveltejs/kit'],
+		['  github.com/sveltejs/kit/  ', '/sveltejs/kit'],
+		['https://www.github.com/sveltejs/kit/issues?q=is%3Aopen', '/sveltejs/kit'],
+		['https://github.com/sveltejs/kit/tree/main/packages', '/sveltejs/kit'],
+		['https://github.com/sveltejs/kit/issues/12#issuecomment-1', '/sveltejs/kit/issues/12'],
+		['https://github.com/sveltejs/kit/pull/9/files', '/sveltejs/kit/issues/9'],
+		['https://github.com/sveltejs/kit.git', '/sveltejs/kit'],
+		['git@github.com:sveltejs/kit.git', '/sveltejs/kit'],
+		['ssh://git@github.com/sveltejs/kit.git', '/sveltejs/kit']
+	];
+	for (const [typed, to] of cases) {
+		await open(page, '/');
+		await page.getByLabel('See any GitHub repository as a board').fill(typed);
+		await page.keyboard.press('Enter');
+		await expect(page, typed).toHaveURL(BASE + to);
+	}
+	await open(page, '/');
+	const box = page.getByLabel('See any GitHub repository as a board');
+	for (const typed of ['', 'sveltejs', 'https://gitlab.com/a/b', 'github.com/sveltejs', 'owner/../x', 'javascript:alert(1)//x']) {
+		await box.fill(typed);
+		await page.getByRole('button', { name: 'Open board' }).click();
+		await expect(page.locator('#swap-msg'), typed).toContainText('Paste a repository link');
+		await expect(page, typed).toHaveURL(`${BASE}/`);
+	}
+	await box.fill('a');
+	await expect(page.locator('#swap-msg')).toContainText('Public repositories open without signing in');
+});
+
 test('the pages the landing and comparison pages link to exist', async ({ request }) => {
 	for (const p of ['/help/', '/help/self-hosting.html', '/help/mcp.html']) expect((await request.get(BASE + p)).ok(), p).toBe(true);
 });
