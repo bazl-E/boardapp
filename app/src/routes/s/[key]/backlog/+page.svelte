@@ -13,6 +13,7 @@
 	import { DRAG_MS, PIN_MS, addPin, applyPins, hitContainer, prefersReducedMotion, trackPointer, type Pin } from '#lib/board/drag.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { liveSearch } from '#lib/liveUrl.js';
 	import { api } from '#lib/api.js';
 	import { addDays, afterItemIdFor, byPosition, fmtDate, sprintEnd, todayIso } from '#lib/board.js';
 	import { decodeFilter } from '#lib/filterUrl.js';
@@ -168,12 +169,12 @@
 		e.preventDefault();
 		selected.clear();
 		anchor = it.id;
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}
 	function closePanel() {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.delete('item');
 		const qs = sp.toString();
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { reset: false });
@@ -490,7 +491,8 @@
 	const epicList = $derived([...epics.values()].sort(byPosition));
 	const versions = $derived([...new Set(scope.map((i) => i.milestone).filter((m): m is string => !!m))].sort());
 	function setFilter(p: Partial<typeof filter>) {
-		const sp = encodeFilter({ ...filter, ...p }, new URLSearchParams(page.url.search));
+		const sp = new URLSearchParams(liveSearch(page.url));
+		encodeFilter({ ...decodeFilter(sp), ...p }, sp);
 		const qs = sp.toString();
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replace: true, reset: false });
 	}
@@ -674,7 +676,7 @@
 	}
 
 	function openIt(it: Item) {
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}

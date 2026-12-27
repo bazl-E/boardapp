@@ -32,6 +32,8 @@ export default defineConfig({
 	retries: 0,
 	reporter: [['list'], ['html', { outputFolder: 'e2e/artifacts/report', open: 'never' }]],
 	use: {
+		// E2E_CHROME: a Chrome or Chromium already on this machine, instead of the one Playwright downloads.
+		launchOptions: process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : {},
 		baseURL: `http://localhost:${PORT}`,
 		trace: 'retain-on-failure',
 		screenshot: 'only-on-failure',

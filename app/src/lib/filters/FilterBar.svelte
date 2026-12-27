@@ -4,6 +4,7 @@
 	import { isFilterEmpty } from '@boardapp/shared';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { liveSearch } from '#lib/liveUrl.js';
 	import { decodeFilter, encodeFilter, menuFilterCount, toggleIn, type UrlFilter } from '#lib/filterUrl.js';
 	import { facets } from './apply';
 	import Avatar from '#lib/ui/Avatar.svelte';
@@ -55,11 +56,11 @@
 	});
 
 	function set(next: UrlFilter) {
-		const sp = encodeFilter(next, new URLSearchParams(page.url.search));
+		const sp = encodeFilter(next, new URLSearchParams(liveSearch(page.url)));
 		const qs = sp.toString();
 		goto(`${page.url.pathname}${qs ? '?' + qs : ''}`, { replace: true, reset: false });
 	}
-	const patch = (p: Partial<UrlFilter>) => set({ ...f, ...p });
+	const patch = (p: Partial<UrlFilter>) => set({ ...decodeFilter(new URLSearchParams(liveSearch(page.url))), ...p });
 	let t: ReturnType<typeof setTimeout> | undefined;
 	let searchEl: HTMLInputElement | undefined = $state();
 	/** The x in the search box: clears only the text, keeps the other filters, and keeps focus in the box. */

@@ -3,6 +3,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { forgetInput } from '#lib/ui/motion.js';
+	import { trackNavigation } from '#lib/liveUrl.js';
 	import { page } from '$app/state';
 	import { api, ApiRequestError, MOCK, mockSetSignedIn } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
@@ -25,6 +26,7 @@
 	// settle while its data loads (lib/ui/motion.ts).
 	beforeNavigate((n) => {
 		if (n.from?.url.pathname !== n.to?.url.pathname) forgetInput();
+		if (!n.willUnload) trackNavigation(n.to?.url, n.complete);
 	});
 	afterNavigate((n) => {
 		if (n.from?.url.pathname !== n.to?.url.pathname) forgetInput();

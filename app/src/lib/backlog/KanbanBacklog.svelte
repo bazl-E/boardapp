@@ -8,6 +8,7 @@
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { liveSearch } from '#lib/liveUrl.js';
 	import { afterItemIdFor, byPosition } from '#lib/board.js';
 	import { moveItem, positionBetween } from '#lib/item/actions.js';
 	import { dragTargets } from '#lib/board/drag.js';
@@ -64,7 +65,7 @@
 	function open(it: Item, e: MouseEvent) {
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
 		e.preventDefault();
-		const sp = new URLSearchParams(page.url.search);
+		const sp = new URLSearchParams(liveSearch(page.url));
 		sp.set('item', String(it.number));
 		goto(`?${sp}`, { reset: false });
 	}
