@@ -627,6 +627,47 @@ describe('MCP rate limits and audit retention', () => {
 		expect(errCode(await callTool(c.accessToken, 'list_saved_filters'))).toBe('too_many_requests');
 	});
 
+	it('revoking a connection drops its stored GitHub token', async () => {
+		const c = await connect();
+		const before = await env.DB.prepare('select token_ciphertext as t from mcp_grants where id = ?1').bind(c.grantId).first<{ t: string }>();
+		expect(before!.t).not.toBe('');
+		expect((await send(`/api/mcp/grants/${c.grantId}/revoke`, { method: 'POST', headers: { cookie: c.cookie, 'x-boardapp': '1' } })).status).toBe(200);
+		const after = await env.DB.prepare('select token_ciphertext as t, refresh_ciphertext as r from mcp_grants where id = ?1').bind(c.grantId).first<{ t: string; r: string | null }>();
+		expect(after).toEqual({ t: '', r: null });
+	});
+
+	it('the daily cleanup drops connections revoked more than 90 days ago, not newer or live ones', async () => {
+		const [old, recent, live] = [await connect(), await connect(), await connect()];
+		const at = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
+		await env.DB.prepare('update mcp_grants set revoked_at = ?1 where id = ?2').bind(at(91), old.grantId).run();
+		await env.DB.prepare('update mcp_grants set revoked_at = ?1 where id = ?2').bind(at(1), recent.grantId).run();
+		await cleanup(env);
+		const left = (await env.DB.prepare('select id from mcp_grants').all<{ id: string }>()).results.map((r) => r.id);
+		expect(left).not.toContain(old.grantId);
+		expect(left).toEqual(expect.arrayContaining([recent.grantId, live.grantId]));
+	});
+
+	it('deleting the account removes its connections, their tokens in KV and the call records', async () => {
+		const c = await connect();
+		const other = await connect();
+		const user = await env.DB.prepare('select user_id as id, oauth_grant_id as oauth from mcp_grants where id = ?1').bind(c.grantId).first<{ id: string; oauth: string }>();
+		for (const g of [c, other]) await env.DB.prepare("insert into mcp_audit (grant_id, user_id, tool, summary, result) select id, user_id, 'get_item', '', 'ok' from mcp_grants where id = ?1").bind(g.grantId).run();
+		const login = (await env.DB.prepare('select login from users where id = ?1').bind(user!.id).first<{ login: string }>())!.login;
+		await env.DB.prepare("insert into users (id, github_id, login) values ('u-share', 990001, 'sharer')").run();
+		await env.DB.prepare("insert into saved_filters (id, user_id, name, query) values ('f-share', 'u-share', 'Shared', 'x')").run();
+		await env.DB.prepare("insert into saved_filter_shares (filter_id, login) values ('f-share', ?1)").bind(login).run();
+		const kv = async () => (await (env as unknown as { OAUTH_KV: KVNamespace }).OAUTH_KV.list()).keys.map((k) => k.name).filter((n) => n.includes(user!.oauth));
+		expect((await kv()).length).toBeGreaterThan(0);
+		mockGitHub().on('DELETE', /^\/applications\/test\/grant/, new Response(null, { status: 204 }));
+		expect((await send('/api/me', { method: 'DELETE', headers: { cookie: c.cookie, 'x-boardapp': '1', 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) })).status).toBe(204);
+		expect(await kv()).toEqual([]);
+		const count = async (sql: string, v: string) => (await env.DB.prepare(sql).bind(v).first<{ n: number }>())!.n;
+		expect(await count('select count(*) as n from mcp_grants where user_id = ?1', user!.id)).toBe(0);
+		expect(await count('select count(*) as n from mcp_audit where user_id = ?1', user!.id)).toBe(0);
+		expect(await count('select count(*) as n from saved_filter_shares where login = ?1', login)).toBe(0);
+		expect(await count('select count(*) as n from mcp_audit where grant_id = ?1', other.grantId)).toBe(1);
+	});
+
 	it('the daily cleanup drops audit rows older than 90 days', async () => {
 		c = await connect();
 		const old = new Date(Date.now() - 91 * 86400_000).toISOString();

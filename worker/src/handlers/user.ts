@@ -2,6 +2,8 @@ import type { NotificationKind, NotificationPrefs, SavedFilter } from '@boardapp
 import { deleteCookie } from 'hono/cookie';
 import { routeFromKey } from '@boardapp/shared/keys';
 import { forbidden, HttpError, notFound } from '../errors';
+import { revokeGrant, type GrantRow } from '../mcp/grants';
+import { oauthHelpers } from '../mcp/oauth';
 import { implement } from '../routes';
 import { cookieName, isLocalHttp } from '../session';
 import { loadSpace, requireIssue, requireProjectItem } from '../space';
@@ -24,8 +26,14 @@ implement('DELETE /me', async (c, { session }) => {
 	} catch {
 		/* GitHub down: our rows still go */
 	}
+	// Connected assistants: their tokens live in KV, outside the database's cascade.
+	const grants = (await c.env.DB.prepare('select * from mcp_grants where user_id = ?1').bind(session.user.id).all<GrantRow>()).results;
+	for (const g of grants) await revokeGrant({ ...c.env, OAUTH_PROVIDER: oauthHelpers(c.env) }, g);
 	await c.env.DB.batch([
 		c.env.DB.prepare('update spaces set created_by = null where created_by = ?1').bind(session.user.id),
+		// Rows that name the person without a foreign key: call records, and filters other people shared with them.
+		c.env.DB.prepare('delete from mcp_audit where user_id = ?1').bind(session.user.id),
+		c.env.DB.prepare('delete from saved_filter_shares where login = ?1').bind(session.user.login),
 		c.env.DB.prepare('delete from users where id = ?1').bind(session.user.id)
 	]);
 	deleteCookie(c, cookieName(c), { path: '/', secure: !isLocalHttp(c) });

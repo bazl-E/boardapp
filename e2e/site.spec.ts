@@ -155,6 +155,19 @@ test('see any repository as a board: the box is on the first screen and takes a 
 	await expect(page.locator('#swap-msg')).toContainText('Public repositories open without signing in');
 });
 
+test('the privacy notice is final: no draft wording, an operator, a contact and a date', async ({ page }) => {
+	for (const path of PAGES) {
+		await open(page, path);
+		await expect(page.getByText(/privacy notice \(draft\)/i), path).toHaveCount(0);
+	}
+	await open(page, '/help/privacy.html');
+	const doc = page.locator('main');
+	await expect(doc).not.toContainText(/draft|not legal advice|not yet reviewed/i);
+	await expect(doc).toContainText('run by Bazi (Pizazoo)');
+	await expect(doc).toContainText(/Last updated: \d{1,2} \w+ 20\d\d/);
+	await expect(doc.locator('a[href="mailto:support@pizazoo.com"]').first()).toBeVisible();
+});
+
 test('the pages the landing and comparison pages link to exist', async ({ request }) => {
 	for (const p of ['/help/', '/help/self-hosting.html', '/help/mcp.html']) expect((await request.get(BASE + p)).ok(), p).toBe(true);
 });
