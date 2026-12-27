@@ -1,5 +1,6 @@
 import { decryptString, encryptString } from '../crypto';
 import type { Env, Session } from '../env';
+import { viaOf } from '../github-app';
 import { refreshAccessToken } from '../session';
 
 /** A row of `mcp_grants` with the GitHub token decrypted. Never returned to a client. */
@@ -23,6 +24,8 @@ export interface GrantRow {
 	approvals: string;
 	/** The client opens links for the person (MCP URL elicitation), as it said at `initialize`. */
 	url_elicitation: number;
+	/** The GitHub app the connection's token came from (github-app.ts). */
+	via: string;
 }
 
 export const splitList = (s: string | null): string[] => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []);
@@ -64,7 +67,7 @@ export async function grantSession(env: Env, g: GrantRow): Promise<Session | nul
 			} catch {
 				return null;
 			}
-			const fresh = await refreshAccessToken(env, rt);
+			const fresh = await refreshAccessToken(env, rt, viaOf(g.via));
 			if (!fresh) return null;
 			token = fresh.accessToken;
 			await env.DB.prepare('update mcp_grants set token_ciphertext = ?1, refresh_ciphertext = ?2, token_expires_at = ?3 where id = ?4 and token_ciphertext = ?5')
@@ -83,6 +86,7 @@ export async function grantSession(env: Env, g: GrantRow): Promise<Session | nul
 		id: `mcp:${g.id}`,
 		user: { id: u.id, githubId: u.github_id, login: u.login, name: u.name, avatarUrl: u.avatar_url },
 		token,
+		via: viaOf(g.via),
 		scopes: splitList(g.github_scopes),
 		expiresAt: now,
 		lastSeenAt: now,

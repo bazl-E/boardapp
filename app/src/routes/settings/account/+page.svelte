@@ -53,6 +53,16 @@
 		</ul>
 	</section>
 
+	{#if ui.me?.access.chosenRepos}
+		<section class="mb-8" aria-labelledby="repos-h">
+			<h2 id="repos-h" class="mb-2 text-md">Repositories boardapp can reach</h2>
+			<p class="mb-3">You signed in with chosen repositories: boardapp reaches only the ones you picked on GitHub, and what is public. Spaces in a personal account are not available this way.</p>
+			{#if ui.me.access.installUrl}
+				<a class="btn btn-secondary" href={ui.me.access.installUrl} target="_blank" rel="noreferrer">Choose repositories on GitHub</a>
+			{/if}
+		</section>
+	{/if}
+
 	<section class="rounded-md border border-danger p-4" aria-labelledby="delete-h">
 		<h2 id="delete-h" class="mb-1 text-md">Delete your boardapp account</h2>
 		<p class="mb-1">This deletes everything in the list above, signs you out everywhere, disconnects your AI assistants and removes boardapp's access to your GitHub account.</p>

@@ -67,7 +67,7 @@ export async function errorFromResponse(res: Response, secrets: readonly string[
 		case 401:
 			return new GitHubError(401, 'github_unauthorized', 'GitHub token is no longer valid; sign in again');
 		case 403:
-			return new GitHubError(403, 'forbidden', message, undefined, details);
+			return new GitHubError(403, 'forbidden', explainApp(message), undefined, details);
 		case 404:
 			return new GitHubError(404, 'not_found', message);
 		case 409:
@@ -77,6 +77,13 @@ export async function errorFromResponse(res: Response, secrets: readonly string[
 		default:
 			return new GitHubError(502, 'github_error', message, undefined, details);
 	}
+}
+
+/** GitHub's answer to a GitHub App's token outside its repositories and permissions, in words that say what to do. */
+function explainApp(message: string): string {
+	return /resource not accessible by integration/i.test(message)
+		? 'The repositories you chose for boardapp do not cover this. Change them on the Account page. Spaces in a personal account need the sign-in with all repositories, because GitHub gives no app limited to chosen repositories access to personal Projects.'
+		: message;
 }
 
 /** Map GraphQL `errors[]` (HTTP 200) to a GitHubError. */
@@ -89,7 +96,7 @@ export function errorFromGraphQL(raw: GraphQLErrorItem[], secrets: readonly stri
 			return new GitHubError(404, 'not_found', msg, undefined, errors);
 		case 'FORBIDDEN':
 		case 'INSUFFICIENT_SCOPES':
-			return new GitHubError(403, 'forbidden', msg, undefined, errors);
+			return new GitHubError(403, 'forbidden', explainApp(msg), undefined, errors);
 		case 'RATE_LIMITED':
 			return new GitHubError(429, 'rate_limited', msg, 60, errors);
 		case 'UNPROCESSABLE':

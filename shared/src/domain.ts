@@ -20,7 +20,9 @@ export type User = z.infer<typeof User>;
 export const Me = z.object({
 	user: User.extend({ id: z.string() }),
 	scopes: z.array(z.string()),
-	orgs: z.array(z.object({ login: z.string(), avatarUrl: z.string().nullable().optional(), blocksApp: z.boolean() }))
+	orgs: z.array(z.object({ login: z.string(), avatarUrl: z.string().nullable().optional(), blocksApp: z.boolean() })),
+	/** chosenRepos: signed in with the GitHub App, which reaches only the repositories picked at `installUrl`. */
+	access: z.object({ chosenRepos: z.boolean(), installUrl: z.string().nullable() })
 });
 export type Me = z.infer<typeof Me>;
 

@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { decryptString, encryptString, randomToken, sha256Hex } from './crypto';
 import type { AppEnv, Env, Session, SessionUser } from './env';
+import { clientFor, viaOf, type SignInVia } from './github-app';
 
 export const SECURE_COOKIE = '__Host-session';
 export const DEV_COOKIE = 'session';
@@ -40,6 +41,7 @@ interface SessionRow {
 	created_at: string;
 	token_expires_at: string | null;
 	refresh_ciphertext: string | null;
+	via: string;
 	user_id: string;
 	github_id: number;
 	login: string;
@@ -72,14 +74,16 @@ export function parseTokenResponse(j: Record<string, unknown>, now = Date.now())
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 
 /** Exchange a refresh token (GitHub expiring user tokens). Null when GitHub refuses. */
-export async function refreshAccessToken(env: Env, refreshToken: string): Promise<TokenSet | null> {
+export async function refreshAccessToken(env: Env, refreshToken: string, via: SignInVia): Promise<TokenSet | null> {
+	const client = clientFor(env, via);
+	if (!client) return null;
 	try {
 		const res = await fetch(GITHUB_TOKEN_URL, {
 			method: 'POST',
 			headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'boardapp' },
 			body: JSON.stringify({
-				client_id: env.GITHUB_CLIENT_ID,
-				client_secret: env.GITHUB_CLIENT_SECRET,
+				client_id: client.id,
+				client_secret: client.secret,
 				grant_type: 'refresh_token',
 				refresh_token: refreshToken
 			})
@@ -124,7 +128,7 @@ export async function loadSession(env: Env, secret: string): Promise<Session | n
 export async function loadSessionById(env: Env, id: string): Promise<Session | null> {
 	const now = new Date();
 	const row = await env.DB.prepare(
-		`select s.id, s.token_ciphertext, s.scopes, s.expires_at, s.last_seen_at, s.created_at, s.token_expires_at, s.refresh_ciphertext,
+		`select s.id, s.token_ciphertext, s.scopes, s.expires_at, s.last_seen_at, s.created_at, s.token_expires_at, s.refresh_ciphertext, s.via,
 		        u.id as user_id, u.github_id, u.login, u.name, u.avatar_url
 		   from sessions s join users u on u.id = s.user_id
 		  where s.id = ?1 and s.revoked_at is null and s.expires_at > ?2 and s.created_at > ?3`
@@ -142,7 +146,7 @@ export async function loadSessionById(env: Env, id: string): Promise<Session | n
 	}
 	if (!refreshToken && row.token_expires_at && Date.parse(row.token_expires_at) <= Date.now()) return null; // expired, cannot refresh
 	if (refreshToken && row.token_expires_at && Date.parse(row.token_expires_at) - Date.now() < REFRESH_MARGIN_MS) {
-		const fresh = await refreshAccessToken(env, refreshToken);
+		const fresh = await refreshAccessToken(env, refreshToken, viaOf(row.via));
 		if (fresh) {
 			token = fresh.accessToken;
 			// Only the request whose refresh token is still the stored one writes (REV-05).
@@ -167,6 +171,7 @@ export async function loadSessionById(env: Env, id: string): Promise<Session | n
 		id: row.id,
 		user: { id: row.user_id, githubId: row.github_id, login: row.login, name: row.name, avatarUrl: row.avatar_url },
 		token,
+		via: viaOf(row.via),
 		scopes: row.scopes ? row.scopes.split(',').map((s) => s.trim()).filter(Boolean) : [],
 		expiresAt: row.expires_at,
 		lastSeenAt: row.last_seen_at,
@@ -196,15 +201,16 @@ export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
 export async function createSession(
 	c: Context<AppEnv>,
 	user: SessionUser,
-	token: { accessToken: string; scopes: string[]; refreshToken?: string | null; expiresAt?: string | null }
+	token: { accessToken: string; scopes: string[]; refreshToken?: string | null; expiresAt?: string | null },
+	via: SignInVia = 'oauth'
 ): Promise<void> {
 	const secret = randomToken(32);
 	const id = await sha256Hex(secret);
 	const createdAt = new Date().toISOString();
 	const expires = slidingExpiry(createdAt);
 	await c.env.DB.prepare(
-		`insert into sessions (id, user_id, token_ciphertext, refresh_ciphertext, token_expires_at, scopes, user_agent, expires_at, created_at)
-		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+		`insert into sessions (id, user_id, token_ciphertext, refresh_ciphertext, token_expires_at, scopes, user_agent, expires_at, created_at, via)
+		 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
 	)
 		.bind(
 			id,
@@ -215,7 +221,8 @@ export async function createSession(
 			token.scopes.join(','),
 			c.req.header('user-agent')?.slice(0, 300) ?? null,
 			expires,
-			createdAt
+			createdAt,
+			via
 		)
 		.run();
 	setCookie(c, cookieName(c), secret, {

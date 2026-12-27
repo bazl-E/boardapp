@@ -3,6 +3,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
 	import { qk } from '#lib/queries.js';
+	import { ui } from '#lib/ui.svelte.js';
 	import { FolderKanban, Plus } from '@lucide/svelte';
 
 	const spaces = createQuery(() => ({ queryKey: qk.spaces, queryFn: () => api('GET /spaces') }));
@@ -15,6 +16,12 @@
 		<h1 class="text-xl">Spaces</h1>
 		<a class="btn btn-primary" href="/spaces/new"><Plus size={16} /> Create space</a>
 	</div>
+	{#if ui.me?.access.chosenRepos}
+		<p class="mb-4 rounded-md border border-line p-3 text-sm text-muted">
+			You signed in with chosen repositories. Something missing? <a class="text-link underline" href="/settings/account">Change which repositories boardapp can reach</a>. Spaces in a personal account
+			are not available this way.
+		</p>
+	{/if}
 	{#if spaces.isPending}
 		<div class="flex flex-col gap-2">{#each [1, 2, 3] as i (i)}<div class="skeleton h-14"></div>{/each}</div>
 	{:else if spaces.isError}

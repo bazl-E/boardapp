@@ -4,6 +4,8 @@ import { routeFromKey } from '@boardapp/shared/keys';
 import { forbidden, HttpError, notFound } from '../errors';
 import { revokeGrant, type GrantRow } from '../mcp/grants';
 import { oauthHelpers } from '../mcp/oauth';
+import { decryptString } from '../crypto';
+import { clientFor, viaOf } from '../github-app';
 import { implement } from '../routes';
 import { cookieName, isLocalHttp } from '../session';
 import { loadSpace, requireIssue, requireProjectItem } from '../space';
@@ -11,23 +13,36 @@ import { loadSpace, requireIssue, requireProjectItem } from '../space';
 /* ---------- DELETE /me ---------- */
 
 implement('DELETE /me', async (c, { session }) => {
-	// Revoke the OAuth grant on GitHub (best effort), then delete every row of ours for the user.
-	try {
-		await fetch(`https://api.github.com/applications/${c.env.GITHUB_CLIENT_ID}/grant`, {
-			method: 'DELETE',
-			headers: {
-				authorization: 'Basic ' + btoa(`${c.env.GITHUB_CLIENT_ID}:${c.env.GITHUB_CLIENT_SECRET}`),
-				accept: 'application/vnd.github+json',
-				'content-type': 'application/json',
-				'user-agent': 'boardapp'
-			},
-			body: JSON.stringify({ access_token: session.token })
-		});
-	} catch {
-		/* GitHub down: our rows still go */
+	const grants = (await c.env.DB.prepare('select * from mcp_grants where user_id = ?1').bind(session.user.id).all<GrantRow>()).results;
+	// Withdraw boardapp's access on GitHub (best effort), once per GitHub app the person used, then delete every row
+	// of ours for the user.
+	const tokens = new Map([[session.via, session.token]]);
+	const kept = await c.env.DB.prepare('select via, token_ciphertext from sessions where user_id = ?1').bind(session.user.id).all<{ via: string; token_ciphertext: string }>();
+	for (const r of [...kept.results, ...grants.filter((g) => !g.revoked_at)]) {
+		const via = viaOf(r.via);
+		if (tokens.has(via)) continue;
+		const t = await decryptString(r.token_ciphertext, c.env.SESSION_KEY).catch(() => null);
+		if (t) tokens.set(via, t);
+	}
+	for (const [via, token] of tokens) {
+		const client = clientFor(c.env, via);
+		if (!client) continue;
+		try {
+			await fetch(`https://api.github.com/applications/${client.id}/grant`, {
+				method: 'DELETE',
+				headers: {
+					authorization: 'Basic ' + btoa(`${client.id}:${client.secret}`),
+					accept: 'application/vnd.github+json',
+					'content-type': 'application/json',
+					'user-agent': 'boardapp'
+				},
+				body: JSON.stringify({ access_token: token })
+			});
+		} catch {
+			/* GitHub down: our rows still go */
+		}
 	}
 	// Connected assistants: their tokens live in KV, outside the database's cascade.
-	const grants = (await c.env.DB.prepare('select * from mcp_grants where user_id = ?1').bind(session.user.id).all<GrantRow>()).results;
 	for (const g of grants) await revokeGrant({ ...c.env, OAUTH_PROVIDER: oauthHelpers(c.env) }, g);
 	await c.env.DB.batch([
 		c.env.DB.prepare('update spaces set created_by = null where created_by = ?1').bind(session.user.id),

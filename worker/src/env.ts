@@ -8,6 +8,11 @@ export interface Env {
 	APP_URL: string;
 	GITHUB_CLIENT_ID: string;
 	GITHUB_CLIENT_SECRET: string;
+	/** Optional GitHub App for signing in with chosen repositories only (github-app.ts). Off unless all three are set. */
+	GITHUB_APP_CLIENT_ID?: string;
+	GITHUB_APP_CLIENT_SECRET?: string;
+	/** The app's name in its address: github.com/apps/<slug>. */
+	GITHUB_APP_SLUG?: string;
 	/** 32 random bytes, base64. Encrypts GitHub tokens (AES-256-GCM). */
 	SESSION_KEY: string;
 	/** HMAC secret for GitHub webhook signatures. */
@@ -54,6 +59,8 @@ export interface Session {
 	user: SessionUser;
 	token: string; // decrypted GitHub access token, never sent to the browser
 	scopes: string[];
+	/** The GitHub app the token came from (github-app.ts). */
+	via: 'oauth' | 'app';
 	expiresAt: string;
 	lastSeenAt: string;
 	/** Sign-in time (30-day absolute limit). */

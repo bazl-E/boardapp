@@ -41,6 +41,7 @@ if (mockServer && typeof window !== 'undefined') {
 	(window as unknown as { __mock: MockServer }).__mock = mockServer;
 	try {
 		if (sessionStorage.getItem('boardapp-mock-signed-out') === '1') mockServer.signedIn = false;
+		if (sessionStorage.getItem('boardapp-mock-chosen-repos') === '1') mockServer.chosenRepos = true;
 		const saved = sessionStorage.getItem(MOCK_DB);
 		if (saved) mockServer.restore(saved);
 	} catch {
@@ -67,8 +68,9 @@ function saveMock() {
 }
 
 /** Where the sign-in button goes. In mock mode it signs in locally. */
-export function signInUrl(next: string): string {
-	return MOCK ? `/spaces?mock=1&signin=1` : `/api/auth/login?next=${encodeURIComponent(next)}`;
+export function signInUrl(next: string, chosenRepos = false): string {
+	if (MOCK) return `/spaces?mock=1&signin=1`;
+	return `/api/auth/login?next=${encodeURIComponent(next)}${chosenRepos ? '&via=app' : ''}`;
 }
 
 export function mockSetSignedIn(v: boolean) {
