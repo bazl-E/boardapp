@@ -4,16 +4,15 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Privacy notice for the hosted boardapp</title>
-<meta name="description" content="Draft privacy notice for the hosted copy of boardapp: what is collected, why, who processes it, how long it is kept and your choices." />
+<meta name="description" content="Privacy notice for the hosted copy of boardapp: what is collected, why, who processes it, how long it is kept and your choices." />
 <!-- The hosted boardapp that "Try it free" and "Sign in with GitHub" open. Self-hosters: set your own address. -->
 <meta name="boardapp-app-url" content="https://app.boardapp.alcovetasks.com" />
-<meta name="robots" content="noindex" />
 <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
 <link rel="canonical" href="https://boardapp.alcovetasks.com/help/privacy" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="boardapp" />
 <meta property="og:title" content="Privacy notice for the hosted boardapp" />
-<meta property="og:description" content="Draft privacy notice for the hosted copy of boardapp: what is collected, why, who processes it, how long it is kept and your choices." />
+<meta property="og:description" content="Privacy notice for the hosted copy of boardapp: what is collected, why, who processes it, how long it is kept and your choices." />
 <meta property="og:url" content="https://boardapp.alcovetasks.com/help/privacy" />
 <meta property="og:image" content="https://boardapp.alcovetasks.com/og.png" />
 <meta property="og:image:width" content="1200" />
@@ -57,68 +56,124 @@
 </header>
 
 <main id="main">
-  <div class="doc-hero"><div class="wrap"><p class="crumbs"><a href="../">boardapp</a><span aria-hidden="true">/</span><a href="./">Help desk</a><span aria-hidden="true">/</span>Privacy notice (draft)</p><h1>Privacy notice</h1><p class="lead">This notice covers the copy of boardapp that the project hosts for anyone to use. If you run your own copy, you decide these things for your users.</p></div></div>
+  <div class="doc-hero"><div class="wrap"><p class="crumbs"><a href="../">boardapp</a><span aria-hidden="true">/</span><a href="./">Help desk</a><span aria-hidden="true">/</span>Privacy notice</p><h1>Privacy notice</h1><p class="lead">This notice covers the copy of boardapp that the project hosts for anyone to use. If you run your own copy, you decide these things for your users.</p></div></div>
   <div class="wrap doc">
     <aside class="toc" aria-label="On this page">
       <details open><summary>On this page</summary><div>
         <h2>On this page</h2>
-        <ol><li><a href="#draft">Draft status</a></li><li><a href="#summary">In short</a></li><li><a href="#collect">What we collect and why</a></li><li><a href="#processors">Who processes it</a></li><li><a href="#retention">How long we keep it</a></li><li><a href="#choices">Your choices</a></li><li><a href="#contact">Contact</a></li></ol>
-        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html" aria-current="page">Privacy notice (draft)</a></li></ul></div>
+        <ol><li><a href="#summary">In short</a></li><li><a href="#who">Who runs it</a></li><li><a href="#github-access">Access to your GitHub account</a></li><li><a href="#collect">What we keep and why</a></li><li><a href="#cookies">Cookies and browser storage</a></li><li><a href="#assistants">AI assistants (MCP)</a></li><li><a href="#processors">Who else handles data</a></li><li><a href="#retention">How long we keep it</a></li><li><a href="#deletion">Deleting your account</a></li><li><a href="#choices">Your choices</a></li><li><a href="#contact">Contact and changes</a></li></ol>
+        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html">Privacy and security</a></li><li><a href="privacy.html" aria-current="page">Privacy notice</a></li></ul></div>
       </div></details>
     </aside>
     <article class="doc-body">
-<section id="draft">
-  <h2>Draft status</h2>
-  <div class="callout draft"><b>Draft: not yet reviewed</b><p>This is a draft written from the code. The owner of the hosted copy must review it (and have it checked where the law requires) before the hosted copy is launched. It is not legal advice.</p></div>
-</section>
-
 <section id="summary">
   <h2>In short</h2>
   <ul>
-    <li>Your work (issues, comments, files, board fields) stays on GitHub. The hosted copy reads it when you ask and does not keep it.</li>
-    <li>We keep only what the app needs to run for you: your session with an encrypted GitHub token, and your personal settings.</li>
-    <li>No advertising, no selling of data, no tracking cookies.</li>
+    <li>Your issues, comments, files and board fields live on GitHub. The hosted copy reads them when they are needed and does not keep a copy of them. A few short texts are kept because a feature needs them, such as the title of an item you starred; they are all listed below.</li>
+    <li>We keep what the app needs to run for you: your sign-in with an encrypted GitHub token, your settings, notifications and history.</li>
+    <li>No advertising, no analytics, no tracking cookies, and your data is not sold.</li>
     <li>You can sign out, revoke access on GitHub, or delete your account at any time.</li>
   </ul>
+  <p>Last updated: 27 December 2026.</p>
+</section>
+
+<section id="who">
+  <h2>Who runs it</h2>
+  <p>The hosted copy at <code>app.boardapp.alcovetasks.com</code> and this website are run by Bazi (Pizazoo). Contact: <a href="mailto:support@pizazoo.com">support@pizazoo.com</a>.</p>
+</section>
+
+<section id="github-access">
+  <h2>Access to your GitHub account</h2>
+  <p>When you sign in, GitHub asks you to grant these permissions. boardapp never sees your GitHub password and does not ask for your email address.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Permission (scope)</th><th>What the app uses it for</th></tr></thead>
+    <tbody>
+      <tr><td><code>repo</code></td><td class="wrap-ok">Read and change issues, comments, labels, milestones and attachments, and read linked branches, commits and pull requests or create a branch. GitHub has no smaller permission that covers issues in private repositories, so this one also covers code and all the repositories you can reach, not only the ones you add to boardapp.</td></tr>
+      <tr><td><code>project</code></td><td class="wrap-ok">Read and change the GitHub Projects that hold your board fields and space settings.</td></tr>
+      <tr><td><code>read:org</code></td><td class="wrap-ok">List the organisations you belong to, so you can pick one for a space, and read their issue types.</td></tr>
+      <tr><td><code>read:user</code></td><td class="wrap-ok">Read your profile: id, login, name and picture.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The app calls GitHub with your token when you use it, when an assistant you connected uses it, and for the background features someone turned on: automation rules, automatic sprints, email summaries and filter emails.</p>
 </section>
 
 <section id="collect">
-  <h2>What we collect and why</h2>
+  <h2>What we keep and why</h2>
   <div class="tbl"><table>
     <thead><tr><th>Data</th><th>Why</th></tr></thead>
     <tbody>
       <tr><td class="wrap-ok">Your GitHub id, login, name and avatar address</td><td class="wrap-ok">To show who did what and to keep your settings apart from other people's.</td></tr>
-      <tr><td class="wrap-ok">An encrypted GitHub access token (and refresh token, when GitHub issues one)</td><td class="wrap-ok">To read and change your work on GitHub when you use the app.</td></tr>
-      <tr><td class="wrap-ok">Session records (a hash of your session cookie, times, your browser's user agent)</td><td class="wrap-ok">To keep you signed in and let you end sessions.</td></tr>
-      <tr><td class="wrap-ok">Notifications, notification settings, watches, saved filters, stars, dashboards, templates</td><td class="wrap-ok">Features you use.</td></tr>
-      <tr><td class="wrap-ok">Which work items you opened and when (view history)</td><td class="wrap-ok">For the "last viewed" search field; only you can see it.</td></tr>
+      <tr><td class="wrap-ok">Your GitHub access token (and refresh token, when GitHub issues one), encrypted</td><td class="wrap-ok">To read and change your work on GitHub.</td></tr>
+      <tr><td class="wrap-ok">Session records: a hash of your session cookie, times, your browser's user agent</td><td class="wrap-ok">To keep you signed in.</td></tr>
+      <tr><td class="wrap-ok">Notifications: the item, who did it and one line about it, which can include the item title, but never comment text</td><td class="wrap-ok">Your inbox, and push and email if you turn them on.</td></tr>
+      <tr><td class="wrap-ok">Settings and lists you make: notification settings, watches, saved filters and who you share them with, stars (with the item title), dashboards, space templates</td><td class="wrap-ok">The features you use.</td></tr>
+      <tr><td class="wrap-ok">Which items you opened and when</td><td class="wrap-ok">The "last viewed" search field. Other people in the app cannot see it.</td></tr>
+      <tr><td class="wrap-ok">Which GitHub Project and repositories belong to a space, its automation and notification rules, and who set them</td><td class="wrap-ok">To open the space and run its rules.</td></tr>
+      <tr><td class="wrap-ok">Changes made in boardapp to priority, sprint, points, dates and custom fields: old value, new value, who and when</td><td class="wrap-ok">The item's history. GitHub does not record these. People who can open the item can see them.</td></tr>
+      <tr><td class="wrap-ok">A log of what a space's automation did</td><td class="wrap-ok">So the space's people can see why a card moved.</td></tr>
       <tr><td class="wrap-ok">Browser push subscriptions</td><td class="wrap-ok">To send notifications to the browsers you allowed.</td></tr>
-      <tr><td class="wrap-ok">An email address you type and confirm, and a record of emails sent (subject and outcome)</td><td class="wrap-ok">Only if email is offered and you turn it on.</td></tr>
-      <tr><td class="wrap-ok">Connected AI assistants, their permissions and a record of their calls (tool, ids and field names, never values)</td><td class="wrap-ok">So you can see what an assistant did and revoke it.</td></tr>
-      <tr><td class="wrap-ok">Technical logs (request paths, errors, IP addresses for rate limiting)</td><td class="wrap-ok">To keep the service running and safe from abuse.</td></tr>
+      <tr><td class="wrap-ok">An email address you type and confirm, your email settings, and a record of each email sent (address, subject and outcome, not the text)</td><td class="wrap-ok">Only if you turn on email.</td></tr>
+      <tr><td class="wrap-ok">Connected AI assistants: name, permissions, their own encrypted GitHub token, and a record of their calls (tool, ids and field names, not the values)</td><td class="wrap-ok">So the assistant works, and you can see what it did and revoke it.</td></tr>
+      <tr><td class="wrap-ok">Technical logs: address requested (search text can be part of it), time, result, errors, browser details, and network details that can include your IP address</td><td class="wrap-ok">To find faults and stop abuse. IP addresses are also counted in memory for about a minute to limit the number of requests.</td></tr>
     </tbody>
   </table></div>
-  <p>The only cookies are the ones that keep you signed in and protect the sign-in step. They are needed for the app to work.</p>
+  <p>For repository boards opened without signing in, the public answer from GitHub is kept in Cloudflare's cache for up to two minutes, and link previews of public issues for up to ten.</p>
+</section>
+
+<section id="cookies">
+  <h2>Cookies and browser storage</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Cookie</th><th>What it does</th><th>Lasts</th></tr></thead>
+    <tbody>
+      <tr><td><code>__Host-session</code></td><td class="wrap-ok">Keeps you signed in</td><td class="wrap-ok">Up to 30 days</td></tr>
+      <tr><td><code>__Host-oauth</code></td><td class="wrap-ok">Protects the sign-in step</td><td class="wrap-ok">10 minutes</td></tr>
+      <tr><td><code>__Host-mcp_consent</code></td><td class="wrap-ok">Protects the step where you connect an AI assistant</td><td class="wrap-ok">10 minutes</td></tr>
+      <tr><td><code>__Host-mcp_gh</code></td><td class="wrap-ok">Protects the step where you connect an AI assistant</td><td class="wrap-ok">10 minutes</td></tr>
+    </tbody>
+  </table></div>
+  <p>That is all of our cookies, and the app needs them to work. The app also keeps things in your own browser's storage that are not sent to us: display choices such as the theme and columns, the items you opened recently (key and title), and short-lived copies of board data that make pages open faster. Clearing the site's data in your browser removes them.</p>
+</section>
+
+<section id="assistants">
+  <h2>AI assistants (MCP)</h2>
+  <p>Nothing goes to an AI assistant unless you connect one. If you do, it gets the items it asks for, within the permissions and spaces you picked, and its maker's own privacy terms apply to what it receives. boardapp itself does not send your data to any AI service. Details are in the <a href="mcp.html">AI assistants guide</a>.</p>
 </section>
 
 <section id="processors">
-  <h2>Who processes it</h2>
+  <h2>Who else handles data</h2>
   <ul>
-    <li><strong>Cloudflare</strong> hosts the app and its database (Workers, D1, KV, Durable Objects) and keeps short technical logs.</li>
-    <li><strong>GitHub</strong> handles sign-in and holds all of your work data under GitHub's own terms.</li>
-    <li><strong>Browser push services</strong> (run by your browser's maker) deliver push notifications if you allow them. They receive an encrypted message and the address your browser gave us.</li>
-    <li><strong>The email provider</strong> (Brevo for the hosted copy), only once email is turned on and you opt in. It receives your address and the message.</li>
+    <li><strong>Cloudflare</strong> hosts the app, its database and this website, and keeps the technical logs.</li>
+    <li><strong>GitHub</strong> handles sign-in and holds your work under GitHub's own terms. Pictures in items and people's avatars load from GitHub in your browser.</li>
+    <li><strong>Browser push services</strong> (run by your browser's maker) deliver push notifications if you allow them. They get an encrypted message and the address your browser gave us.</li>
+    <li><strong>Brevo</strong> sends the emails, only if you turn on email. It gets your address and the message, which can include item titles, people's logins and board fields, but not comment text.</li>
+    <li><strong>Google Fonts</strong> serves the fonts of this website (not of the app), so Google gets your IP address and browser details when you open a page here.</li>
   </ul>
 </section>
 
 <section id="retention">
   <h2>How long we keep it</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Data</th><th>Kept for</th></tr></thead>
+    <tbody>
+      <tr><td class="wrap-ok">Sessions and their GitHub token</td><td class="wrap-ok">Until you sign out, after 7 days without use, or 30 days after sign-in, whichever comes first. The record is then deleted by the next daily cleanup.</td></tr>
+      <tr><td class="wrap-ok">Notifications, view history, records of assistant calls</td><td class="wrap-ok">90 days</td></tr>
+      <tr><td class="wrap-ok">Connected assistants</td><td class="wrap-ok">Until you revoke them; the GitHub token is deleted at once and the rest 90 days later.</td></tr>
+      <tr><td class="wrap-ok">Email records and automation logs</td><td class="wrap-ok">30 days</td></tr>
+      <tr><td class="wrap-ok">Technical logs</td><td class="wrap-ok">Up to 7 days</td></tr>
+      <tr><td class="wrap-ok">Your settings, lists and email address</td><td class="wrap-ok">Until you change or delete them, or delete your account</td></tr>
+      <tr><td class="wrap-ok">A space's records, including its field history</td><td class="wrap-ok">Until the space is deleted</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="deletion">
+  <h2>Deleting your account</h2>
+  <p>Open the profile menu, choose <strong>Account</strong>, then <strong>Delete my account</strong>. This removes your profile, sessions, tokens, settings, lists, notifications, email address and records, connected assistants and their call records at once, and asks GitHub to withdraw boardapp's access.</p>
+  <p>Three things are not removed by it:</p>
   <ul>
-    <li>Sessions: until you sign out, after 7 days without use, or 30 days after sign-in, whichever comes first.</li>
-    <li>Notifications and assistant call records: 90 days.</li>
-    <li>View history (which items you opened): 90 days.</li>
-    <li>Email records: 30 days.</li>
-    <li>Everything else: until you delete it or delete your account. Deleting your account removes your rows at once and withdraws the app's access on GitHub.</li>
+    <li>Your work on GitHub: issues, comments, Projects and attachments are yours there.</li>
+    <li>Records that belong to a space, not to you: your GitHub login and picture address in the history of fields you changed, and your login on rules you set. They go when the space is deleted. To have your login removed from them sooner, write to us.</li>
+    <li>Recovery copies: Cloudflare can restore the database to an earlier time for up to 30 days, so deleted rows exist in those copies until then.</li>
   </ul>
 </section>
 
@@ -127,16 +182,16 @@
   <ul>
     <li>Turn notifications, push and email on or off in your notification settings.</li>
     <li>Revoke any connected assistant under <strong>Connected apps</strong>.</li>
-    <li>Revoke boardapp on GitHub (Settings, Applications, Authorized OAuth Apps).</li>
-    <li>Delete your account (see <a href="getting-started.html#sign-out">Getting started</a>).</li>
+    <li>Revoke boardapp on GitHub: Settings, Applications, Authorized OAuth Apps.</li>
+    <li>Ask us for a copy of the data we hold about you, or to correct or delete it: <a href="mailto:support@pizazoo.com">support@pizazoo.com</a>.</li>
     <li>Run your own copy instead (<a href="self-hosting.html">self-hosting guide</a>).</li>
   </ul>
 </section>
 
 <section id="contact">
-  <h2>Contact</h2>
-  <p>Questions about this notice: open an issue on the <a href="https://github.com/bazl-E/boardapp/issues">GitHub repository</a>. For anything sensitive, use <a href="https://github.com/bazl-E/boardapp/security">private vulnerability reporting</a> on the same repository.</p>
-  <p>Changes to this notice are made in the open, in the repository's history.</p>
+  <h2>Contact and changes</h2>
+  <p>Questions about this notice or your data: <a href="mailto:support@pizazoo.com">support@pizazoo.com</a>. To report a security problem, use <a href="https://github.com/bazl-E/boardapp/security">private vulnerability reporting</a> on GitHub.</p>
+  <p>When this notice changes, the date at the top changes too, and every earlier version stays in the <a href="https://github.com/bazl-E/boardapp/commits/main/site/help/privacy.html">repository's history</a>.</p>
 </section>
 <nav class="pager" aria-label="Previous and next"><a class="prev" href="security.html"><small>Previous</small><b>Privacy and security</b></a></nav>
     </article>

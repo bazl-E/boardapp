@@ -62,7 +62,7 @@
       <details open><summary>On this page</summary><div>
         <h2>On this page</h2>
         <ol><li><a href="#where">What is stored where</a></li><li><a href="#encryption">Encryption and sign-in</a></li><li><a href="#permissions">Permissions follow GitHub</a></li><li><a href="#hosted">What the hosted copy can and cannot see</a></li><li><a href="#data-safety">Keeping your data safe</a></li><li><a href="#limits">What to keep in mind</a></li><li><a href="#report">Report a vulnerability</a></li></ol>
-        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html" aria-current="page">Privacy and security</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li></ul></div>
+        <div class="toc-other"><h2>Help pages</h2><ul><li><a href="./">Help desk</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="self-hosting.html">Self-hosting guide</a></li><li><a href="mcp.html">AI assistants (MCP)</a></li><li><a href="security.html" aria-current="page">Privacy and security</a></li><li><a href="privacy.html">Privacy notice</a></li></ul></div>
       </div></details>
     </aside>
     <article class="doc-body">
@@ -75,11 +75,12 @@
     <li>Your sign-in sessions, each with your GitHub token encrypted;</li>
     <li>notifications, notification settings and browser push subscriptions;</li>
     <li>if you turn on email: the address you typed and confirmed, and a record of each email sent (subject and outcome, not the body);</li>
-    <li>saved filters, stars, private dashboards and space templates;</li>
+    <li>saved filters, stars (with the item title), private dashboards and space templates;</li>
+    <li>which items you opened and when, for the "last viewed" search field (only you can see it);</li>
     <li>connected AI assistants (with their own encrypted GitHub token) and their call records;</li>
     <li>a few records that make the app work: which repositories belong to which space, webhook delivery ids, automation consent and logs, and the history of field changes made in the app.</li>
   </ul>
-  <p>Old rows are cleaned up on their own: expired sessions daily, notifications after 90 days, assistant call records after 90 days, email records and automation logs after 30 days, webhook delivery ids after 7 days.</p>
+  <p>Old rows are cleaned up on their own: expired sessions daily, notifications, view history and assistant call records after 90 days, email records and automation logs after 30 days, webhook delivery ids after 7 days.</p>
 </section>
 
 <section id="encryption">
@@ -108,8 +109,8 @@
   <h2>What the hosted copy can and cannot see</h2>
   <p>If you use the copy we host instead of your own, the same code runs, so the same rules apply.</p>
   <ul>
-    <li><strong>It can</strong> reach on GitHub what your token reaches, but only while you (or an assistant you connected) ask it to. It does not crawl your repositories in the background.</li>
-    <li><strong>It keeps</strong> only the database rows listed above. Your issues, comments and files are read from GitHub when you open them and are not stored.</li>
+    <li><strong>It can</strong> reach on GitHub what your token reaches, but only when you or an assistant you connected use it, or for something a person turned on (automation, automatic sprints, email summaries). It does not crawl your repositories.</li>
+    <li><strong>It keeps</strong> only the database rows listed above. Your issues, comments and files are read from GitHub when you open them and are not stored, apart from short texts a feature needs: item titles in notifications, stars and email subjects, and old and new field values in an item's history.</li>
     <li><strong>It cannot</strong> read your token from the database without the server's key, and the people who run it never ask for your token or password.</li>
     <li><strong>Shared links stay private.</strong> When a ticket link is shared in a chat app, its preview shows the title only for issues in public repositories (read from GitHub's public data); for private ones it shows just the key.</li>
     <li><strong>You can leave</strong> at any time: sign out, revoke boardapp on GitHub, or delete your account (see <a href="getting-started.html#sign-out">Getting started</a>). Your work is already on GitHub, so there is nothing to export.</li>
@@ -150,7 +151,7 @@
   </ol>
   <p>Only the maintainers see the report. Please give us a reasonable time to fix it before you talk about it publicly. The full policy is in <a href="https://github.com/bazl-E/boardapp/blob/main/SECURITY.md">SECURITY.md</a>.</p>
 </section>
-<nav class="pager" aria-label="Previous and next"><a class="prev" href="mcp.html"><small>Previous</small><b>AI assistants (MCP)</b></a><a class="next" href="privacy.html"><small>Next</small><b>Privacy notice (draft)</b></a></nav>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="mcp.html"><small>Previous</small><b>AI assistants (MCP)</b></a><a class="next" href="privacy.html"><small>Next</small><b>Privacy notice</b></a></nav>
     </article>
   </div>
 </main>

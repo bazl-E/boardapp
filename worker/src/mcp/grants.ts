@@ -86,9 +86,9 @@ export async function grantSession(env: Env, g: GrantRow): Promise<Session | nul
 	};
 }
 
-/** Revoke in D1 (immediate: every call re-reads the row) and in the OAuth provider's KV (tokens). */
+/** Revoke in D1 (immediate: every call re-reads the row), dropping the stored GitHub token, and in the OAuth provider's KV (tokens). */
 export async function revokeGrant(env: Env & { OAUTH_PROVIDER?: { revokeGrant(id: string, userId: string): Promise<void> } }, g: GrantRow): Promise<void> {
-	await env.DB.prepare('update mcp_grants set revoked_at = coalesce(revoked_at, ?1) where id = ?2').bind(new Date().toISOString(), g.id).run();
+	await env.DB.prepare("update mcp_grants set revoked_at = coalesce(revoked_at, ?1), token_ciphertext = '', refresh_ciphertext = null where id = ?2").bind(new Date().toISOString(), g.id).run();
 	if (g.oauth_grant_id && env.OAUTH_PROVIDER) {
 		try {
 			await env.OAUTH_PROVIDER.revokeGrant(g.oauth_grant_id, g.user_id);
