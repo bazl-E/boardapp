@@ -84,6 +84,7 @@ test('RB-4 signed out: read-only, with sign-in where a change would be', async (
 	await page.goto('/gh/acme/app/issues/11');
 	await expect(page.getByRole('link', { name: /Sign in/ }).first()).toBeVisible();
 	await expect(page.getByTestId('repo-access')).toHaveText(/^Read only/);
+	await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in with GitHub', exact: true })).toBeVisible();
 	await expect(page.getByTestId('repo-access')).toHaveAttribute('title', /Sign in with GitHub to move cards/);
 	const panel = page.getByTestId('repo-issue-panel');
 	await expect(panel.getByRole('heading', { name: 'Sign-in redirect loses the page you were on' })).toBeVisible();
