@@ -192,10 +192,11 @@ test.describe('W5F custom field kinds', () => {
 		await expect(more.getByRole('button', { name: 'Remove riya-k from Reviewers' })).toBeVisible();
 		await expect(more.getByRole('button', { name: 'Remove beta from Tags' })).toBeVisible();
 
-		const values = Object.values(((await mockItem(page, 'APP-4')).custom ?? {}) as Record<string, string>);
+		const saved = async () => Object.values(((await mockItem(page, 'APP-4')).custom ?? {}) as Record<string, string>);
+		// Stored in UTC, so the day and hour depend on the test machine's time zone. Saved last, so wait for it.
+		await expect.poll(async () => (await saved()).some((v) => /^2026-12-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(v))).toBe(true);
+		const values = await saved();
 		expect(values).toEqual(expect.arrayContaining(['true', 'https://example.com/spec', 'Web > Safari', 'beta', 'riya-k', 'Two\nlines']));
-		// Stored in UTC, so the day and hour depend on the test machine's time zone.
-		expect(values.some((v) => /^2026-12-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(v))).toBe(true);
 		// The server (mock) checks values too.
 		const fid = Object.entries(kinds).find(([, k]) => k.k === 'url')![0];
 		expect(await mockCall(page, 'PUT /items/:iid/custom/:fid', { iid: 'I_4', fid }, { sid: SID, value: 'not a url' })).toBe('invalid');
