@@ -15,5 +15,5 @@
 		<span>boardapp</span>
 	</a>
 	<span class="flex-1"></span>
-	<a class="btn btn-primary" href={repoSignIn(page.url.pathname + page.url.search)} data-sveltekit-reload><LogIn size={16} /><span>Sign in<span class="max-sm:hidden"> with GitHub</span></span></a>
+	<a class="btn btn-primary" href={repoSignIn(page.url.pathname + page.url.search)} data-sveltekit-reload><LogIn size={16} /><span>Sign in <span class="max-sm:hidden">with GitHub</span></span></a>
 </header>
