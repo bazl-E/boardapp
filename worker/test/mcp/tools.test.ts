@@ -340,7 +340,7 @@ describe('MCP leaks', () => {
 		const gtext = await grants.text();
 		expect(gtext).not.toContain('ciphertext');
 		expect(gtext).not.toContain(GRANT_GH_TOKEN);
-	});
+	}, 60_000); // calls every tool twice, which takes more than the default 5 seconds on a busy machine
 });
 
 describe('MCP prompt injection', () => {
