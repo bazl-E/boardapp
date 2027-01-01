@@ -122,7 +122,7 @@ test.describe('F04/F05/F07/F12 backlog and sprints', () => {
 		await expect(d.getByLabel('End date')).toHaveValue(iso(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 6)));
 		await expect(d.getByLabel('End date')).toBeDisabled();
 		await d.getByLabel(/^Duration/).selectOption({ label: 'Custom' });
-		await d.getByLabel('End date').fill('2026-12-30');
+		await d.getByLabel('End date').fill(iso(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 13)));
 		await d.getByLabel('Sprint goal').fill('Take the first payment');
 		await d.getByRole('button', { name: 'Start', exact: true }).click();
 		await expect(d).toBeHidden();

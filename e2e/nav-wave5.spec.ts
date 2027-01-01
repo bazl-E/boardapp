@@ -36,6 +36,11 @@ test.describe('Top bar search, Recent and Starred', () => {
 
 		// Arrow keys move through the options; Enter opens the active one.
 		await box.press('ArrowDown');
+		const first = list.getByRole('option', { name: /APP-9 Rank items in the backlog/ });
+		await expect(first).toHaveAttribute('aria-selected', 'true');
+		// The server's results arrive in the meantime: the picked option stays picked.
+		await page.waitForTimeout(700);
+		await expect(first).toHaveAttribute('aria-selected', 'true');
 		await box.press('Enter');
 		await expect(page).toHaveURL(/\/s\/APP\/item\/9$/);
 

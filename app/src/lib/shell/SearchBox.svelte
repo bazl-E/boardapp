@@ -16,7 +16,6 @@
 	const qc = useQueryClient();
 	let q = $state('');
 	let open = $state(false);
-	let active = $state(-1);
 	let inputEl: HTMLInputElement | undefined = $state();
 	let root: HTMLDivElement | undefined = $state();
 
@@ -68,14 +67,18 @@
 		...(q.trim() ? [{ href: `/search?q=${encodeURIComponent(q.trim())}`, label: 'all' }] : []),
 		{ href: `/search?mode=query${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`, label: 'query' }
 	]);
+	// The picked option is kept by its address, so it stays picked when the server's results arrive; typing clears it.
+	let picked = $state<string | null>(null);
+	const active = $derived(picked === null ? -1 : options.findIndex((o) => o.href === picked));
 	$effect(() => {
-		options.length;
-		active = -1;
+		q;
+		picked = null;
 	});
+	const pick = (i: number) => (picked = options[i]?.href ?? null);
 
 	function close() {
 		open = false;
-		active = -1;
+		picked = null;
 	}
 	function go(href: string) {
 		close();
@@ -92,10 +95,10 @@
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			open = true;
-			active = Math.min(options.length - 1, active + 1);
+			pick(Math.min(options.length - 1, active + 1));
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
-			active = Math.max(-1, active - 1);
+			pick(active - 1);
 		} else if (e.key === 'Escape' && open) {
 			e.stopPropagation();
 			close();

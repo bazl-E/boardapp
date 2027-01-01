@@ -6,6 +6,7 @@
 	import { toast, toastError } from '#lib/toast.svelte.js';
 	import { confirmDialog } from '#lib/ui/confirm.js';
 	import { browserTimeZone, hourLabel, WEEKDAYS } from './email';
+	import { saveQueue } from './saveQueue';
 
 	const qc = useQueryClient();
 	const key = ['emailSettings'] as const;
@@ -14,36 +15,32 @@
 
 	let draft = $state('');
 	let editing = $state(false);
-	let busy = $state(false);
 	let pending = $state(0);
 	let savedOnce = $state(false);
+	const busy = $derived(pending > 0);
 
-	// Saves run one after another, each on top of the latest settings, so quick clicks never undo each other.
-	let chain: Promise<unknown> = Promise.resolve();
-	function save(s: EmailSettings, patch: Partial<EmailSettings> & { address?: string | null }): Promise<boolean> {
-		const cur = qc.getQueryData<EmailSettings>(key) ?? s;
-		const next = { ...cur, ...patch };
-		if (!('address' in patch)) qc.setQueryData(key, next);
+	// Quick changes on a slow connection never undo each other (saveQueue.ts).
+	const queue = saveQueue<EmailSettings>({
+		read: () => qc.getQueryData<EmailSettings>(key),
+		show: (v) => qc.setQueryData(key, v),
+		quiet: (patch) => 'address' in patch,
+		send: (v) =>
+			api('PUT /me/email', {
+				body: { address: v.address, enabled: v.enabled, events: v.events, digest: v.digest, digestHour: v.digestHour, timeZone: v.timeZone }
+			})
+	});
+	async function save(s: EmailSettings, patch: Partial<EmailSettings>): Promise<boolean> {
 		pending++;
-		const p = chain.then(() => put(next, patch, cur)).finally(() => (pending--, (savedOnce = true)));
-		chain = p;
-		return p;
-	}
-	async function put(next: EmailSettings, patch: Partial<EmailSettings>, cur: EmailSettings): Promise<boolean> {
-		busy = true;
 		try {
-			const out = await api('PUT /me/email', {
-				body: { address: next.address, enabled: next.enabled, events: next.events, digest: next.digest, digestHour: next.digestHour, timeZone: next.timeZone }
-			});
-			qc.setQueryData(key, out);
+			const out = await queue(s, patch);
 			if (patch.address && !out.verified) toast(`We sent a confirmation link to ${out.address}. Nothing else is sent until you open it.`);
 			return true;
 		} catch (e) {
-			qc.setQueryData(key, cur);
 			toastError(e, 'Could not save your email settings');
 			return false;
 		} finally {
-			busy = false;
+			pending--;
+			savedOnce = true;
 		}
 	}
 
