@@ -1,11 +1,19 @@
 import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { worklogBody } from '@boardapp/shared/worklog';
 import { boardFieldChange, customFieldChange, readFieldChanges } from '../src/field-history';
 import { config, issue, itemsPage, project, REPO, seedSpace } from './fixtures';
 import { call, mockGitHub, signIn, type Call } from './helpers';
 
-afterEach(() => vi.unstubAllGlobals());
+// The comment leaves out the year only when it is this year, so the day is fixed (the entries here are of December 2026).
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 const TIME = [
 	{ __typename: 'ProjectV2Field', id: 'F_est', name: 'Original estimate', dataType: 'NUMBER' },
